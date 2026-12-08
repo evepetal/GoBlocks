@@ -1,0 +1,651 @@
+# GoBlocks class and property database.
+#
+# Class, property and enum names follow the public engine API documentation so
+# that existing Luau code and place files resolve. Everything else here
+# (layout, defaults where the docs give none, flags) is GoBlocks' own.
+#
+# Syntax
+#   class <Name> [: <Parent>] [abstract] [service] [nocreate]
+#     @<Category>                       category shown in the Properties panel
+#     <Prop> <Type> [= <default>] [!ro] [!hidden] [!nosave] [!noscript]
+#
+#   !ro       scripts and the Properties panel cannot write it
+#   !hidden   not shown in the Properties panel
+#   !nosave   never written to place files (derived or runtime-only)
+#   !noscript not readable from Luau (editor-only setting)
+#
+# Types: bool int float double string Source Content Color3 BrickColor
+#        Vector2 Vector3 CFrame UDim UDim2 Rect Faces PhysicalProperties
+#        Ref<Class> Enum.<Name>
+#
+# Offline rule: nothing in this file may reach a network service. Content
+# values resolve to local files only. See excluded.gbapi for what is left out.
+
+# ---------------------------------------------------------------- core
+
+class Instance abstract
+  @Data
+  Name string = "Instance"
+  Parent Ref<Instance> = nil !nosave
+  ClassName string !ro !nosave
+  @Behavior
+  Archivable bool = true
+
+class Folder : Instance
+
+class PVInstance : Instance abstract
+  @Pivot
+  Origin CFrame = identity !nosave !noscript
+
+# ---------------------------------------------------------------- parts
+
+class BasePart : PVInstance abstract
+  @Appearance
+  BrickColor BrickColor = 194 !nosave
+  CastShadow bool = true
+  Color Color3 = 163,162,165
+  Material Enum.Material = Plastic
+  MaterialVariant string = ""
+  Reflectance float = 0
+  Transparency float = 0
+  LocalTransparencyModifier float = 0 !hidden !nosave
+  @Transform
+  CFrame CFrame = identity
+  Position Vector3 = 0,0,0 !nosave
+  Orientation Vector3 = 0,0,0 !nosave
+  Rotation Vector3 = 0,0,0 !hidden !nosave
+  Size Vector3 = 4,1,2
+  @Pivot
+  PivotOffset CFrame = identity
+  @Behavior
+  Locked bool = false
+  @Collision
+  CanCollide bool = true
+  CanTouch bool = true
+  CanQuery bool = true
+  CollisionGroup string = "Default"
+  @Part
+  Anchored bool = false
+  Massless bool = false
+  RootPriority int = 0
+  CustomPhysicalProperties PhysicalProperties = nil
+  CurrentPhysicalProperties PhysicalProperties !ro !nosave
+  Mass float !ro !nosave
+  CenterOfMass Vector3 !ro !nosave
+  ExtentsCFrame CFrame !ro !hidden !nosave
+  ExtentsSize Vector3 !ro !hidden !nosave
+  ResizeableFaces Faces !ro !hidden !nosave
+  ResizeIncrement int !ro !hidden !nosave
+  @Assembly
+  AssemblyLinearVelocity Vector3 = 0,0,0
+  AssemblyAngularVelocity Vector3 = 0,0,0
+  AssemblyMass float !ro !nosave
+  AssemblyCenterOfMass Vector3 !ro !nosave
+  AssemblyRootPart Ref<BasePart> !ro !nosave
+  @Surface
+  TopSurface Enum.SurfaceType = Smooth
+  BottomSurface Enum.SurfaceType = Smooth
+  LeftSurface Enum.SurfaceType = Smooth
+  RightSurface Enum.SurfaceType = Smooth
+  FrontSurface Enum.SurfaceType = Smooth
+  BackSurface Enum.SurfaceType = Smooth
+
+class FormFactorPart : BasePart abstract
+
+class Part : FormFactorPart
+  @Part
+  Shape Enum.PartType = Block
+
+class WedgePart : FormFactorPart
+class CornerWedgePart : BasePart
+class TrussPart : BasePart
+
+class SpawnLocation : Part
+  @Behavior
+  Enabled bool = true
+  Neutral bool = true
+  Duration int = 0
+  @Teams
+  TeamColor BrickColor = 194
+  AllowTeamChangeOnTouch bool = false
+
+class Seat : Part
+  @Behavior
+  Disabled bool = false
+  Occupant Ref<Humanoid> !ro !nosave
+
+class TriangleMeshPart : BasePart abstract
+  @Collision
+  CollisionFidelity Enum.CollisionFidelity = Default
+
+class PartOperation : TriangleMeshPart
+  @Appearance
+  UsePartColor bool = false
+  RenderFidelity Enum.RenderFidelity = Automatic
+  SmoothingAngle float = 0
+  @Data
+  TriangleCount int !ro !nosave
+
+class UnionOperation : PartOperation
+class IntersectOperation : PartOperation
+class NegateOperation : PartOperation
+
+class Model : PVInstance
+  @Data
+  PrimaryPart Ref<BasePart> = nil
+  @Pivot
+  WorldPivot CFrame = identity
+  @Appearance
+  LevelOfDetail Enum.ModelLevelOfDetail = Automatic
+  @Transform
+  Scale float = 1 !nosave !noscript
+
+# ---------------------------------------------------------------- world
+
+class Workspace : Model service nocreate
+  @Data
+  CurrentCamera Ref<Camera> = nil !nosave
+  DistributedGameTime double = 0 !ro !nosave
+  @Behavior
+  Gravity float = 196.2
+  FallenPartsDestroyHeight float = -500
+  FallHeightEnabled bool = true
+  GlobalWind Vector3 = 0,0,0
+  AirDensity float = 0.0012
+  TouchesUseCollisionGroups bool = false !noscript
+
+class Camera : PVInstance
+  @Data
+  CFrame CFrame = identity
+  Focus CFrame = identity
+  CameraSubject Ref<Instance> = nil
+  CameraType Enum.CameraType = Fixed
+  FieldOfView float = 70
+  FieldOfViewMode Enum.FieldOfViewMode = Vertical
+  DiagonalFieldOfView float !nosave
+  MaxAxisFieldOfView float !nosave
+  NearPlaneZ float = -0.5 !ro !nosave
+  ViewportSize Vector2 !ro !nosave
+  HeadLocked bool = true
+  HeadScale float = 1
+
+class Lighting : Instance service nocreate
+  @Appearance
+  Ambient Color3 = 70,70,70
+  OutdoorAmbient Color3 = 70,70,70
+  Brightness float = 3
+  ColorShift_Top Color3 = 0,0,0
+  ColorShift_Bottom Color3 = 0,0,0
+  EnvironmentDiffuseScale float = 1
+  EnvironmentSpecularScale float = 1
+  GlobalShadows bool = true
+  ShadowSoftness float = 0.2
+  @Data
+  ClockTime float = 14
+  TimeOfDay string = "14:00:00" !nosave
+  GeographicLatitude float = 0
+  @Exposure
+  ExposureCompensation float = 0
+  @Fog
+  FogColor Color3 = 192,192,192
+  FogStart float = 0
+  FogEnd float = 100000
+
+class Sky : Instance
+  @Appearance
+  CelestialBodiesShown bool = true
+  StarCount int = 3000
+  SunAngularSize float = 21
+  MoonAngularSize float = 11
+  SkyboxBk Content = ""
+  SkyboxDn Content = ""
+  SkyboxFt Content = ""
+  SkyboxLf Content = ""
+  SkyboxRt Content = ""
+  SkyboxUp Content = ""
+  SunTextureId Content = ""
+  MoonTextureId Content = ""
+
+class Atmosphere : Instance
+  @Appearance
+  Density float = 0.395
+  Offset float = 0
+  Color Color3 = 199,170,107
+  Decay Color3 = 92,60,13
+  Glare float = 0
+  Haze float = 0
+
+class Light : Instance abstract
+  @Appearance
+  Brightness float = 1
+  Color Color3 = 255,255,255
+  Enabled bool = true
+  Shadows bool = false
+
+class PointLight : Light
+  @Appearance
+  Range float = 8
+
+class SpotLight : Light
+  @Appearance
+  Range float = 16
+  Angle float = 90
+  Face Enum.NormalId = Front
+
+class SurfaceLight : Light
+  @Appearance
+  Range float = 16
+  Angle float = 90
+  Face Enum.NormalId = Front
+
+# ---------------------------------------------------------------- decoration and joints
+
+class FaceInstance : Instance abstract
+  @Data
+  Face Enum.NormalId = Front
+
+class Decal : FaceInstance
+  @Appearance
+  Texture Content = ""
+  Color3 Color3 = 255,255,255
+  Transparency float = 0
+  ZIndex int = 1
+
+class Texture : Decal
+  @Appearance
+  OffsetStudsU float = 0
+  OffsetStudsV float = 0
+  StudsPerTileU float = 2
+  StudsPerTileV float = 2
+
+class Attachment : Instance
+  @Transform
+  CFrame CFrame = identity
+  Position Vector3 = 0,0,0 !nosave
+  Orientation Vector3 = 0,0,0 !nosave
+  WorldCFrame CFrame !nosave
+  WorldPosition Vector3 !nosave
+  @Appearance
+  Visible bool = false
+
+class WeldConstraint : Instance
+  @Behavior
+  Enabled bool = true
+  Active bool !ro !nosave
+  @Parts
+  Part0 Ref<BasePart> = nil
+  Part1 Ref<BasePart> = nil
+
+class ClickDetector : Instance
+  @Behavior
+  MaxActivationDistance float = 32
+  CursorIcon Content = ""
+
+# ---------------------------------------------------------------- scripts and values
+
+class LuaSourceContainer : Instance abstract
+
+class BaseScript : LuaSourceContainer abstract
+  @Behavior
+  Enabled bool = true
+  Disabled bool = false !hidden !nosave
+  RunContext Enum.RunContext = Legacy
+
+class Script : BaseScript
+  @Data
+  Source Source = "" !hidden
+
+class LocalScript : Script
+
+class ModuleScript : LuaSourceContainer
+  @Data
+  Source Source = "" !hidden
+
+class ValueBase : Instance abstract
+
+class BoolValue : ValueBase
+  @Data
+  Value bool = false
+
+class IntValue : ValueBase
+  @Data
+  Value int = 0
+
+class NumberValue : ValueBase
+  @Data
+  Value double = 0
+
+class StringValue : ValueBase
+  @Data
+  Value string = ""
+
+class ObjectValue : ValueBase
+  @Data
+  Value Ref<Instance> = nil
+
+class Vector3Value : ValueBase
+  @Data
+  Value Vector3 = 0,0,0
+
+class Color3Value : ValueBase
+  @Data
+  Value Color3 = 0,0,0
+
+class CFrameValue : ValueBase
+  @Data
+  Value CFrame = identity
+
+# ---------------------------------------------------------------- characters and players (local only)
+
+class Humanoid : Instance
+  @Data
+  DisplayName string = ""
+  Health float = 100
+  MaxHealth float = 100
+  RigType Enum.HumanoidRigType = R15
+  RootPart Ref<BasePart> !ro !nosave
+  SeatPart Ref<BasePart> !ro !nosave
+  FloorMaterial Enum.Material !ro !nosave
+  MoveDirection Vector3 !ro !nosave
+  CameraOffset Vector3 = 0,0,0
+  @Behavior
+  AutoRotate bool = true
+  AutoJumpEnabled bool = true
+  BreakJointsOnDeath bool = true
+  RequiresNeck bool = true
+  EvaluateStateMachine bool = true
+  PlatformStand bool = false !nosave
+  Sit bool = false !nosave
+  Jump bool = false !nosave
+  @Game
+  WalkSpeed float = 16
+  HipHeight float = 2
+  MaxSlopeAngle float = 89
+  UseJumpPower bool = false
+  JumpPower float = 50
+  JumpHeight float = 7.2
+  WalkToPart Ref<BasePart> = nil !nosave
+  WalkToPoint Vector3 = 0,0,0 !nosave
+  TargetPoint Vector3 = 0,0,0 !hidden !nosave
+  @Display
+  DisplayDistanceType Enum.HumanoidDisplayDistanceType = Viewer
+  HealthDisplayDistance float = 100
+  HealthDisplayType Enum.HumanoidHealthDisplayType = DisplayWhenDamaged
+  NameDisplayDistance float = 100
+  NameOcclusion Enum.NameOcclusion = OccludeAll
+
+class Players : Instance service nocreate
+  @Data
+  LocalPlayer Ref<Player> !ro !nosave
+  MaxPlayers int = 1 !ro
+  RespawnTime float = 5
+  CharacterAutoLoads bool = true
+
+class Player : Instance nocreate
+  @Data
+  DisplayName string = "Player"
+  UserId int = 1 !ro !nosave
+  LocaleId string !ro !nosave
+  Character Ref<Model> = nil !nosave
+  RespawnLocation Ref<SpawnLocation> = nil
+  @Team
+  Team Ref<Team> = nil
+  TeamColor BrickColor = 1
+  Neutral bool = true
+  @Camera
+  CameraMaxZoomDistance float = 128
+  CameraMinZoomDistance float = 0.5
+
+class Teams : Instance service nocreate
+
+class Team : Instance
+  @Data
+  TeamColor BrickColor = 1
+  AutoAssignable bool = true
+
+# ---------------------------------------------------------------- containers
+
+class ReplicatedStorage : Instance service nocreate
+class ServerStorage : Instance service nocreate
+class ServerScriptService : Instance service nocreate
+class StarterPack : Instance service nocreate
+class StarterPlayer : Instance service nocreate
+  @Character
+  CharacterWalkSpeed float = 16
+  CharacterJumpPower float = 50
+  CharacterJumpHeight float = 7.2
+  CharacterUseJumpPower bool = false
+  CharacterMaxSlopeAngle float = 89
+  @Camera
+  CameraMaxZoomDistance float = 128
+  CameraMinZoomDistance float = 0.5
+class StarterPlayerScripts : Instance nocreate
+class StarterCharacterScripts : Instance nocreate
+
+# ---------------------------------------------------------------- sound
+
+class SoundService : Instance service nocreate
+  @Behavior
+  DistanceFactor float = 3.33
+  DopplerScale float = 1
+  RolloffScale float = 1
+
+class Sound : Instance
+  @Data
+  SoundId Content = ""
+  IsPlaying bool !ro !nosave
+  IsLoaded bool !ro !nosave
+  TimeLength double !ro !nosave
+  TimePosition double = 0 !nosave
+  @Behavior
+  Looped bool = false
+  Playing bool = false
+  PlaybackSpeed float = 1
+  Volume float = 0.5
+  PlayOnRemove bool = false
+  @Emitter
+  RollOffMode Enum.RollOffMode = Inverse
+  RollOffMinDistance float = 10
+  RollOffMaxDistance float = 10000
+
+# ---------------------------------------------------------------- GUI
+
+class StarterGui : Instance service nocreate
+  @Behavior
+  ShowDevelopmentGui bool = true
+  ResetPlayerGuiOnSpawn bool = true !hidden
+
+class GuiBase : Instance abstract
+
+class GuiBase2d : GuiBase abstract
+  @Data
+  AbsolutePosition Vector2 !ro !nosave
+  AbsoluteSize Vector2 !ro !nosave
+  AbsoluteRotation float !ro !nosave
+  @Behavior
+  AutoLocalize bool = true
+
+class LayerCollector : GuiBase2d abstract
+  @Behavior
+  Enabled bool = true
+  ResetOnSpawn bool = true
+  ZIndexBehavior Enum.ZIndexBehavior = Sibling
+
+class ScreenGui : LayerCollector
+  @Behavior
+  DisplayOrder int = 0
+  IgnoreGuiInset bool = false
+
+class GuiObject : GuiBase2d abstract
+  @Data
+  Active bool = false
+  AnchorPoint Vector2 = 0,0
+  AutomaticSize Enum.AutomaticSize = None
+  BackgroundColor3 Color3 = 163,162,165
+  BackgroundTransparency float = 0
+  BorderColor3 Color3 = 27,42,53
+  BorderMode Enum.BorderMode = Outline
+  BorderSizePixel int = 1
+  Interactable bool = true
+  LayoutOrder int = 0
+  Position UDim2 = 0,0,0,0
+  Rotation float = 0
+  Size UDim2 = 0,0,0,0
+  SizeConstraint Enum.SizeConstraint = RelativeXY
+  Visible bool = true
+  ZIndex int = 1
+  @Behavior
+  ClipsDescendants bool = false
+  @Selection
+  Selectable bool = false
+  SelectionOrder int = 0
+  NextSelectionUp Ref<GuiObject> = nil
+  NextSelectionDown Ref<GuiObject> = nil
+  NextSelectionLeft Ref<GuiObject> = nil
+  NextSelectionRight Ref<GuiObject> = nil
+
+class Frame : GuiObject
+
+class ScrollingFrame : GuiObject
+  @Scrolling
+  CanvasSize UDim2 = 0,0,2,0
+  CanvasPosition Vector2 = 0,0
+  AutomaticCanvasSize Enum.AutomaticSize = None
+  ScrollingDirection Enum.ScrollingDirection = XY
+  ScrollingEnabled bool = true
+  ScrollBarThickness int = 12
+  ScrollBarImageColor3 Color3 = 0,0,0
+  ScrollBarImageTransparency float = 0
+  VerticalScrollBarInset Enum.ScrollBarInset = None
+  HorizontalScrollBarInset Enum.ScrollBarInset = None
+  AbsoluteCanvasSize Vector2 !ro !nosave
+  AbsoluteWindowSize Vector2 !ro !nosave
+
+class TextLabel : GuiObject
+  @Text
+  Text string = "Label"
+  TextColor3 Color3 = 27,42,53
+  TextSize float = 14
+  TextScaled bool = false
+  TextWrapped bool = false
+  RichText bool = false
+  TextTransparency float = 0
+  TextStrokeColor3 Color3 = 0,0,0
+  TextStrokeTransparency float = 1
+  TextXAlignment Enum.TextXAlignment = Center
+  TextYAlignment Enum.TextYAlignment = Center
+  TextTruncate Enum.TextTruncate = None
+  LineHeight float = 1
+  MaxVisibleGraphemes int = -1
+  TextBounds Vector2 !ro !nosave
+  TextFits bool !ro !nosave
+
+class GuiButton : GuiObject abstract
+  @Behavior
+  AutoButtonColor bool = true
+  Modal bool = false
+  Selected bool = false
+
+class TextButton : GuiButton
+  @Text
+  Text string = "Button"
+  TextColor3 Color3 = 27,42,53
+  TextSize float = 14
+  TextScaled bool = false
+  TextWrapped bool = false
+  RichText bool = false
+  TextTransparency float = 0
+  TextStrokeColor3 Color3 = 0,0,0
+  TextStrokeTransparency float = 1
+  TextXAlignment Enum.TextXAlignment = Center
+  TextYAlignment Enum.TextYAlignment = Center
+  TextTruncate Enum.TextTruncate = None
+  LineHeight float = 1
+  MaxVisibleGraphemes int = -1
+  TextBounds Vector2 !ro !nosave
+  TextFits bool !ro !nosave
+
+class TextBox : GuiObject
+  @Text
+  Text string = "TextBox"
+  PlaceholderText string = ""
+  PlaceholderColor3 Color3 = 178,178,178
+  TextColor3 Color3 = 27,42,53
+  TextSize float = 14
+  TextScaled bool = false
+  TextWrapped bool = false
+  TextTransparency float = 0
+  TextXAlignment Enum.TextXAlignment = Center
+  TextYAlignment Enum.TextYAlignment = Center
+  ClearTextOnFocus bool = true
+  MultiLine bool = false
+  TextEditable bool = true
+  CursorPosition int = 1 !nosave
+  SelectionStart int = -1 !nosave
+  TextBounds Vector2 !ro !nosave
+  TextFits bool !ro !nosave
+
+class ImageLabel : GuiObject
+  @Image
+  Image Content = ""
+  ImageColor3 Color3 = 255,255,255
+  ImageTransparency float = 0
+  ImageRectOffset Vector2 = 0,0
+  ImageRectSize Vector2 = 0,0
+  ScaleType Enum.ScaleType = Stretch
+  SliceCenter Rect = 0,0,0,0
+  SliceScale float = 1
+  TileSize UDim2 = 1,0,1,0
+  IsLoaded bool !ro !nosave
+
+class ImageButton : GuiButton
+  @Image
+  Image Content = ""
+  HoverImage Content = ""
+  PressedImage Content = ""
+  ImageColor3 Color3 = 255,255,255
+  ImageTransparency float = 0
+  ImageRectOffset Vector2 = 0,0
+  ImageRectSize Vector2 = 0,0
+  ScaleType Enum.ScaleType = Stretch
+  SliceCenter Rect = 0,0,0,0
+  SliceScale float = 1
+  TileSize UDim2 = 1,0,1,0
+  IsLoaded bool !ro !nosave
+
+class UIBase : Instance abstract
+class UIComponent : UIBase abstract
+
+class UICorner : UIComponent
+  @Appearance
+  CornerRadius UDim = 0,8
+
+class UIPadding : UIComponent
+  @Appearance
+  PaddingTop UDim = 0,0
+  PaddingBottom UDim = 0,0
+  PaddingLeft UDim = 0,0
+  PaddingRight UDim = 0,0
+
+class UIStroke : UIComponent
+  @Appearance
+  Color Color3 = 0,0,0
+  Thickness float = 1
+  Transparency float = 0
+  Enabled bool = true
+  ApplyStrokeMode Enum.ApplyStrokeMode = Contextual
+  LineJoinMode Enum.LineJoinMode = Round
+
+class UILayout : UIComponent abstract
+class UIGridStyleLayout : UILayout abstract
+  @Behavior
+  FillDirection Enum.FillDirection = Vertical
+  HorizontalAlignment Enum.HorizontalAlignment = Left
+  VerticalAlignment Enum.VerticalAlignment = Top
+  SortOrder Enum.SortOrder = LayoutOrder
+  AbsoluteContentSize Vector2 !ro !nosave
+
+class UIListLayout : UIGridStyleLayout
+  @Behavior
+  Padding UDim = 0,0
+  Wraps bool = false

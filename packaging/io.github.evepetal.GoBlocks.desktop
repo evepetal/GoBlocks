@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=GoBlocks
+Comment=Build and play 3D block worlds
+Exec=goblocks
+Icon=io.github.evepetal.GoBlocks
+Terminal=true
+Categories=Development;Game;
+Keywords=game engine;3D;blocks;editor;

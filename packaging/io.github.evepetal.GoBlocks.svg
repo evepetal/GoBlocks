@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <!-- GoBlocks icon: three stacked isometric blocks. Original artwork. -->
+  <g stroke="#1d2a3a" stroke-width="3" stroke-linejoin="round">
+    <path d="M64 14 100 34 64 54 28 34Z" fill="#7fd0ff"/>
+    <path d="M28 34 64 54 64 94 28 74Z" fill="#2f8fd8"/>
+    <path d="M100 34 64 54 64 94 100 74Z" fill="#1f6fb0"/>
+    <path d="M30 78 48 88 48 112 30 102Z" fill="#ffb347"/>
+    <path d="M30 78 48 68 66 78 48 88Z" fill="#ffd38a"/>
+    <path d="M66 78 48 88 48 112 66 102Z" fill="#e08a1e"/>
+    <path d="M80 82 98 72 116 82 98 92Z" fill="#9be38a"/>
+    <path d="M80 82 98 92 98 116 80 106Z" fill="#4cb944"/>
+    <path d="M116 82 98 92 98 116 116 106Z" fill="#348a2f"/>
+  </g>
+</svg>

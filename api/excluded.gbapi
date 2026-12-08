@@ -1,0 +1,79 @@
+# Classes, properties and members GoBlocks deliberately does not implement,
+# because they exist to reach an outside service (store, accounts, cloud
+# storage, cross-server messaging, telemetry). The API generator fails the
+# build if classes.gbapi declares anything listed here.
+#
+# Scripts that ask for an excluded service get a clear error:
+#   "<Name> is not available in GoBlocks (offline engine)".
+#
+# Kept on purpose (local only): Player.UserId is always 1 for the local
+# player and Player.LocaleId is the computer's locale, because scripts use
+# them as plain values. HttpService keeps JSONEncode, JSONDecode and
+# GenerateGUID; only its request functions are excluded.
+#
+# class <Name>            the whole class or service
+# member <Class>.<Name>   one property or method on an otherwise included class
+
+# Store, purchases, ads
+class MarketplaceService
+class GamePassService
+class AdService
+class AdGui
+class PointsService
+class BadgeService
+class AvatarEditorService
+class AvatarCreationService
+member Workspace.AllowThirdPartySales
+
+# Accounts, friends, groups, moderation
+class SocialService
+class GroupService
+class FriendService
+class PolicyService
+class VoiceChatService
+class TextChatService
+class Chat
+class ExperienceNotificationService
+class NotificationService
+member Player.AccountAge
+member Player.MembershipType
+member Player.FollowUserId
+member Player.CharacterAppearanceId
+member Player.HasVerifiedBadge
+member Players.GetUserIdFromNameAsync
+member Players.GetNameFromUserIdAsync
+member Players.GetUserThumbnailAsync
+member Players.GetHumanoidDescriptionFromUserId
+member Players.GetCharacterAppearanceInfoAsync
+member Players.GetFriendsAsync
+member Players.BanAsync
+member Players.UnbanAsync
+
+# Cloud storage and cross-server features
+class DataStoreService
+class MemoryStoreService
+class MessagingService
+class TeleportService
+class AssetService
+
+# Network access and telemetry
+class AnalyticsService
+class LocalizationService
+member HttpService.GetAsync
+member HttpService.PostAsync
+member HttpService.RequestAsync
+member HttpService.HttpEnabled
+member InsertService.LoadAsset
+member InsertService.LoadAssetVersion
+member InsertService.GetFreeModels
+member InsertService.GetFreeDecals
+member ContentProvider.BaseUrl
+
+# Streaming and server replication settings with no meaning offline
+member Workspace.StreamingEnabled
+member Workspace.StreamingMinRadius
+member Workspace.StreamingTargetRadius
+member Workspace.StreamingIntegrityMode
+member Workspace.StreamOutBehavior
+member Workspace.ModelStreamingBehavior
+member Model.ModelStreamingMode

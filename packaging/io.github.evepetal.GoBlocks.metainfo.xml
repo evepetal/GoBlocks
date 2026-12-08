@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.evepetal.GoBlocks</id>
+  <name>GoBlocks</name>
+  <summary>Build and play 3D block worlds</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>LicenseRef-proprietary</project_license>
+  <developer id="io.github.evepetal">
+    <name>evepetal</name>
+  </developer>
+  <description>
+    <p>GoBlocks is an offline 3D game engine and editor for building worlds from parts, scripted in Luau.</p>
+    <p>This early build contains the engine's object model and property system only.</p>
+  </description>
+  <launchable type="desktop-id">io.github.evepetal.GoBlocks.desktop</launchable>
+  <url type="homepage">https://github.com/evepetal/GoBlocks</url>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.0.1" date="2026-12-08">
+      <description><p>First build: class and property database, script environment tables.</p></description>
+    </release>
+  </releases>
+</component>

@@ -1,0 +1,123 @@
+# GoBlocks script environment: every global name a Luau script can see.
+# Names follow the public engine globals, libraries and data types reference.
+#
+#   global <name> <function|value> <luau|engine>     # note
+#   library <name> <luau|engine>: <member> <member> ...
+#   datatype <name>                                  # constructor table, e.g. Vector3.new
+#   excluded <global|datatype> <name>: <reason>
+#
+# luau   = provided by the Luau VM as shipped
+# engine = GoBlocks implements it
+# Offline rule: nothing here may reach a network service.
+
+# ---- Luau globals
+global assert function luau
+global error function luau
+global gcinfo function luau
+global getfenv function luau
+global getmetatable function luau
+global ipairs function luau
+global newproxy function luau
+global next function luau
+global pairs function luau
+global pcall function luau
+global rawequal function luau
+global rawget function luau
+global rawlen function luau
+global rawset function luau
+global select function luau
+global setfenv function luau
+global setmetatable function luau
+global tonumber function luau
+global tostring function luau
+global type function luau
+global unpack function luau
+global xpcall function luau
+global _G value luau
+global _VERSION value luau
+global print function engine          # routed to the Output panel
+global require function engine        # ModuleScript instances only, cached per VM
+global collectgarbage function engine # only the "count" option, as sandboxed scripts expect
+
+# ---- Engine globals
+global game value engine              # the DataModel
+global workspace value engine         # same object as game.Workspace
+global script value engine            # the running Script or ModuleScript
+global plugin value engine            # only inside plugins
+global shared value engine            # table shared by all scripts in one VM
+global Enum value engine
+global typeof function engine         # type() that also names engine data types
+global warn function engine           # yellow line in the Output panel
+global printidentity function engine
+global tick function engine           # local clock, seconds
+global time function engine           # seconds since play started
+global elapsedTime function engine    # seconds since GoBlocks started
+global version function engine        # GoBlocks version string
+global wait function engine           # legacy form of task.wait
+global spawn function engine          # legacy form of task.spawn
+global delay function engine          # legacy form of task.delay
+global ypcall function engine         # legacy alias of pcall
+global settings function engine       # local editor settings only
+global UserSettings function engine   # local user settings only
+
+# ---- Libraries
+library math luau: abs acos asin atan atan2 ceil clamp cos cosh deg exp floor fmod frexp ldexp lerp log log10 map max min modf noise pow rad random randomseed round sign sin sinh sqrt tan tanh huge pi
+library string luau: byte char find format gmatch gsub len lower match pack packsize rep reverse split sub unpack upper
+library table luau: clear clone concat create find freeze insert isfrozen maxn move pack remove sort unpack
+library coroutine luau: close create isyieldable resume running status wrap yield
+library bit32 luau: arshift band bnot bor btest bxor byteswap countlz countrz extract lrotate lshift replace rrotate rshift
+library utf8 luau: char charpattern codepoint codes len offset
+library buffer luau: copy create fill fromstring len readbits readf32 readf64 readi16 readi32 readi8 readstring readu16 readu32 readu8 tostring writebits writef32 writef64 writei16 writei32 writei8 writestring writeu16 writeu32 writeu8
+library vector luau: abs angle ceil clamp create cross dot floor magnitude max min normalize one sign zero
+library os luau: clock date difftime time
+library debug engine: traceback info profilebegin profileend getmemorycategory setmemorycategory resetmemorycategory
+library task engine: cancel defer delay desynchronize spawn synchronize wait
+
+# ---- Data types
+datatype Axes
+datatype BrickColor
+datatype CFrame
+datatype Color3
+datatype ColorSequence
+datatype ColorSequenceKeypoint
+datatype Content
+datatype DateTime
+datatype DockWidgetPluginGuiInfo
+datatype Faces
+datatype FloatCurveKey
+datatype Font
+datatype Instance
+datatype NumberRange
+datatype NumberSequence
+datatype NumberSequenceKeypoint
+datatype OverlapParams
+datatype Path2DControlPoint
+datatype PathWaypoint
+datatype PhysicalProperties
+datatype Random
+datatype Ray
+datatype RaycastParams
+datatype Rect
+datatype Region3
+datatype Region3int16
+datatype RotationCurveKey
+datatype SharedTable
+datatype TweenInfo
+datatype UDim
+datatype UDim2
+datatype ValueCurveKey
+datatype Vector2
+datatype Vector2int16
+datatype Vector3
+datatype Vector3int16
+
+# ---- Left out
+excluded global loadstring: runs code from text, off by default in the reference engine too; the command bar compiles code itself
+excluded global DebuggerManager: internal debugger hook, not for scripts
+excluded global PluginManager: deprecated; plugins use the plugin global
+excluded global stats: engine telemetry object
+excluded datatype AdReward: advertising
+excluded datatype CatalogSearchParams: searches the online store
+excluded datatype Secret: holds keys for web requests, which GoBlocks does not make
+excluded datatype SecurityCapabilities: sandboxing feature tied to online asset permissions
+excluded datatype User: online account record

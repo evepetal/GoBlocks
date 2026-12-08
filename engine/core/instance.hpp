@@ -1,0 +1,56 @@
+// The object every GoBlocks thing is made of: a named node in a tree whose
+// properties come from the generated class database.
+#pragma once
+
+#include <memory>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <vector>
+
+#include "reflection.hpp"
+
+namespace goblocks {
+
+class Instance : public std::enable_shared_from_this<Instance> {
+public:
+    // Creates a new instance of a class. Throws PropertyError for unknown,
+    // abstract or offline-excluded classes; Access::Script also refuses
+    // classes marked nocreate (services, Player).
+    static std::shared_ptr<Instance> create(std::string_view class_name,
+                                            Access access = Access::Script);
+
+    const api::ClassInfo& class_info() const { return *class_; }
+    std::string_view class_name() const { return class_->name; }
+    bool is_a(std::string_view class_name) const;
+
+    std::string name() const;
+    Instance* parent() const { return parent_; }
+    const std::vector<std::shared_ptr<Instance>>& children() const { return children_; }
+    Instance* find_first_child(std::string_view name) const;
+
+    // Moves this instance under new_parent (nullptr detaches it). A parent
+    // keeps its children alive. Throws PropertyError on cycles.
+    void set_parent(Instance* new_parent);
+
+    // Property access by name. "Parent" and "ClassName" are handled here
+    // too, so scripts and files see one uniform interface.
+    Value get(std::string_view prop, Access access = Access::Script) const;
+    void set(std::string_view prop, Value value, Access access = Access::Script);
+
+    // Saved properties whose value differs from the class default: what a
+    // place file needs to store.
+    std::vector<const api::PropInfo*> modified_properties() const;
+
+private:
+    explicit Instance(const api::ClassInfo& c);
+    const api::PropInfo& require_prop(std::string_view prop) const;
+    void validate(const api::PropInfo& p, const Value& v) const;
+
+    const api::ClassInfo* class_;
+    Instance* parent_ = nullptr;
+    std::vector<std::shared_ptr<Instance>> children_;
+    std::unordered_map<std::string_view, Value> values_;  // keys point into the static tables
+};
+
+}  // namespace goblocks

@@ -1,0 +1,215 @@
+# GoBlocks enum database. Names follow the public engine API docs so that
+# existing Luau code resolves Enum.<Name>.<Item>. Numeric values matter for
+# binary place files: every enum marked "verify" must be checked against the
+# docs' enum page before binary file support (M4) ships.
+#
+# enum <Name> [verify]
+#   <Item> = <value>
+
+enum PartType verify
+  Ball = 0
+  Block = 1
+  Cylinder = 2
+  Wedge = 3
+  CornerWedge = 4
+
+enum NormalId
+  Right = 0
+  Top = 1
+  Back = 2
+  Left = 3
+  Bottom = 4
+  Front = 5
+
+enum SurfaceType verify
+  Smooth = 0
+  Glue = 1
+  Weld = 2
+  Studs = 3
+  Inlet = 4
+  Universal = 5
+  Hinge = 6
+  Motor = 7
+  SteppingMotor = 8
+  SmoothNoOutlines = 10
+
+enum Material verify
+  Plastic = 256
+  SmoothPlastic = 272
+  Neon = 288
+  Wood = 512
+  WoodPlanks = 528
+  Marble = 784
+  Basalt = 788
+  Slate = 800
+  CrackedLava = 804
+  Concrete = 816
+  Limestone = 820
+  Granite = 832
+  Pavement = 836
+  Brick = 848
+  Pebble = 864
+  Cobblestone = 880
+  Rock = 896
+  Sandstone = 912
+  CorrodedMetal = 1040
+  DiamondPlate = 1056
+  Foil = 1072
+  Metal = 1088
+  Grass = 1280
+  LeafyGrass = 1284
+  Sand = 1296
+  Fabric = 1312
+  Snow = 1328
+  Mud = 1344
+  Ground = 1360
+  Asphalt = 1376
+  Salt = 1392
+  Ice = 1536
+  Glacier = 1552
+  Glass = 1568
+  ForceField = 1584
+  Air = 1792
+  Water = 2048
+
+enum CameraType verify
+  Fixed = 0
+  Attach = 1
+  Watch = 2
+  Track = 3
+  Follow = 4
+  Custom = 5
+  Scriptable = 6
+  Orbital = 7
+
+enum FieldOfViewMode verify
+  Vertical = 0
+  Diagonal = 1
+  MaxAxis = 2
+
+enum ModelLevelOfDetail verify
+  Automatic = 0
+  StreamingMesh = 1
+  Disabled = 2
+
+enum RunContext verify
+  Legacy = 0
+  Server = 1
+  Client = 2
+  Plugin = 3
+
+enum HumanoidRigType verify
+  R6 = 0
+  R15 = 1
+
+enum HumanoidDisplayDistanceType verify
+  Viewer = 0
+  Subject = 1
+  None = 2
+
+enum HumanoidHealthDisplayType verify
+  DisplayWhenDamaged = 0
+  AlwaysOn = 1
+  AlwaysOff = 2
+
+enum NameOcclusion verify
+  NoOcclusion = 0
+  EnemyOcclusion = 1
+  OccludeAll = 2
+
+enum AutomaticSize verify
+  None = 0
+  X = 1
+  Y = 2
+  XY = 3
+
+enum BorderMode verify
+  Outline = 0
+  Middle = 1
+  Inset = 2
+
+enum SizeConstraint verify
+  RelativeXY = 0
+  RelativeXX = 1
+  RelativeYY = 2
+
+enum ZIndexBehavior verify
+  Global = 0
+  Sibling = 1
+
+enum TextXAlignment verify
+  Center = 2
+  Left = 0
+  Right = 1
+
+enum TextYAlignment verify
+  Center = 1
+  Top = 0
+  Bottom = 2
+
+enum TextTruncate verify
+  None = 0
+  AtEnd = 1
+  SplitWord = 2
+
+enum ScaleType verify
+  Stretch = 0
+  Slice = 1
+  Tile = 2
+  Fit = 3
+  Crop = 4
+
+enum FillDirection verify
+  Horizontal = 0
+  Vertical = 1
+
+enum HorizontalAlignment verify
+  Center = 0
+  Left = 1
+  Right = 2
+
+enum VerticalAlignment verify
+  Center = 0
+  Top = 1
+  Bottom = 2
+
+enum SortOrder verify
+  Name = 0
+  Custom = 1
+  LayoutOrder = 2
+
+enum ScrollingDirection verify
+  X = 1
+  Y = 2
+  XY = 4
+
+enum ScrollBarInset verify
+  None = 0
+  ScrollBar = 1
+  Always = 2
+
+enum ApplyStrokeMode verify
+  Contextual = 0
+  Border = 1
+
+enum LineJoinMode verify
+  Round = 0
+  Bevel = 1
+  Miter = 2
+
+enum RollOffMode verify
+  Inverse = 0
+  Linear = 1
+  InverseTapered = 3
+  LinearSquare = 2
+
+enum CollisionFidelity verify
+  Default = 0
+  Hull = 1
+  Box = 2
+  PreciseConvexDecomposition = 3
+
+enum RenderFidelity verify
+  Automatic = 0
+  Precise = 1
+  Performance = 2
