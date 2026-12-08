@@ -23,6 +23,7 @@ Download `GoBlocks.flatpak` from the
     engine/core/          Value, Reflection, Instance
     app/                  the goblocks executable
     tests/                tests run by CTest
+    assets/icons/         editor icon map and vendored Lucide icons
     packaging/            desktop file, icon, metainfo, Flatpak manifest
 
 ## Build from source
@@ -38,6 +39,13 @@ Build the Flatpak locally:
 
     flatpak-builder --user --install --force-clean build-flatpak \
         packaging/flatpak/io.github.evepetal.GoBlocks.yml
+
+## Editor icons
+
+Editor icons come from [Lucide](https://lucide.dev/icons/). To add or change
+one, edit `assets/icons/icons.map`, then run
+`python3 tools/fetch_icons.py <lucide checkout>`; CTest checks every mapped
+icon is vendored.
 
 ## Adding a property
 

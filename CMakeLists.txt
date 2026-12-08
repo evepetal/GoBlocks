@@ -50,6 +50,9 @@ install(FILES packaging/${GOBLOCKS_APP_ID}.metainfo.xml
 install(FILES packaging/${GOBLOCKS_APP_ID}.svg
         DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
 
+install(DIRECTORY assets/icons/lucide/ DESTINATION ${CMAKE_INSTALL_DATADIR}/goblocks/icons/lucide)
+install(FILES assets/icons/icons.map DESTINATION ${CMAKE_INSTALL_DATADIR}/goblocks/icons)
+
 # Flatpak picks up licences from share/licenses/<app id>/.
 install(FILES LICENSE THIRD_PARTY_NOTICES.md
         DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/${GOBLOCKS_APP_ID})
@@ -60,4 +63,5 @@ if(GOBLOCKS_BUILD_TESTS)
     target_link_libraries(test_properties PRIVATE goblocks_core)
     add_test(NAME properties COMMAND test_properties)
     add_test(NAME self_test COMMAND goblocks --self-test)
+    add_test(NAME icons COMMAND Python3::Interpreter -I ${CMAKE_SOURCE_DIR}/tools/fetch_icons.py --check)
 endif()

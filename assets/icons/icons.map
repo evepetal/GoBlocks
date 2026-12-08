@@ -1,0 +1,82 @@
+# Editor icon map: <editor action id> <Lucide icon name>
+# Icons come from Lucide (https://lucide.dev/icons/), vendored under
+# assets/icons/lucide/ at the version in assets/icons/lucide/VERSION.
+# After editing, run: python3 tools/fetch_icons.py <path to a lucide checkout>
+# The test suite checks that every icon named here is vendored.
+
+# Play controls
+play.start            play
+play.pause            pause
+play.stop             square
+
+# Home tab
+home.select           mouse-pointer-2
+home.move             move
+home.scale            scaling
+home.rotate           rotate-3d
+home.transform        move-3d
+home.snap             magnet
+home.part             box
+home.terrain          mountain
+home.character        person-arms-spread
+home.gui              app-window
+home.script           file-code
+home.import           import
+home.material         paint-bucket
+home.color            palette
+home.group            group
+home.lock             lock
+home.anchor           anchor
+home.explorer         list-tree
+home.properties       sliders-horizontal
+home.toolbox          package
+home.assets           folder-open
+
+# Model tab
+model.union           squares-unite
+model.intersect       squares-intersect
+model.negate          squares-subtract
+model.separate        ungroup
+model.pivot           locate-fixed
+model.align           align-center-vertical
+model.constraints     link
+
+# Avatar tab
+avatar.settings       settings
+avatar.setup          bone
+avatar.clip_editor    film
+avatar.graph_editor   chart-spline
+
+# UI tab
+ui.gui                app-window
+ui.frame              frame
+ui.label              type
+ui.input              text-cursor-input
+ui.appearance         paintbrush
+ui.layout             layout-grid
+ui.constraint         ruler
+ui.style_editor       swatch-book
+
+# Script tab
+script.back           arrow-left
+script.forward        arrow-right
+script.new            file-code
+script.format         wand-sparkles
+script.find           search
+script.goto_line      list-ordered
+script.command        terminal
+script.output         scroll-text
+script.breakpoints    circle-dot
+script.call_stack     layers
+script.watch          eye
+script.analysis       activity
+
+# Plugins tab and panels
+plugins.manage        puzzle
+panel.filter          funnel
+panel.clear           trash
+panel.settings        settings
+panel.close           x
+panel.add             plus
+tree.expanded         chevron-down
+tree.collapsed        chevron-right
