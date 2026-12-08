@@ -50,6 +50,10 @@ install(FILES packaging/${GOBLOCKS_APP_ID}.metainfo.xml
 install(FILES packaging/${GOBLOCKS_APP_ID}.svg
         DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
 
+# Flatpak picks up licences from share/licenses/<app id>/.
+install(FILES LICENSE THIRD_PARTY_NOTICES.md
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/${GOBLOCKS_APP_ID})
+
 if(GOBLOCKS_BUILD_TESTS)
     enable_testing()
     add_executable(test_properties tests/test_properties.cpp)

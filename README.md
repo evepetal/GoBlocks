@@ -44,3 +44,8 @@ Build the Flatpak locally:
 Add one line under the right class and `@Category` in `api/classes.gbapi`,
 then rebuild. The generator stops the build with a list of problems if the
 line is wrong or names something on the exclusion list.
+
+## Licence
+
+Copyright (c) 2026 evepetal. All rights reserved. See `LICENSE`.
+Third-party components keep their own licences; see `THIRD_PARTY_NOTICES.md`.
