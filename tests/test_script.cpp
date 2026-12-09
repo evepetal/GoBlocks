@@ -886,6 +886,52 @@ static void test_remote_functions() {
 
 // ---- 2. Luau files
 
+// Player characters and engine-side state changes reach scripts as events
+// (design note 0017); Play's server VM gets a character_loader.
+static void test_humanoid_events() {
+    Log log;
+    auto game = make_full_place();
+    auto player = Instance::create("Player", Access::Engine);
+    player->set_parent(game->find_first_child("Players"));
+    ScriptVM vm(game, log.sink());
+    vm.set_timeout(0);
+    CHECK(!vm.run_source("game.Players.Player:LoadCharacter()"));
+    CHECK(log.contains(OutputKind::Error, "LoadCharacter can only be called by the server"));
+
+    CHECK(vm.run_source(R"(
+        local p = game.Players.Player
+        p.CharacterAdded:Connect(function(c) print("added " .. c.Name) end)
+        p.CharacterRemoving:Connect(function(c) print("removing " .. c.Name) end)
+    )"));
+    int loads = 0;
+    vm.character_loader() = [&](Instance& p) {
+        auto model = Instance::create("Model", Access::Engine);
+        model->set("Name", std::string("Body") + std::to_string(++loads), Access::Engine);
+        auto h = Instance::create("Humanoid", Access::Engine);
+        h->set_parent(model.get());
+        model->set_parent(game->find_first_child("Workspace"));
+        p.set("Character", InstanceRef(model), Access::Engine);
+    };
+    CHECK(vm.run_source("game.Players.Player:LoadCharacter()"));
+    CHECK(log.last_print() == "added Body1");
+    player->set("Character", InstanceRef(), Access::Engine);
+    CHECK(log.last_print() == "removing Body1");
+
+    // Running fires from RunSpeed (engine-only), on entering Running and on
+    // speed changes, never with the -1 that means "not running".
+    Instance* body = game->find_first_child("Workspace")->find_first_child("Body1");
+    CHECK(vm.run_source(R"(
+        workspace.Body1.Humanoid.Running:Connect(function(speed) print("running " .. speed) end)
+    )"));
+    Instance& h = *body->find_first_child("Humanoid");
+    h.set("RunSpeed", 0.0, Access::Engine);
+    CHECK(log.last_print() == "running 0");
+    h.set("RunSpeed", 16.0, Access::Engine);
+    CHECK(log.last_print() == "running 16");
+    h.set("RunSpeed", -1.0, Access::Engine);
+    CHECK(log.last_print() == "running 16");
+}
+
 // RunService: events fire in frame order with their arguments, the Is
 // methods follow the side, and BindToRenderStep runs by priority.
 static void test_run_service() {
@@ -1088,6 +1134,7 @@ int main(int argc, char** argv) {
     test_data_stores();
     test_remote_events();
     test_remote_functions();
+    test_humanoid_events();
     test_run_service();
     test_collection_service();
     if (argc > 1) test_animation_api(std::filesystem::path(argv[1]).parent_path() / "data" / "animation" / "rise.gbmx");
