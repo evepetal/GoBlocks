@@ -3,11 +3,18 @@
 #   - branches and pull requests are built and tested but not released
 #   - every push to main updates the rolling "nightly" pre-release
 #   - every tag like v0.1.0 creates a versioned release
+#
+# Linux jobs run on the self-hosted runner on a maintainer's machine (labels
+# self-hosted, Linux, X64), because the repo's GitHub-hosted minutes ran out.
+# Its build tools are installed on the PC itself (Arch Linux), so jobs do not
+# install packages; see docs/ci-runner.md for setup and the package list.
 name: Build
 
 on:
   push:
-    branches: [main, 'claude/**']
+    # Branches are built through their pull request, so the single runner
+    # does not build every branch push twice.
+    branches: [main]
     tags: ['v*']
   pull_request:
   workflow_dispatch:
@@ -19,16 +26,16 @@ concurrency:
 jobs:
   test:
     name: Build and test
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, Linux, X64]
     steps:
       - uses: actions/checkout@v4
-      - name: Install SDL3 build dependencies
+      # The runner's packages are installed by hand (no sudo in CI), so fail
+      # early with a clear message if one is missing.
+      - name: Check build tools
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ninja-build \
-            libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxtst-dev \
-            libxkbcommon-dev libwayland-dev wayland-protocols libegl1-mesa-dev libdrm-dev libgbm-dev \
-            libdbus-1-dev libudev-dev libpulse-dev
+          for tool in cmake ninja g++ python3 glslangValidator; do
+            command -v "$tool" >/dev/null || { echo "::error::$tool is missing on the runner (see docs/ci-runner.md)"; exit 1; }
+          done
       - name: Configure
         run: >-
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DGOBLOCKS_WERROR=ON
@@ -39,20 +46,35 @@ jobs:
       - name: Test
         run: ctest --test-dir build --output-on-failure
 
+  # The Flatpak is slow to build, so it only runs where it is published:
+  # pushes to main (nightly) and v* tags. Pull requests are gated on the
+  # build-and-test job. flatpak-builder runs directly on the runner with a
+  # per-user Flatpak install; the SDK comes from Flathub if it is missing.
   flatpak:
     name: Flatpak
     needs: test
-    runs-on: ubuntu-24.04
-    container:
-      image: ghcr.io/flathub-infra/flatpak-github-actions:freedesktop-25.08
-      options: --privileged
+    if: >-
+      github.event_name == 'push' &&
+      (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    runs-on: [self-hosted, Linux, X64]
     steps:
       - uses: actions/checkout@v4
-      - uses: flatpak/flatpak-github-actions/flatpak-builder@v6
+      - name: Build Flatpak
+        run: |
+          set -euo pipefail
+          # State outside the workspace, so downloads are reused between runs
+          # (checkout cleans the workspace).
+          flatpak-builder --user --install-deps-from=flathub --disable-rofiles-fuse \
+            --state-dir="$HOME/.cache/goblocks-flatpak-builder" \
+            --force-clean --repo="$RUNNER_TEMP/flatpak-repo" \
+            "$RUNNER_TEMP/flatpak-build" packaging/flatpak/io.github.evepetal.GoBlocks.yml
+          flatpak build-bundle "$RUNNER_TEMP/flatpak-repo" GoBlocks.flatpak io.github.evepetal.GoBlocks \
+            --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo
+      - uses: actions/upload-artifact@v4
         with:
-          bundle: GoBlocks.flatpak
-          manifest-path: packaging/flatpak/io.github.evepetal.GoBlocks.yml
-          cache-key: flatpak-builder-${{ github.sha }}
+          name: GoBlocks-x86_64
+          path: GoBlocks.flatpak
+          if-no-files-found: error
 
   release:
     name: Publish release
@@ -60,7 +82,7 @@ jobs:
     if: >-
       github.event_name == 'push' && github.repository == 'evepetal/GoBlocks' &&
       (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, Linux, X64]
     permissions:
       contents: write
     steps:

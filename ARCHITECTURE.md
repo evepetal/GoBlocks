@@ -41,7 +41,7 @@ player, command-line tools).
 | `assets/` | Data shipped with the app: `icons/icons.map` (editor action → Lucide icon) and the vendored Lucide SVGs. | |
 | `cmake/` | `Dependencies.cmake`: the pinned third-party libraries and how they are built. | |
 | `packaging/` | Desktop file, app icon, metainfo and the Flatpak manifest. | |
-| `.github/workflows/` | CI: build and test with sanitizers, build the Flatpak, publish releases. | `build.yml` |
+| `.github/workflows/` | CI: build and test with sanitizers, build the Flatpak, publish releases. Linux jobs run on a self-hosted runner (see `docs/ci-runner.md`). | `build.yml` |
 
 ## The object model (`engine/core`)
 

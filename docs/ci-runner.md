@@ -1,0 +1,53 @@
+# CI runner
+
+The Linux jobs in `.github/workflows/build.yml` (build and test, Flatpak,
+release) run on a self-hosted GitHub Actions runner on a maintainer's machine, because the
+repository's GitHub-hosted minutes ran out. Windows and macOS builds are paused
+for now; when they return they should use GitHub-hosted runners for `main`
+and `v*` tags only.
+
+## The runner
+
+- Lives in `~/actions-runner` (not in a repo checkout), registered to
+  `evepetal/GoBlocks` as `runner-1` with labels `self-hosted, Linux, X64,
+  goblocks-linux`.
+- Runs as the user, not root, through the systemd user unit
+  `~/.config/systemd/user/github-actions-runner.service`. It starts at login
+  and stops at logout, so CI waits in the queue while nobody is logged in.
+- Builds run at low CPU and I/O priority so the desktop stays responsive.
+
+Useful commands:
+
+```bash
+systemctl --user status github-actions-runner
+journalctl --user -u github-actions-runner -f
+systemctl --user restart github-actions-runner
+```
+
+## Packages the jobs expect
+
+Jobs cannot use sudo, so the build tools are installed on the PC (Arch Linux):
+
+```bash
+sudo pacman -S --needed cmake ninja gcc python glslang vulkan-swrast \
+  libx11 libxext libxrandr libxcursor libxi libxss libxtst libxkbcommon \
+  wayland wayland-protocols mesa libdrm libpulse dbus systemd-libs \
+  flatpak flatpak-builder
+```
+
+The Flatpak job uses a per-user Flatpak install and pulls the
+`org.freedesktop.Sdk//25.08` runtime from Flathub if it is missing. When a
+change needs a new system package, add it here and install it on the runner
+before the PR's CI can pass.
+
+## Re-registering
+
+If the runner is removed from the repository settings, register it again with
+a token from the GitHub CLI:
+
+```bash
+cd ~/actions-runner
+./config.sh --url https://github.com/evepetal/GoBlocks --name runner-1 \
+  --labels goblocks-linux --replace \
+  --token "$(gh api -X POST repos/evepetal/GoBlocks/actions/runners/registration-token --jq .token)"
+```
