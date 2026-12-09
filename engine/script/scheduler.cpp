@@ -69,7 +69,9 @@ int TaskScheduler::resume(lua_State* co, lua_State* from, int nargs) {
 void TaskScheduler::run(const Entry& e) {
     // The thread may have been resumed by other code (coroutine.resume) or
     // closed since it was queued; only a suspended thread can continue.
-    if (lua_costatus(vm_.state(), e.co) == LUA_COSUS) {
+    // A stopped script's threads are dropped from the queues, but one can
+    // still be queued here by the batch being run (flush_deferred).
+    if (lua_costatus(vm_.state(), e.co) == LUA_COSUS && !vm_.run_stopped(e.co)) {
         int nargs = e.nargs;
         if (e.push_elapsed) {
             lua_pushnumber(e.co, now_ - e.since);
@@ -93,10 +95,11 @@ void TaskScheduler::delay(lua_State* co, int nargs, double seconds) {
     waiting_.emplace(now_ + (seconds > 0 ? seconds : 0), pin(co, nargs));
 }
 
-bool TaskScheduler::forget(lua_State* co) {
+template <class Pred>
+bool TaskScheduler::forget_if(Pred drop) {
     bool found = false;
     for (auto it = waiting_.begin(); it != waiting_.end();) {
-        if (it->second.co == co) {
+        if (drop(it->second.co)) {
             unpin(it->second);
             it = waiting_.erase(it);
             found = true;
@@ -105,7 +108,7 @@ bool TaskScheduler::forget(lua_State* co) {
         }
     }
     for (auto it = deferred_.begin(); it != deferred_.end();) {
-        if (it->co == co) {
+        if (drop(it->co)) {
             unpin(*it);
             it = deferred_.erase(it);
             found = true;
@@ -114,6 +117,14 @@ bool TaskScheduler::forget(lua_State* co) {
         }
     }
     return found;
+}
+
+bool TaskScheduler::forget(lua_State* co) {
+    return forget_if([co](lua_State* queued) { return queued == co; });
+}
+
+void TaskScheduler::drop_run(std::uint32_t run) {
+    forget_if([run](lua_State* queued) { return ScriptVM::run_of(queued) == run; });
 }
 
 bool TaskScheduler::cancel(lua_State* co) {

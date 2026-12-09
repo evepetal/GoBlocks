@@ -8,6 +8,7 @@
 // stops, so no script state survives into edit mode.
 #pragma once
 
+#include <cstdint>
 #include <functional>
 #include <map>
 #include <memory>
@@ -55,6 +56,28 @@ public:
     // the script failed to compile or raised an error before yielding.
     bool run_script(const std::shared_ptr<Instance>& script);
 
+    // ---- Stopping scripts ----
+    // Each run_script call starts one "run", numbered from 1. Every thread
+    // the run starts (task.spawn, coroutines, event handlers it connects,
+    // modules it requires first) carries that number, so stop_script can end
+    // all of them at once, as the reference engine does when a script is
+    // disabled or removed. Code with no script (the command bar) is run 0
+    // and is never stopped.
+    using RunId = std::uint32_t;
+
+    // Ends every run of `script`: its waiting threads never resume and its
+    // event connections are disconnected. A thread of it that is running
+    // right now (a script disabling itself) finishes its current resume.
+    // The pointer is only compared, never followed.
+    void stop_script(const Instance* script);
+    // True from run_script until stop_script, even after the script's code
+    // has finished.
+    bool has_run(const Instance* script) const;
+    // The run a thread belongs to (0 for none).
+    static RunId run_of(lua_State* L);
+    // True when L belongs to a run that has been stopped.
+    bool run_stopped(lua_State* L) const;
+
     // Runs a piece of code with no `script` global, as the command bar does.
     bool run_source(std::string_view source, std::string_view chunk_name = "Command");
 
@@ -85,9 +108,9 @@ public:
     // Handlers connected by scripts check this token before calling into the
     // VM; it expires when the VM is destroyed (instances outlive it).
     std::weak_ptr<int> alive_token() const { return alive_; }
-    // Remembers a connection made by a script so the VM can disconnect it
-    // when it is destroyed.
-    void track(Connection c);
+    // Remembers a connection made by the thread L so the VM can disconnect
+    // it when L's script is stopped or the VM is destroyed.
+    void track(lua_State* L, Connection c);
 
     // Events added with add_class_event, by class name then event name.
     std::map<std::string, std::map<std::string, EventPusher, std::less<>>, std::less<>>& class_events() {
@@ -115,13 +138,20 @@ public:
 private:
     static void* allocate(void* ud, void* ptr, size_t old_size, size_t new_size);
     static void interrupt(lua_State* L, int gc);
+    static void on_thread(lua_State* parent, lua_State* L);
     void install_globals();
 
     std::shared_ptr<int> alive_ = std::make_shared<int>(0);
     std::map<std::string, std::map<std::string, EventPusher, std::less<>>, std::less<>> class_events_;
     void* context_ = nullptr;
     int event_depth_ = 0;
-    std::vector<Connection> connections_;
+    struct Tracked {
+        RunId run;
+        Connection connection;
+    };
+    std::vector<Tracked> connections_;
+    std::map<RunId, const Instance*> runs_;  // live runs; stopped ones are erased
+    RunId next_run_ = 1;
     std::shared_ptr<Instance> game_;
     OutputSink sink_;
     VMLimits limits_;

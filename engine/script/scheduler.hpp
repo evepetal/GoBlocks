@@ -15,6 +15,7 @@
 // not collect them while nothing else in Luau points at them.
 #pragma once
 
+#include <cstdint>
 #include <functional>
 #include <map>
 #include <unordered_map>
@@ -50,6 +51,10 @@ public:
     // Returns false if it is running (scripts cannot cancel themselves).
     bool cancel(lua_State* co);
 
+    // Forgets every waiting or deferred thread of a stopped script run (see
+    // ScriptVM::stop_script), so none of them resumes.
+    void drop_run(std::uint32_t run);
+
     // Calls `done` when `co` finishes (status LUA_OK or an error), in the
     // order registered, while its return values are still on its stack.
     // Used by require() to collect a module's result and wake the threads
@@ -76,6 +81,8 @@ private:
     void run(const Entry& e);
     void flush_deferred();
     bool forget(lua_State* co);  // drops co from both queues
+    // Drops (and unpins) every queued entry for which drop(co) is true.
+    template <class Pred> bool forget_if(Pred drop);
 
     ScriptVM& vm_;
     double now_ = 0;

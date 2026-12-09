@@ -9,6 +9,7 @@
 #include <lua.h>
 #include <lualib.h>
 
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <string>
@@ -63,10 +64,12 @@ private:
 };
 
 // Runs the function in `fn_ref` in a fresh thread with the given arguments.
-void call_handler(ScriptVM& vm, int fn_ref, const ArgPusher& args) {
+// The thread belongs to the script run that connected the handler.
+void call_handler(ScriptVM& vm, int fn_ref, const ArgPusher& args, ScriptVM::RunId run) {
     EventDepth depth(vm);
     lua_State* M = vm.state();
     lua_State* co = lua_newthread(M);
+    lua_setthreaddata(co, reinterpret_cast<void*>(static_cast<std::uintptr_t>(run)));
     lua_getref(M, fn_ref);
     lua_xmove(M, co, 1);
     int n = args(co);
@@ -83,6 +86,7 @@ int connect_common(lua_State* L, bool once) {
     auto self = std::make_shared<Connection>();
     std::weak_ptr<int> alive = vm.alive_token();
     ScriptVM* vmp = &vm;
+    ScriptVM::RunId run = ScriptVM::run_of(L);
     Connection conn = guarded(L, [&] {
         return s.connect([=](const ArgPusher& args) {
             if (alive.expired() || *fn_ref < 0) return;
@@ -91,12 +95,12 @@ int connect_common(lua_State* L, bool once) {
                 self->disconnect();
                 *fn_ref = -1;
             }
-            call_handler(*vmp, ref, args);
+            call_handler(*vmp, ref, args, run);
             if (once) lua_unref(vmp->state(), ref);
         });
     });
     *self = conn;
-    vm.track(conn);
+    vm.track(L, conn);
     push_udata(L, kTagConnection, ConnectionUd{conn, fn_ref});
     return 1;
 }
@@ -135,7 +139,7 @@ int s_wait(lua_State* L) {
         });
     });
     *self = conn;
-    vm.track(conn);
+    vm.track(L, conn);
     return lua_yield(L, 0);
 }
 

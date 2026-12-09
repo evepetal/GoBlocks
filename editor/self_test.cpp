@@ -292,6 +292,12 @@ int Editor::run_self_test() {
     // brings back the edit place untouched, and undo still works.
     {
         std::shared_ptr<Instance> edit_place = game_;
+        // A script that runs only while playing.
+        auto script = Instance::create("Script");
+        script->set("Source", std::string("local p = Instance.new('Part') p.Name = 'FromScript' p.Parent = workspace "
+                                          "print('script ran in play')"));
+        script->set_parent(service("ServerScriptService"));
+        checkpoint("Add script");
         insert_part(1);
         Instance* falling = selection_.front();
         falling->set("Name", std::string("FallingPart"));
@@ -305,6 +311,8 @@ int Editor::run_self_test() {
         check(playing() && game_ != edit_place, "play runs on a copy of the place");
         Instance* copy = service("Workspace")->find_first_child("FallingPart");
         check(copy && copy != falling, "the copy has its own parts");
+        check(service("Workspace")->find_first_child("FromScript") != nullptr, "scripts run when play starts");
+        check(ws->find_first_child("FromScript") == nullptr, "scripts change only the copy");
         for (int i = 0; i < 30; ++i) step_play(1.0 / 60);
         frame();
         check(copy && std::get<CFrame>(copy->get("CFrame")).pos.y < 90, "an unanchored part falls while playing");
@@ -325,9 +333,14 @@ int Editor::run_self_test() {
         undo();  // the move and rename
         undo();  // the insert
         check(falling->parent() == nullptr && count_parts(ws) == edit_parts - 1, "undo still works after stop");
+        undo();  // the script
+        check(script->parent() == nullptr, "the script is gone after undo");
         bool noted = false;
         for (const LogLine& l : log_) noted |= l.text.find("Stop discards them") != std::string::npos;
         check(noted, "Output says once that play edits are discarded");
+        bool printed = false;
+        for (const LogLine& l : log_) printed |= l.text == "script ran in play";
+        check(printed, "script output reaches the Output panel");
     }
 
     insert_gui("TextLabel");

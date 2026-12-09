@@ -1,6 +1,6 @@
 // Play mode: Play, Pause and Stop. Play runs a throwaway copy of the place,
-// as Studio does, so whatever physics (and later scripts) do to it is gone
-// on Stop and the place being edited is never touched. Only unanchored
+// as Studio does, so whatever physics and scripts do to it is gone on Stop
+// and the place being edited is never touched. Only unanchored
 // parts move while playing; nothing simulates while editing.
 #include "editor.hpp"
 
@@ -40,6 +40,16 @@ void Editor::start_play() {
     play_paused_ = false;
     play_edit_noted_ = false;
     log(LogLine::Info, "Playing. Changes made while playing are discarded on Stop.");
+
+    // Scripts start last, so the first thing they see is a running place.
+    // They run before the first physics step, as in the reference engine.
+    scripts_ = std::make_unique<script::ScriptRunner>(copy, [this](script::OutputKind kind, std::string_view text) {
+        LogLine::Level level = kind == script::OutputKind::Warning ? LogLine::Warning
+                               : kind == script::OutputKind::Error ? LogLine::Error
+                                                                   : LogLine::Info;
+        log(level, std::string(text));
+    });
+    scripts_->start();
 }
 
 void Editor::pause_play() {
@@ -52,7 +62,8 @@ void Editor::stop_play() {
     if (!playing()) return;
     tools_.cancel();
     selection_.clear();
-    physics_.reset();  // before the copy it simulates goes away
+    scripts_.reset();  // stops every script before the copy goes away
+    physics_.reset();
     game_ = edit_game_;
     edit_game_.reset();
     history_->set_enabled(true);
@@ -64,7 +75,11 @@ void Editor::step_play(double dt) {
     if (!playing() || play_paused_) return;
     // A long stall (a breakpoint, a dragged window) must not turn into one
     // huge physics step; PhysicsWorld also caps steps per frame.
-    physics_->step(std::clamp(dt, 0.0, 0.1));
+    dt = std::clamp(dt, 0.0, 0.1);
+    physics_->step(dt);
+    // After physics, where the reference engine resumes waiting threads
+    // (Heartbeat).
+    scripts_->step(dt);
 }
 
 }  // namespace goblocks::editor

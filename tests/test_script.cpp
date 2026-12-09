@@ -17,6 +17,8 @@
 #include <lua.h>
 #include <lualib.h>
 
+#include "../engine/script/local_player.hpp"
+#include "../engine/script/script_runner.hpp"
 #include "../engine/script/script_vm.hpp"
 #include "../engine/script/signals.hpp"
 
@@ -273,6 +275,212 @@ static void test_script_instance() {
     CHECK(log.contains(OutputKind::Error, "Workspace.Script:1: boom"));
 }
 
+// ---- Play mode: which scripts run, and starting and stopping them
+
+static Instance* add(Instance* parent, const char* class_name, const char* name = nullptr) {
+    auto inst = Instance::create(class_name, Access::Engine);
+    inst->set("Name", std::string(name ? name : class_name), Access::Engine);
+    inst->set_parent(parent);
+    return inst.get();
+}
+
+// Source is set before the script is parented: a script starts the moment
+// it arrives where scripts run, with the Source it has then.
+static Instance* add_script(Instance* parent, const char* class_name, const char* name,
+                            const std::string& source) {
+    auto s = Instance::create(class_name, Access::Engine);
+    s->set("Name", std::string(name), Access::Engine);
+    s->set("Source", source, Access::Engine);
+    s->set_parent(parent);
+    return s.get();
+}
+
+static std::shared_ptr<Instance> make_full_place() {
+    auto game = Instance::create("DataModel", Access::Engine);
+    for (const char* s : {"Workspace", "Players", "ReplicatedFirst", "ReplicatedStorage",
+                          "ServerScriptService", "ServerStorage", "StarterGui", "StarterPack"})
+        add(game.get(), s);
+    Instance* sp = add(game.get(), "StarterPlayer");
+    add(sp, "StarterPlayerScripts");
+    add(sp, "StarterCharacterScripts");
+    return game;
+}
+
+static int count_prints(const Log& log, std::string_view text) {
+    int n = 0;
+    for (auto& [k, s] : log.lines)
+        if (k == OutputKind::Print && s == text) ++n;
+    return n;
+}
+
+static void test_should_run() {
+    auto game = make_full_place();
+    auto in = [&](const char* service) { return game->find_first_child(service); };
+    auto script_in = [&](const char* service, const char* cls = "Script", int context = 0) {
+        Instance* s = add(in(service), cls);
+        if (context) s->set("RunContext", EnumValue{"RunContext", context}, Access::Engine);
+        return s;
+    };
+    CHECK(should_run(*script_in("Workspace"), *game));
+    CHECK(should_run(*script_in("ServerScriptService"), *game));
+    CHECK(!should_run(*script_in("ReplicatedStorage"), *game));
+    CHECK(!should_run(*script_in("ServerStorage"), *game));
+    CHECK(!should_run(*script_in("StarterGui"), *game));
+    CHECK(should_run(*script_in("ReplicatedStorage", "Script", 1), *game));   // Server
+    CHECK(!should_run(*script_in("ServerStorage", "Script", 1), *game));
+    CHECK(should_run(*script_in("ReplicatedStorage", "Script", 2), *game));   // Client
+    CHECK(!should_run(*script_in("ServerScriptService", "Script", 2), *game));
+    CHECK(!should_run(*script_in("Workspace", "Script", 3), *game));          // Plugin
+    CHECK(!should_run(*script_in("Workspace", "LocalScript"), *game));
+    CHECK(should_run(*script_in("ReplicatedFirst", "LocalScript"), *game));
+    CHECK(!should_run(*script_in("StarterGui", "LocalScript"), *game));       // the template
+    CHECK(!should_run(*script_in("Workspace", "ModuleScript"), *game));
+    Instance* off = script_in("Workspace");
+    off->set("Enabled", false, Access::Engine);
+    CHECK(!should_run(*off, *game));
+    Instance* disabled = script_in("Workspace");
+    disabled->set("Disabled", true, Access::Engine);
+    CHECK(!should_run(*disabled, *game));
+    auto loose = Instance::create("Script", Access::Engine);
+    CHECK(!should_run(*loose, *game));
+
+    // LocalScripts run from the local player's containers once it exists.
+    auto player = add_local_player(*game);
+    CHECK(player != nullptr);
+    Instance* gui = player->find_first_child("PlayerGui");
+    CHECK(gui && should_run(*add(gui, "LocalScript"), *game));
+    Instance* players = game->find_first_child("Players");
+    CHECK(std::get<InstanceRef>(players->get("LocalPlayer", Access::Engine)).get() == player.get());
+}
+
+static void test_runner_starts_and_stops() {
+    Log log;
+    auto game = make_full_place();
+    Instance* ws = game->find_first_child("Workspace");
+    Instance* sss = game->find_first_child("ServerScriptService");
+    Instance* storage = game->find_first_child("ServerStorage");
+    // A server script that ticks every second from a spawned thread and
+    // reports children added to Workspace.
+    Instance* ticker = add_script(sss, "Script", "Ticker", R"(
+        print("ticker start")
+        task.spawn(function() while true do task.wait(1) print("tick") end end)
+        workspace.ChildAdded:Connect(function(c) print("added " .. c.Name) end)
+    )");
+    add_script(game->find_first_child("ServerStorage"), "Script", "Stored", "print('stored ran')");
+    add_script(game->find_first_child("StarterGui"), "LocalScript", "Hud",
+               "print('hud in ' .. script.Parent.ClassName)");
+    Instance* sps = game->find_first_child("StarterPlayer")->find_first_child("StarterPlayerScripts");
+    add_script(sps, "LocalScript", "Controls",
+               "print('controls for ' .. game:GetService('Players').LocalPlayer.Name)");
+    add_script(game->find_first_child("ReplicatedStorage"), "ModuleScript", "Lib", "print('lib ran') return 7");
+    add_script(ws, "Script", "UsesLib",
+               "print('lib = ' .. require(game:GetService('ReplicatedStorage').Lib))");
+
+    ScriptRunner runner(game, log.sink());
+    CHECK(log.lines.empty());  // nothing runs before start
+    runner.start();
+    CHECK(count_prints(log, "ticker start") == 1);
+    CHECK(count_prints(log, "stored ran") == 0);
+    CHECK(count_prints(log, "hud in PlayerGui") == 1);  // the copy, not the template
+    CHECK(count_prints(log, "controls for Player1") == 1);
+    CHECK(count_prints(log, "lib ran") == 1);
+    CHECK(count_prints(log, "lib = 7") == 1);
+
+    for (int i = 0; i < 150; ++i) runner.step(1 / 60.0);  // 2.5 seconds
+    CHECK(count_prints(log, "tick") == 2);
+
+    // Disabling stops the script and every thread it started.
+    ticker->set("Enabled", false, Access::Engine);
+    CHECK(!runner.running(ticker));
+    for (int i = 0; i < 120; ++i) runner.step(1 / 60.0);
+    CHECK(count_prints(log, "tick") == 2);
+    add(ws, "Part", "P1");
+    CHECK(count_prints(log, "added P1") == 0);  // its connection is gone
+
+    // Enabling it again starts it afresh.
+    ticker->set("Enabled", true, Access::Engine);
+    CHECK(count_prints(log, "ticker start") == 1);  // starts are queued for the next step
+    runner.step(0);
+    CHECK(count_prints(log, "ticker start") == 2);
+    add(ws, "Part", "P2");
+    CHECK(count_prints(log, "added P2") == 1);
+
+    // Scripts added while playing start when they arrive where scripts run.
+    Instance* late = add_script(storage, "Script", "Late", "print('late ran')");
+    CHECK(count_prints(log, "late ran") == 0);
+    late->set_parent(ws);
+    runner.step(0);
+    CHECK(count_prints(log, "late ran") == 1);
+    CHECK(count_prints(log, "added Late") == 1);
+
+    // Leaving the place stops a script (Destroy sets Parent to nil).
+    ticker->set_parent(nullptr);
+    CHECK(!runner.running(ticker));
+    add(ws, "Part", "P3");
+    CHECK(count_prints(log, "added P3") == 0);
+
+    // A script that disables itself finishes its current run but never
+    // resumes after a wait.
+    add_script(ws, "Script", "Quitter", R"(
+        print("quitter start")
+        script.Enabled = false
+        task.wait(0.1)
+        print("quitter resumed")
+    )");
+    for (int i = 0; i < 30; ++i) runner.step(1 / 60.0);
+    CHECK(count_prints(log, "quitter start") == 1);
+    CHECK(count_prints(log, "quitter resumed") == 0);
+
+    // Changing RunContext restarts the script when it may run in the new one.
+    Instance* ctx = add_script(ws, "Script", "Ctx", "print('ctx start')");
+    runner.step(0);
+    CHECK(count_prints(log, "ctx start") == 1);
+    ctx->set("RunContext", EnumValue{"RunContext", 1}, Access::Engine);  // Server
+    runner.step(0);
+    CHECK(count_prints(log, "ctx start") == 2);
+    ctx->set("RunContext", EnumValue{"RunContext", 3}, Access::Engine);  // Plugin: stops
+    CHECK(!runner.running(ctx));
+    if (failures) log.dump();
+}
+
+// Scripts that bring scripts in must not start them on their own native
+// stack: these two used to recurse until the stack overflowed.
+static void test_runner_self_starting_scripts() {
+    Log log;
+    auto game = make_full_place();
+    Instance* ws = game->find_first_child("Workspace");
+    add_script(ws, "Script", "Hopper", R"(
+        print("hop")
+        local p = script.Parent
+        script.Parent = nil
+        script.Parent = p
+    )");
+    add_script(ws, "Script", "Cloner", R"(
+        print("clone")
+        script:Clone().Parent = script.Parent
+    )");
+    ScriptRunner runner(game, log.sink());
+    runner.start();
+    // Each comes back (or copies itself) once per step at most.
+    CHECK(count_prints(log, "hop") == 1);
+    CHECK(count_prints(log, "clone") == 1);
+    for (int i = 0; i < 5; ++i) runner.step(1 / 60.0);
+    CHECK(count_prints(log, "hop") == 6);
+    CHECK(count_prints(log, "clone") == 6);
+
+    // The cap: many scripts arriving at once start over several steps.
+    Instance* folder = add(game->find_first_child("ServerStorage"), "Folder", "Many");
+    const int many = ScriptRunner::kMaxStartsPerStep + 10;
+    for (int i = 0; i < many; ++i) add_script(folder, "Script", "M", "print('many')");
+    folder->set_parent(ws);
+    runner.step(0);
+    CHECK(count_prints(log, "many") <= ScriptRunner::kMaxStartsPerStep);
+    runner.step(0);
+    runner.step(0);
+    CHECK(count_prints(log, "many") == many);
+    if (failures) log.dump();
+}
+
 // ---- 2. Luau files
 
 static bool run_file(const std::filesystem::path& path) {
@@ -318,6 +526,9 @@ int main(int argc, char** argv) {
     test_vm_gone_before_instances();
     test_extension_hooks();
     test_script_instance();
+    test_should_run();
+    test_runner_starts_and_stops();
+    test_runner_self_starting_scripts();
 
     if (argc > 1) {
         std::vector<std::filesystem::path> files;

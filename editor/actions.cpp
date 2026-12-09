@@ -33,7 +33,7 @@ void Editor::build_place() {
     at.pos = Vector3{0, 0.5f, 0};
     spawn->set("CFrame", at);
     spawn->set("Anchored", true);
-    for (const char* s : {"Players", "Lighting", "ReplicatedStorage", "ServerScriptService",
+    for (const char* s : {"Players", "Lighting", "ReplicatedFirst", "ReplicatedStorage", "ServerScriptService",
                           "ServerStorage", "StarterGui", "StarterPack"})
         add(s, game.get());
     Instance* sp = add("StarterPlayer", game.get());

@@ -31,6 +31,7 @@
 #include "engine/plugins/luau/luau_runner.hpp"
 #include "engine/plugins/plugin_host.hpp"
 #include "engine/plugins/selection.hpp"
+#include "engine/script/script_runner.hpp"
 #include "icons.hpp"
 #include "tools/tool_controller.hpp"
 
@@ -210,6 +211,7 @@ private:
     bool playing() const { return physics_ != nullptr; }
     std::shared_ptr<Instance> edit_game_;
     std::unique_ptr<physics::PhysicsWorld> physics_;  // only while playing
+    std::unique_ptr<script::ScriptRunner> scripts_;   // only while playing
     bool play_paused_ = false;
     bool play_edit_noted_ = false;  // said once per session that play edits are thrown away
 

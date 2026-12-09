@@ -38,6 +38,7 @@ ScriptVM::ScriptVM(std::shared_ptr<Instance> game, OutputSink sink, VMLimits lim
     lua_Callbacks* cb = lua_callbacks(L_);
     cb->userdata = this;
     cb->interrupt = &ScriptVM::interrupt;
+    cb->userthread = &ScriptVM::on_thread;
 
     luaL_openlibs(L_);
     install_globals();
@@ -59,16 +60,55 @@ ScriptVM::ScriptVM(std::shared_ptr<Instance> game, OutputSink sink, VMLimits lim
 
 ScriptVM::~ScriptVM() {
     alive_.reset();  // handlers still on instances see this first
-    for (Connection& c : connections_) c.disconnect();
+    for (Tracked& t : connections_) t.connection.disconnect();
     if (L_) lua_close(L_);
 }
 
-void ScriptVM::track(Connection c) {
+void ScriptVM::track(lua_State* L, Connection c) {
     // Drop the ones already disconnected so a script that connects and
     // disconnects in a loop does not grow this list.
     if (connections_.size() >= 64 && connections_.size() % 64 == 0)
-        std::erase_if(connections_, [](const Connection& k) { return !k.connected(); });
-    connections_.push_back(std::move(c));
+        std::erase_if(connections_, [](const Tracked& t) { return !t.connection.connected(); });
+    connections_.push_back({run_of(L), std::move(c)});
+}
+
+// Luau calls this when a thread is created (parent set) or freed (parent
+// null). A new thread belongs to the same run as the thread that made it,
+// which is how task.spawn and coroutine.create inherit their script.
+void ScriptVM::on_thread(lua_State* parent, lua_State* L) {
+    if (parent) lua_setthreaddata(L, lua_getthreaddata(parent));
+}
+
+ScriptVM::RunId ScriptVM::run_of(lua_State* L) {
+    return static_cast<RunId>(reinterpret_cast<std::uintptr_t>(lua_getthreaddata(L)));
+}
+
+bool ScriptVM::run_stopped(lua_State* L) const {
+    RunId run = run_of(L);
+    return run != 0 && !runs_.count(run);
+}
+
+bool ScriptVM::has_run(const Instance* script) const {
+    for (const auto& [run, owner] : runs_)
+        if (owner == script) return true;
+    return false;
+}
+
+void ScriptVM::stop_script(const Instance* script) {
+    std::vector<RunId> stopped;
+    for (auto it = runs_.begin(); it != runs_.end();) {
+        if (it->second == script) {
+            stopped.push_back(it->first);
+            it = runs_.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    for (RunId run : stopped) {
+        for (Tracked& t : connections_)
+            if (t.run == run) t.connection.disconnect();
+        scheduler_.drop_run(run);
+    }
 }
 
 ScriptVM& ScriptVM::from(lua_State* L) {
@@ -174,6 +214,9 @@ bool ScriptVM::run_script(const std::shared_ptr<Instance>& script) {
         lua_pop(L_, 1);
         return false;
     }
+    RunId run = next_run_++;
+    runs_[run] = script.get();
+    lua_setthreaddata(co, reinterpret_cast<void*>(static_cast<std::uintptr_t>(run)));
     int status = scheduler_.resume(co, nullptr, 0);
     lua_pop(L_, 1);  // the thread; the scheduler pins it if it is waiting
     return status == LUA_OK || status == LUA_YIELD;

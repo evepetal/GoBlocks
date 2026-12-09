@@ -67,6 +67,8 @@ add_library(goblocks_script STATIC
     engine/script/instance_api.cpp
     engine/script/globals.cpp
     engine/script/signals.cpp
+    engine/script/script_runner.cpp
+    engine/script/local_player.cpp
     engine/script/types/register.cpp
     engine/script/types/math.cpp
     engine/script/types/vector3.cpp

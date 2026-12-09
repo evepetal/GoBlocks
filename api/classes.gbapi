@@ -424,6 +424,13 @@ class Player : Instance nocreate
   CameraMaxZoomDistance float = 128
   CameraMinZoomDistance float = 0.5
 
+# Made by play mode for the local player (engine/script/local_player.cpp):
+# copies of StarterPlayerScripts, StarterGui and StarterPack go here, and
+# LocalScripts run from them.
+class PlayerScripts : Instance nocreate
+class PlayerGui : Instance nocreate
+class Backpack : Instance nocreate
+
 class Teams : Instance service nocreate
 
 class Team : Instance
@@ -434,6 +441,8 @@ class Team : Instance
 # ---------------------------------------------------------------- containers
 
 class ReplicatedStorage : Instance service nocreate
+# LocalScripts here run as soon as the player joins.
+class ReplicatedFirst : Instance service nocreate
 class ServerStorage : Instance service nocreate
 class ServerScriptService : Instance service nocreate
 class StarterPack : Instance service nocreate
