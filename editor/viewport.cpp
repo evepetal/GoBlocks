@@ -172,15 +172,22 @@ void Editor::viewport_input(float width, float height, float origin_x, float ori
         in.slow = io.KeyShift;
         if (ImGui::IsKeyPressed(ImGuiKey_Comma)) in.turn = -1;
         if (ImGui::IsKeyPressed(ImGuiKey_Period)) in.turn = 1;
-        if (ImGui::IsKeyPressed(ImGuiKey_F, false)) {
-            render::Vec3 centre;
-            float radius = 0;
-            std::vector<const Instance*> sel(selection_.begin(), selection_.end());
-            if (render::bounding_sphere(sel, &centre, &radius)) camera_.focus_on(centre, radius);
-        }
+        if (ImGui::IsKeyPressed(ImGuiKey_F, false)) focus_selection();
     }
     if (!update_follow_camera(in, (focused || looking_) && !io.WantTextInput && !io.KeyCtrl)) camera_.update(in);
     if (playing()) play_input(origin_x, origin_y, hovered, focused);
+
+    // A right click that did not turn the camera opens the object menu; it
+    // selects the part under the pointer first, unless that is already selected.
+    if (hovered && !used && ImGui::IsMouseReleased(ImGuiMouseButton_Right) && !ImGui::IsMouseDragging(ImGuiMouseButton_Right, 4)) {
+        const Instance* hit = render::pick_part(scene_.parts(), pointer_ray());
+        if (hit && !is_locked(hit) && !is_selected(const_cast<Instance*>(hit))) select(const_cast<Instance*>(hit), false);
+        ImGui::OpenPopup("##object_menu");
+    }
+    if (ImGui::BeginPopup("##object_menu")) {
+        draw_object_menu_items();
+        ImGui::EndPopup();
+    }
 
     // A left click that did not drag picks the part under the pointer, as
     // in Studio: locked parts (the baseplate) cannot be clicked, and Shift

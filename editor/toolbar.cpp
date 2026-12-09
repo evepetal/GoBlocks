@@ -62,6 +62,8 @@ void Editor::draw_menu_bar() {
         if (ImGui::MenuItem("Group", "Ctrl+G", false, has_sel)) group_selection();
         if (ImGui::MenuItem("Group as Folder", "Ctrl+Alt+G", false, has_sel)) group_selection("Folder");
         if (ImGui::MenuItem("Ungroup", "Ctrl+U", false, has_sel)) ungroup_selection();
+        ImGui::Separator();
+        if (ImGui::MenuItem("Insert Object...", "Ctrl+I")) insert_object_requested_ = true;
         if (ImGui::MenuItem("Delete", "Del", false, !selection_.empty())) delete_selection();
         ImGui::EndMenu();
     }

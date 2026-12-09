@@ -104,6 +104,17 @@ int Editor::run_self_test() {
         check(count_parts(ws) == before + 2 && !selection_.empty() && selection_[0]->parent() == ws, "ungroup");
         undo(); undo(); undo(); undo();
         check(count_parts(ws) == before, "undo clipboard steps");
+        // Right-click menu helpers and the Insert Object picker.
+        select(ws->find_first_child("SpawnLocation"), false);
+        select_parents();
+        check(selection_.size() == 1 && selection_[0] == ws, "select parent");
+        select_children();
+        check(selection_.size() > 1, "select children");
+        selection_.clear();
+        insert_object_requested_ = true;
+        frame();  // opens the picker and draws it once
+        check(!insert_object_requested_, "insert object picker opened");
+        ImGui::ClosePopupToLevel(0, false);
     }
 
     select(ws->find_first_child("SpawnLocation"), false);
