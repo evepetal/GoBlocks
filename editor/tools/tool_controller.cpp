@@ -131,7 +131,7 @@ ToolResult ToolController::frame(const ToolFrame& f) {
                     out.select = target.get();
                     drag_targets = collect_targets({target.get()});
                 }
-                if (drag_.begin_free(drag_targets, press_point_, f.view.ray(press_pos_))) {
+                if (drag_.begin_free(drag_targets, press_point_, f.view.ray(press_pos_), f.scene)) {
                     start_recording(f.history, drag_.step_name());
                     drag_.update(f.view.ray(in.pos), f.snap, in.mods);
                     out.status = drag_.describe();

@@ -12,6 +12,7 @@
 #include <string>
 #include <vector>
 
+#include "engine/render/scene.hpp"
 #include "handles.hpp"
 
 namespace goblocks::tools {
@@ -42,8 +43,11 @@ public:
 
     // Starts dragging the parts themselves (Select tool, or pressing on a
     // selected part with any tool): they slide over the horizontal plane
-    // through `grab`, the point that was clicked.
-    bool begin_free(const std::vector<Instance*>& targets, Vec3 grab, const Ray& ray);
+    // through `grab`, the point that was clicked. With `scene`, they instead
+    // follow the surface under the pointer (see update); the dragged parts
+    // are left out of what the pointer can land on.
+    bool begin_free(const std::vector<Instance*>& targets, Vec3 grab, const Ray& ray,
+                    const render::SceneParts* scene = nullptr);
 
     // Moves the parts to follow the pointer. Returns true if any part was
     // written this frame.
@@ -94,6 +98,12 @@ private:
     Vec3 ring_prev_{};    // Rotate: last pointer direction, to unwrap past 180°
     float last_amount_ = 0;  // studs or degrees applied, for describe()
     Vec3 last_offset_{};     // free drag
+    // Surface following: the scene without the dragged parts, the group's
+    // world box at the press, and the clicked point's offset from its centre.
+    bool follow_ = false;
+    render::SceneParts others_;
+    TransformBox group_;
+    Vec3 grab_from_centre_{};
 };
 
 }  // namespace goblocks::tools

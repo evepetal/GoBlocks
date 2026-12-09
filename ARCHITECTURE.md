@@ -578,8 +578,9 @@ drive them with a scripted pointer (`tests/test_tools.cpp`).
   Cylinder's Y and Z change together. With several parts selected, parts
   lined up with the box are resized and the rest only move.
 - **Select tool**: pressing a part and moving the pointer a few pixels
-  drags it over the horizontal plane through the grabbed point, snapped
-  to the stud step. Dragging an unselected part selects it first; locked
+  drags it along the surface under the pointer (resting on or against
+  other parts, see design note 0008), or over the horizontal plane through
+  the grabbed point over empty space, snapped to the stud step. Dragging an unselected part selects it first; locked
   parts cannot be grabbed. A press without movement stays a click.
 - **Undo**: each drag is one History recording, committed on release
   ("Move", "Scale", "Rotate", "Drag"). Escape or a right click mid-drag

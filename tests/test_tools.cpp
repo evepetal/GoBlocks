@@ -162,6 +162,29 @@ int main() {
         CHECK(!d.changed());
     }
 
+    // ---- Free drag with a scene: the part lands on the surface under the pointer
+    {
+        Instance* platform = add("Part", ws);
+        platform->set("Size", goblocks::Vector3{6, 2, 6});
+        place(platform, 20, 3, 0);  // top face at y = 4
+        const render::SceneParts scene = render::collect_parts(*ws);
+        Drag d;
+        CHECK(d.begin_free({part}, Vec3{0, 1, 0}, ray_at(view, Vec3{0, 1, 0}), &scene));
+        CHECK(d.update(ray_at(view, Vec3{20, 4, 0}), snap1, {}));
+        // Resting on the top face: centre 1 stud (half its height) above it.
+        CHECK(near(to_vec(part_cframe(*part).pos), Vec3{20, 5, 0}));
+        d.restore();
+        CHECK(near(to_vec(part_cframe(*part).pos), Vec3{0, 1, 0}));
+        // The part never lands on itself: with only the part in the scene the
+        // drag falls back to the horizontal plane.
+        platform->set_parent(nullptr);
+        const render::SceneParts alone = render::collect_parts(*ws);
+        CHECK(d.begin_free({part}, Vec3{0, 1, 0}, ray_at(view, Vec3{0, 1, 0}), &alone));
+        CHECK(d.update(ray_at(view, Vec3{3, 1, 0}), snap1, {}));
+        CHECK(near(to_vec(part_cframe(*part).pos), Vec3{3, 1, 0}));
+        d.restore();
+    }
+
     // ---- Rotate: about Y, snapped to 45 degrees
     {
         Drag d;
