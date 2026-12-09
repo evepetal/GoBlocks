@@ -9,6 +9,9 @@
 #     @<Category>                       category shown in the Properties panel
 #     <Prop> <Type> [= <default>] [!ro] [!hidden] [!nosave] [!noscript]
 #
+#   <Prop> = <default>                inside a subclass: the inherited property
+#                                     keeps its type and flags, with a new default
+#
 #   !ro       scripts and the Properties panel cannot write it
 #   !hidden   not shown in the Properties panel
 #   !nosave   never written to place files (derived or runtime-only)
@@ -117,6 +120,13 @@ class Part : FormFactorPart
 class WedgePart : FormFactorPart
 class CornerWedgePart : BasePart
 class TrussPart : BasePart
+  # Studio's Instance.new gives a truss universal joints on every face.
+  TopSurface = Universal
+  BottomSurface = Universal
+  LeftSurface = Universal
+  RightSurface = Universal
+  FrontSurface = Universal
+  BackSurface = Universal
 
 class SpawnLocation : Part
   @Behavior
@@ -580,6 +590,8 @@ class GuiObject : GuiBase2d abstract
 class Frame : GuiObject
 
 class ScrollingFrame : GuiObject
+  ClipsDescendants = true
+  Selectable = true
   @Scrolling
   CanvasSize UDim2 = 0,0,2,0
   CanvasPosition Vector2 = 0,0
@@ -620,6 +632,8 @@ class GuiButton : GuiObject abstract
   Selected bool = false
 
 class TextButton : GuiButton
+  Active = true
+  Selectable = true
   @Text
   Text string = "Button"
   TextColor3 Color3 = 27,42,53
@@ -639,6 +653,8 @@ class TextButton : GuiButton
   TextFits bool !ro !nosave
 
 class TextBox : GuiObject
+  Active = true
+  Selectable = true
   @Text
   Text string = "TextBox"
   PlaceholderText string = ""
@@ -672,6 +688,8 @@ class ImageLabel : GuiObject
   IsLoaded bool !ro !nosave
 
 class ImageButton : GuiButton
+  Active = true
+  Selectable = true
   @Image
   Image Content = ""
   HoverImage Content = ""

@@ -2,6 +2,7 @@
 
 #include "reflection.gen.hpp"  // the database's data, generated into the build folder
 
+#include <algorithm>
 #include <charconv>
 #include <cstdlib>
 #include <cstring>
@@ -65,7 +66,21 @@ Reflection::Reflection() : props_by_class_(kClassCount) {
         const auto& c = api::kClasses[i];
         auto& list = props_by_class_[i];
         if (c.parent >= 0) list = props_by_class_[static_cast<size_t>(c.parent)];
-        for (uint16_t k = 0; k < c.prop_count; ++k) list.push_back(&c.props[k]);
+        for (uint16_t k = 0; k < c.prop_count; ++k) {
+            const api::PropInfo* p = &c.props[k];
+            // An override takes the place of the inherited property of the
+            // same name, so each name still appears once in the list.
+            if (p->flags & api::Override) {
+                auto same = std::find_if(list.begin(), list.end(), [&](const api::PropInfo* q) {
+                    return std::string_view(q->name) == p->name;
+                });
+                if (same != list.end()) {
+                    *same = p;
+                    continue;
+                }
+            }
+            list.push_back(p);
+        }
     }
     std::vector<PropertyTable>& tables = property_tables();
     tables.resize(kClassCount);

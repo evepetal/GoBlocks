@@ -92,6 +92,18 @@ int main() {
     CHECK(std::get<EnumValue>(part->get("Shape")).value == 1);  // Block
     CHECK(std::get<EnumValue>(part->get("Material")).value == 256);  // Plastic
 
+    // A subclass can give an inherited property its own default (the
+    // `Name = value` lines in classes.gbapi), without changing its siblings.
+    CHECK(std::get<bool>(Instance::create("TextButton")->get("Active")));
+    CHECK(std::get<bool>(Instance::create("TextBox")->get("Active")));
+    CHECK(!std::get<bool>(Instance::create("TextLabel")->get("Active")));
+    CHECK(std::get<bool>(Instance::create("ScrollingFrame")->get("ClipsDescendants")));
+    CHECK(!std::get<bool>(Instance::create("Frame")->get("ClipsDescendants")));
+    CHECK(std::get<EnumValue>(Instance::create("TrussPart")->get("TopSurface")).value ==
+          enum_value("SurfaceType", "Universal"));
+    CHECK(std::get<EnumValue>(Instance::create("Part")->get("TopSurface")).value ==
+          enum_value("SurfaceType", "Smooth"));
+
     // Enum numbers checked against create.roblox.com enum pages (2026-12-09).
     CHECK(enum_value("Material", "Plastic") == 256);
     CHECK(enum_value("Material", "Water") == 2048);

@@ -119,6 +119,11 @@ def parse_classes(path: Path, errors: list[str]) -> dict[str, Klass]:
         if m and cur:
             category = m[1]
             continue
+        # `  Active = true` inside a subclass: same property, new default.
+        m = re.fullmatch(r"\s+(\w+) = (\"[^\"]*\"|\S.*)", line)
+        if m and cur:
+            cur.props.append(Prop(m[1], "", m[2].strip(), {"override"}, category, n))
+            continue
         m = prop_re.fullmatch(line)
         if m and cur:
             flags = {f for f in m[4].split("!") if f.strip()}
@@ -279,10 +284,29 @@ def check_default(p: Prop, where: str, classes, enums, errors: list[str]) -> Non
     errors.append(f"{where}: type {t} cannot have a default here")
 
 
+def resolve_overrides(classes: dict[str, Klass], errors: list[str]) -> None:
+    """An override line gives an inherited property a new default for this
+    class and its subclasses. It becomes a copy of the inherited property
+    carrying the new default, flagged "override"; the reflection database
+    replaces the inherited entry with it (engine/core/reflection.cpp)."""
+    for c in classes.values():
+        for i, p in enumerate(c.props):
+            if p.type or "override" not in p.flags:
+                continue
+            base = next((q for a in ancestors(classes, c.name)[1:] for q in classes[a].props
+                         if q.name == p.name and "override" not in q.flags), None)
+            if base is None:
+                errors.append(f"classes:{p.line}: {c.name}.{p.name} overrides a property no parent has")
+                continue
+            c.props[i] = Prop(p.name, base.type, p.default, (base.flags - {"override"}) | {"override"},
+                              base.category, p.line)
+
+
 def validate(classes, enums, ex_classes, ex_members) -> list[str]:
     errors: list[str] = []
     if "Instance" not in classes or classes["Instance"].parent:
         errors.append("Instance must exist and be the root class")
+    resolve_overrides(classes, errors)
     for c in classes.values():
         if c.parent and c.parent not in classes:
             errors.append(f"classes:{c.line}: {c.name} extends unknown class {c.parent}")
@@ -303,7 +327,7 @@ def validate(classes, enums, ex_classes, ex_members) -> list[str]:
             if p.name in own:
                 errors.append(f"{where}: declared twice in the class")
             own.add(p.name)
-            if p.name in inherited:
+            if p.name in inherited and "override" not in p.flags:
                 errors.append(f"{where}: already inherited from {inherited[p.name]}")
             if f"{c.name}.{p.name}" in ex_members:
                 errors.append(f"{where}: is on the offline exclusion list")
@@ -366,7 +390,8 @@ def emit_cpp(classes: dict[str, Klass], enums: dict[str, Enum],
                 vt, arg = CPP_TYPE[p.type], ""
             flags = "|".join(
                 f for f, k in (("ReadOnly", "ro"), ("Hidden", "hidden"),
-                               ("NoSave", "nosave"), ("NoScript", "noscript"))
+                               ("NoSave", "nosave"), ("NoScript", "noscript"),
+                               ("Override", "override"))
                 if k in p.flags
             ) or "0"
             dflt = cpp_str(p.default) if p.default is not None else "nullptr"

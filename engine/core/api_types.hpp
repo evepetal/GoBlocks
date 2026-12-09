@@ -29,6 +29,7 @@ enum PropFlag : uint8_t {
     Hidden = 2,    // not shown in the Properties panel
     NoSave = 4,    // derived from other properties, so not written to files
     NoScript = 8,  // scripts cannot see it at all
+    Override = 16, // a subclass's new default for an inherited property; replaces the parent's entry
 };
 
 // Class flags, combined with |.
