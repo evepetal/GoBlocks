@@ -5,7 +5,7 @@
 //   editor.cpp      window, GPU device, frame loop, default panel layout
 //   actions.cpp     changes to the place: insert, delete, group, select
 //   toolbar.cpp     menu bar, ribbon, command bar, status bar
-//   explorer.cpp, properties.cpp, toolbox.cpp, output.cpp
+//   explorer.cpp, properties.cpp, toolbox.cpp, output.cpp, avatar.cpp
 //                   one panel each
 //   play.cpp        Play, Pause and Stop: physics on a copy of the place
 //   viewport.cpp    the 3D view: camera input, clicking, and handing the
@@ -17,16 +17,19 @@
 
 #include <SDL3/SDL.h>
 
+#include <array>
 #include <filesystem>
 #include <memory>
 #include <string>
 #include <vector>
 
+#include "engine/characters/follow_camera.hpp"
 #include "engine/core/instance.hpp"
 #include "engine/render/camera.hpp"
 #include "engine/render/render_scene.hpp"
 #include "engine/render/renderer.hpp"
 #include "engine/history/history.hpp"
+#include "engine/input/input.hpp"
 #include "engine/physics/physics_world.hpp"
 #include "engine/plugins/luau/luau_runner.hpp"
 #include "engine/plugins/plugin_host.hpp"
@@ -101,6 +104,10 @@ private:
     void draw_profiler();  // profiler.cpp
     void draw_viewport();
     void viewport_input(float width, float height, float origin_x, float origin_y);
+    // While playing with a character to follow: moves the camera behind it
+    // and turns WASD and Space into its walking. False when there is
+    // nothing to follow, so the free-fly camera applies.
+    bool update_follow_camera(const render::CameraInput& in, bool keys_active);
     // Runs the Move, Scale and Rotate tools for this frame (transform_tools.cpp).
     tools::ToolResult run_tools(float width, float height, float origin_x, float origin_y, bool hovered);
     void render_viewport(SDL_GPUCommandBuffer* cmd);  // viewport.cpp, before the UI pass
@@ -129,6 +136,9 @@ private:
     // editor's tools and click-to-select leave this frame's input alone.
     bool plugin_mouse_input(float width, float height, float origin_x, float origin_y, bool hovered);
     void draw_plugin_manager();
+    void draw_avatar_settings();                  // avatar.cpp
+    Instance* starter_character() const;          // StarterPlayer.StarterCharacter, or nullptr
+    bool use_selection_as_character();            // copies the selected Model there
 
     // Actions (actions.cpp).
     void log(LogLine::Level level, std::string text);
@@ -203,6 +213,7 @@ private:
     std::unique_ptr<LuauPluginRunner> plugin_runner_;
     std::unique_ptr<PluginHost> plugins_;
     bool show_plugins_ = false;                // the Manage Plugins window
+    bool show_avatar_ = false;                 // the Avatar Settings window
     // The headless test clicks a plugin button through this, so the click
     // goes through draw_plugin_toolbars like a real one.
     const PluginToolbarButton* test_click_ = nullptr;
@@ -236,8 +247,23 @@ private:
     std::unique_ptr<replication::Replicator> replicator_;  // owns the client world
     std::weak_ptr<Instance> client_player_;                // the client's LocalPlayer
     std::unique_ptr<script::ScriptRunner> client_scripts_;
+    // Player input for each world's scripts (engine/input). Only the
+    // client's is fed; the server's answers its scripts with nothing held.
+    std::shared_ptr<input::InputHost> server_input_, client_input_;
+    // play_input.cpp: keys and mouse over the 3D view, and gamepads, go to
+    // client_input_ while playing.
+    void play_input(float origin_x, float origin_y, bool hovered, bool focused);
+    void gamepad_event(const SDL_Event& e);
+    void connect_play_gamepads();  // tells a new client world about open pads
+    // Open gamepads by slot (Gamepad1..8), kept while editing too so a pad
+    // plugged in before Play is there when Play starts.
+    std::array<SDL_Gamepad*, input::kMaxGamepads> gamepads_{};
     std::shared_ptr<Instance> server_game_;
     bool show_server_ = false;
+    // The default camera while a character is followed (viewport.cpp), and
+    // whether it has been pointed behind the character yet.
+    characters::FollowCamera follow_camera_;
+    bool following_ = false;
     // Switches the shown world between client and server while playing.
     void show_play_side(bool server);
     // The runner of the world being shown, for the command bar.

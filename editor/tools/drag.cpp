@@ -92,6 +92,7 @@ bool Drag::begin(Handle handle, const TransformBox& box, const std::vector<Insta
             break;
         }
         case HandleKind::None:
+        case HandleKind::Transform:
             return false;
     }
     capture(targets);
@@ -216,6 +217,7 @@ bool Drag::update(const Ray& ray, const SnapSettings& settings, DragModifiers mo
             return apply_rotate(angle);
         }
         case HandleKind::None:
+        case HandleKind::Transform:
             break;
     }
     return false;
@@ -328,7 +330,8 @@ const char* Drag::step_name() const {
         case HandleKind::Move: return "Move";
         case HandleKind::Scale: return "Scale";
         case HandleKind::Rotate: return "Rotate";
-        case HandleKind::None: break;
+        case HandleKind::None:
+        case HandleKind::Transform: break;
     }
     return "";
 }
@@ -339,7 +342,8 @@ std::string Drag::describe() const {
         case HandleKind::Move: return "Move " + number(last_amount_) + " studs";
         case HandleKind::Scale: return "Scale " + number(last_amount_) + " studs";
         case HandleKind::Rotate: return "Rotate " + number(last_amount_) + "\xC2\xB0";
-        case HandleKind::None: break;
+        case HandleKind::None:
+        case HandleKind::Transform: break;
     }
     return "";
 }

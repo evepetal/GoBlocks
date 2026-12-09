@@ -17,6 +17,8 @@ layers, and each layer only uses the layers below it:
   │
  editor              the window: panels, ribbon, Move/Scale/Rotate tools, 3D view
   │
+  ├── engine/input       UserInputService and ContextActionService in Play
+  │        │  uses script
   ├── engine/plugins     Studio plugins: plugin global, toolbars, Selection, ChangeHistoryService
   │        │  uses history and script
   ├── engine/script      Luau: sandboxed VM, task scheduler, instance API, data types
@@ -578,6 +580,7 @@ Jolt is linked privately; no header outside this folder includes it.
 | `toolbar.cpp` | Menu bar, ribbon tabs and buttons, command bar (runs Luau on the open place, or on the world shown during Play), status bar. |
 | `explorer.cpp` | Explorer panel: the instance tree, search, Shift-click ranges, drag the selection to reparent, open to a selected row. |
 | `properties.cpp` | Properties panel: one widget per value type, grouped by category. With several objects selected, the shared properties, edited on all at once. |
+| `avatar.cpp` | Avatar Settings window: the place's player character (`StarterPlayer.CharacterRig`: Blocky, Jointed or Custom) and the custom rig, a Model named StarterCharacter in StarterPlayer. |
 | `toolbox.cpp` | Toolbox panel: parts, materials and My Models (saved `.gbm` files); local only, no online store. |
 | `output.cpp` | Output panel: the log with filters. |
 | `profiler.cpp` | Profiler panel (View > Profiler, Ctrl+Alt+F6): a frame-time graph of recent frames (click a bar to inspect it), a timeline of that frame's zones, and per-zone totals. Data comes from `engine/profile`. |
@@ -598,7 +601,7 @@ actions to change it.
 
 ## The transform tools (`editor/tools`)
 
-The Select, Move, Scale and Rotate tools, built as plain C++ so tests can
+The Select, Move, Scale, Rotate and Transform tools (Transform shows the Move arrows and the Rotate rings together, and follows the Move/Rotate axis rule below), built as plain C++ so tests can
 drive them with a scripted pointer (`tests/test_tools.cpp`).
 
 | File | Job |
@@ -642,7 +645,7 @@ drive them with a scripted pointer (`tests/test_tools.cpp`).
 
 | File | Job |
 | --- | --- |
-| `scene.hpp/.cpp` | The only file that reads instances. Turns Workspace into `PartDraw` lists (opaque and transparent; unions and other operations carry their own mesh from `modeling::mesh_for`, cached in `MeshCache` until they change, with simpler meshes for far-away unions by RenderFidelity; NegateOperations are see-through red; Jointed body parts carry their skin and their bones' current moves, `read_skin_pose`), finds the grid plane (top of the part named Baseplate), reads Lighting with its Sky and Atmosphere children (`read_lighting`: the sun and moon from `engine/core/lighting.hpp`, fog, exposure; design note 0015), and does click picking (`pick_part`: a ray against each part's real shape, see design note 0011) and focus bounds. Also the size rule for round shapes (`part_render_size`). |
+| `scene.hpp/.cpp` | The only file that reads instances. Turns Workspace into `PartDraw` lists (opaque and transparent; unions and other operations carry their own mesh from `modeling::mesh_for`, cached in `MeshCache` until they change, with simpler meshes for far-away unions by RenderFidelity; NegateOperations are see-through red; Jointed body parts carry their skin and their bones' current moves, `read_skin_pose`), finds the grid plane (top of the part named Baseplate), reads Lighting with its Sky and Atmosphere children (`read_lighting`: the sun and moon from `engine/core/lighting.hpp`, fog, exposure; design note 0017), and does click picking (`pick_part`: a ray against each part's real shape, see design note 0011) and focus bounds. Also the size rule for round shapes (`part_render_size`). |
 | `render_scene.hpp/.cpp` | `RenderScene`: the Workspace's parts kept between frames. It follows the tree through ChildAdded, ChildRemoved and Changed and re-reads only the parts that changed (with `read_part` from `scene.cpp`). Parts are filed in `SpatialGrid`, a hash map of 64-stud cells, and `cull` tests whole cells against the camera frustum (`frustum.hpp`) and only tests single parts in cells across the edge. Skinned parts are re-posed every `update()`, since their bones are other parts. The editor draws the culled list and clicks against the full list. |
 | `frustum.hpp` | The six view planes from a view-projection matrix, and the box-against-frustum test. |
 | `shadows.hpp/.cpp` | Fits the sun's orthographic shadow view around the camera's view out to 250 studs, snapped to texels. The editor culls the render scene against it to get the casters (opaque parts with CastShadow on); the renderer draws them into a depth map and `part.frag` reads it with hardware comparison. Lighting.GlobalShadows turns it off. |
@@ -686,6 +689,16 @@ current CFrames (linear blend skinning with the parts as bones), and
 moves to the GPU and bends the skins there (`docs/design/0007-skinned-mesh-rendering.md`).
 Files do not store skins yet. Design: `docs/design/0005-rig-presets.md`.
 
+The default character in Play lives here too. When Play starts, the editor
+calls `spawn_character` for the joined player (in the server world, before
+the client world is copied from it). Each step, before physics runs,
+`step_humanoids` sets every character's root part velocity from its
+Humanoid (`MoveDirection`, `WalkSpeed`, `Jump`) and keeps it upright; physics
+does the colliding. The camera maths is `FollowCamera`; the viewport applies
+it when `Camera.CameraType` is Custom with a Humanoid subject, and turns
+WASD and Space into the Humanoid's `MoveDirection` and `Jump`. Design:
+`docs/design/0015-default-character.md`.
+
 ## The on-screen interface (`engine/gui`)
 
 `build_gui(root, screen_size)` lays out every enabled `ScreenGui` under a
@@ -710,6 +723,19 @@ by the shader from a radius and band width on each quad. While playing,
 mouse wheel scrolls ScrollingFrames (`scroll_at`). Button and text input
 come next. Design: `docs/design/0009-gui-objects.md`, layouts
 `docs/design/0014-gui-layouts.md`.
+
+## Player input (`engine/input`)
+
+While playing, the editor (`editor/play_input.cpp`) turns the keys and
+mouse over the 3D view, and SDL gamepads, into `Enum.KeyCode` and
+`Enum.UserInputType` numbers and reports them to the client world's
+`InputHost`. The host keeps what is held, updates one reused `InputObject`
+per key, button or stick, calls the ContextActionService actions bound to
+that input (highest priority first, until one does not pass), then fires
+UserInputService's InputBegan, InputChanged or InputEnded. The server
+world has a host too, never fed, so its scripts can call the methods.
+Keys reach scripts only while the 3D view has focus and no text field is
+being typed in. Design: `docs/design/0016-player-input.md`.
 
 ## Where to make common changes
 

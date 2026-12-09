@@ -1,9 +1,10 @@
 # engine/characters: character rigs
 
-The two built-in character rigs, **Blocky** and **Jointed**, and the mesh
-deformation that lets Jointed bodies bend smoothly at their joints. No
-instances are moved here and nothing runs every frame: this module builds
-rigs and, when asked, bends a body part's mesh to the pose its rig is in.
+The two built-in character rigs, **Blocky** and **Jointed**, the mesh
+deformation that lets Jointed bodies bend smoothly at their joints, and the
+default character in Play: spawning, walking and jumping, and the camera that
+follows. Rig building and deformation move nothing; the controller runs once
+per Play step (`docs/design/0015-default-character.md`).
 
 Both bodies are original GoBlocks art: their sizes, shapes and colours are
 our own. They share with Roblox rigs only what scripts depend on: part
@@ -17,6 +18,9 @@ editor only ever shows the names Blocky and Jointed.
 | `rig_presets.cpp` | The two rigs as tables of parts, joints and attachments, and the code that turns a table into instances. Edit the tables to change a body. |
 | `body_skin.hpp` | `BodySkin`, the skin a Jointed body part keeps in its engine-data slot; `find_body_skin`; `bone_moves` (each bone's move from rest to now, which the renderer bends skins with on the GPU); `deform` (the same bend on the CPU). |
 | `body_skin.cpp` | Building a skin (the body-part mesh and its vertex weights) and bending it. |
+| `spawn.hpp/.cpp` | `spawn_character`: builds the player's rig, stands it on the first enabled SpawnLocation, sets `Player.Character`, `Humanoid.RootPart` and the camera's subject. |
+| `humanoid_controller.hpp/.cpp` | `step_humanoids`, once per Play step on the server, before physics: walking at `WalkSpeed`, jumping, `AutoRotate`, staying upright. It sets the root part's velocity; physics does the colliding. |
+| `follow_camera.hpp/.cpp` | `FollowCamera`: the orbit-behind-the-character maths (right-drag turns, wheel zooms). The editor's viewport feeds it the mouse. |
 | `skin_builder.hpp` | Private: the inputs `rig_presets.cpp` hands to the skin builder. |
 
 How it works, and why it is built this way, is in
@@ -35,12 +39,22 @@ How it works, and why it is built this way, is in
 ## Rules
 
 - Uses `engine/core` and `engine/geometry` (`modules.txt`). No
-  third-party library.
-- Public headers: `rig_presets.hpp` and `body_skin.hpp`.
+  third-party library. `engine/physics` is listed only because the
+  `character_play` test walks a character over a real physics world.
+- Public headers: `rig_presets.hpp`, `body_skin.hpp`, `spawn.hpp`,
+  `humanoid_controller.hpp` and `follow_camera.hpp`.
 - A `BodySkin` never changes after `build_rig` makes it: clones share it.
-- Tests: `tests/test_characters.cpp`.
+- Tests: `tests/test_characters.cpp` (rigs and skins) and `tests/test_character_play.cpp` (spawn, walk, jump, camera).
 
 ## Not done yet
+
+- Floors are found by scanning parts as boxes, so a character walks on a ball
+  or cylinder as if it were a box. Use the physics world's ray cast when it
+  has one.
+- The keyboard drives the character only through `editor/viewport.cpp`
+  (WASD, Space). The input module replaces that.
+- `Humanoid:Move`, `MoveTo` and `WalkToPoint` are not wired to scripts yet;
+  scripts can set `Jump`. The camera does not avoid walls.
 
 - Files do not store skins, so a Jointed rig read back from a file has
   none.

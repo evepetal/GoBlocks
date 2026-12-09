@@ -527,6 +527,7 @@ class ServerScriptService : Instance service nocreate
 class StarterPack : Instance service nocreate
 class StarterPlayer : Instance service nocreate
   @Character
+  CharacterRig Enum.CharacterRig = Jointed
   CharacterWalkSpeed float = 16
   CharacterJumpPower float = 50
   CharacterJumpHeight float = 7.2
@@ -546,6 +547,35 @@ class StarterCharacterScripts : Instance nocreate
 class DataStoreService : Instance service nocreate
 class GlobalDataStore : Instance nocreate
 class DataStore : GlobalDataStore nocreate
+
+# ---------------------------------------------------------------- input
+
+# Player input while a place plays (engine/input). The editor feeds the
+# client world's service; the server's exists but never sees input.
+class UserInputService : Instance service nocreate
+  @Data
+  KeyboardEnabled bool = true !ro !nosave
+  MouseEnabled bool = true !ro !nosave
+  GamepadEnabled bool = false !ro !nosave
+  TouchEnabled bool = false !ro !nosave
+  AccelerometerEnabled bool = false !ro !nosave
+  GyroscopeEnabled bool = false !ro !nosave
+  VREnabled bool = false !ro !nosave
+  @Behavior
+  MouseBehavior Enum.MouseBehavior = Default !nosave
+  MouseDeltaSensitivity float = 1 !nosave
+  MouseIconEnabled bool = true !nosave
+  ModalEnabled bool = false !nosave
+class ContextActionService : Instance service nocreate
+# One key press, button, stick or mouse change, as UserInputService and
+# ContextActionService hand it to scripts.
+class InputObject : Instance nocreate
+  @Data
+  KeyCode Enum.KeyCode = None !nosave
+  UserInputType Enum.UserInputType = None !nosave
+  UserInputState Enum.UserInputState = None !nosave
+  Position Vector3 = 0,0,0 !nosave
+  Delta Vector3 = 0,0,0 !nosave
 
 # ---------------------------------------------------------------- sound
 

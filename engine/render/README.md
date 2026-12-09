@@ -43,7 +43,7 @@ the parts, fog, exposure and the sky's settings. `shaders/common.glsl`
 holds the sky model (`sky_dome`) and the air between the camera and a
 part (`apply_air`), shared by `sky.frag` and `part.frag` so far parts fade
 into exactly the sky behind them. Rules and reasons, and what is guessed:
-`docs/design/0015-lighting-sky-post-effects.md`.
+`docs/design/0017-lighting-sky-post-effects.md`.
 
 ## Level of detail (RenderFidelity)
 
