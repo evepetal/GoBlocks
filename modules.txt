@@ -27,7 +27,8 @@
 #                             module, so this line is the whole interface.
 #     tests <name> ...        CTest test names that check this module. A test
 #                             named <name> lives in tests/test_<name>.cpp when
-#                             it has its own file; tools/modules.py relies on
+#                             it has its own file (tests/contracts/ for a
+#                             contract test); tools/modules.py relies on
 #                             that naming rule.
 #
 # A module may always include its own files. Subfolders belong to the
@@ -53,7 +54,7 @@ library zstd      zstd.h
 module engine/core
   about The object model: values, reflection, instances, signals, attributes.
   public value.hpp instance.hpp reflection.hpp api_types.hpp signal.hpp error.hpp brickcolor.hpp instance_id.hpp preserved.hpp
-  tests properties signals
+  tests properties signals contract_files contract_undo contract_shapes
 
 module engine/profile
   about The frame profiler: named zones per frame and a short frame history.
@@ -63,21 +64,21 @@ module engine/history
   about Undo and redo for one place.
   uses engine/core
   public history.hpp
-  tests history
+  tests history contract_undo
 
 module engine/geometry
   about Part shapes as triangle meshes, and the CFrame maths they need.
   uses engine/core
   libraries manifold
   public mesh.hpp primitives.hpp solid.hpp cframe_math.hpp
-  tests geometry
+  tests geometry contract_shapes
 
 module engine/modeling
   about Solid modelling: Union, Intersect, Negate and Separate.
   uses engine/core engine/geometry
   libraries manifold
   public solid_modeling.hpp operation_data.hpp
-  tests solid_modeling
+  tests solid_modeling contract_shapes
 
 module engine/characters
   about Character rigs: the Blocky and Jointed presets and Jointed mesh deformation.
@@ -90,7 +91,7 @@ module engine/formats
   uses engine/core engine/modeling
   libraries lz4 zstd
   public files.hpp document.hpp format_error.hpp
-  tests formats
+  tests formats contract_files
 
 module engine/script
   about Luau scripting: the sandboxed VM, scheduler, bindings and data types.

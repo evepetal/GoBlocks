@@ -30,7 +30,7 @@ entry or run `goblocks --class Part`.
 
 ## Rules
 
-- Its interface is `value.hpp`, `instance.hpp`, `reflection.hpp`, `signal.hpp`, `error.hpp`, `brickcolor.hpp`: the only headers other modules may include (the `public` line in `modules.txt`). Everything else here is private and can change freely.
+- Its interface is `value.hpp`, `instance.hpp`, `reflection.hpp`, `api_types.hpp`, `signal.hpp`, `error.hpp`, `brickcolor.hpp`, `instance_id.hpp`, `preserved.hpp`: the only headers other modules may include (the `public` line in `modules.txt`). Everything else here is private and can change freely.
 - Uses nothing else in GoBlocks (`modules.txt`).
 - Tests: `tests/test_properties.cpp`, `tests/test_signals.cpp`.
 - More detail on how instances, signals and attributes behave is in

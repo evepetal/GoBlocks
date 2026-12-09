@@ -353,6 +353,22 @@ if(GOBLOCKS_BUILD_TESTS)
     target_link_libraries(test_plugins_luau PRIVATE goblocks_plugins_luau)
     goblocks_warnings(test_plugins_luau)
     add_test(NAME plugins_luau COMMAND test_plugins_luau)
+
+    # Contract tests: what one module promises the modules that use it,
+    # through public headers only (tests/contracts/README.md).
+    add_executable(test_contract_files tests/contracts/test_contract_files.cpp)
+    target_link_libraries(test_contract_files PRIVATE goblocks_formats)
+    goblocks_warnings(test_contract_files)
+    add_test(NAME contract_files COMMAND test_contract_files)
+    add_executable(test_contract_undo tests/contracts/test_contract_undo.cpp)
+    target_link_libraries(test_contract_undo PRIVATE goblocks_history)
+    goblocks_warnings(test_contract_undo)
+    add_test(NAME contract_undo COMMAND test_contract_undo)
+    add_executable(test_contract_shapes tests/contracts/test_contract_shapes.cpp)
+    target_link_libraries(test_contract_shapes PRIVATE goblocks_modeling)
+    goblocks_warnings(test_contract_shapes)
+    add_test(NAME contract_shapes COMMAND test_contract_shapes)
+
     add_test(NAME self_test COMMAND goblocks --self-test)
     if(GOBLOCKS_BUILD_EDITOR)
         # Opens the real editor offscreen. Skips (77) where there is no GPU,

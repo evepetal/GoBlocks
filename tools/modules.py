@@ -35,6 +35,20 @@ CPP_EXTENSIONS = (".hpp", ".h", ".cpp", ".cc", ".inl")
 NOT_MODULES = ("tests", "build", "packaging", "assets", "api", "tools", "cmake", "docs")
 
 
+CONTRACTS = "tests/contracts"
+
+
+def test_file(test):
+    """The source file of a CTest test: tests/test_<name>.cpp, or
+    tests/contracts/test_<name>.cpp for a contract test. None if it has no
+    file of its own (it runs the goblocks executable)."""
+    for folder in ("tests", CONTRACTS):
+        path = f"{folder}/test_{test}.cpp"
+        if os.path.isfile(os.path.join(ROOT, path)):
+            return path
+    return None
+
+
 class Module:
     def __init__(self, folder):
         self.folder = folder
@@ -234,8 +248,8 @@ def check():
         for test in module.tests:
             owners.setdefault(test, []).append(module)
     for test, listed_under in sorted(owners.items()):
-        path = f"tests/test_{test}.cpp"
-        if not os.path.isfile(os.path.join(ROOT, path)):
+        path = test_file(test)
+        if path is None:
             continue  # runs the app, or has not landed yet
         reach = set()
         allowed_libraries = set()
@@ -244,9 +258,22 @@ def check():
             reach.update(module.uses)
             allowed_libraries.update(module.libraries)
         checked += 1
+        # A module's own unit tests may look inside it; a contract test
+        # checks what other modules can rely on, so public headers only.
+        is_contract = path.startswith(CONTRACTS + "/")
         check_file(path, f"test '{test}' (listed under {', '.join(m.folder for m in listed_under)})",
                    sorted(reach), sorted(allowed_libraries), modules, libraries, problems,
-                   see_private=[m.folder for m in listed_under])
+                   see_private=[] if is_contract else [m.folder for m in listed_under])
+
+    # Every contract test must be listed under the modules it checks, or a
+    # change to them would skip it.
+    if os.path.isdir(os.path.join(ROOT, CONTRACTS)):
+        for name in sorted(os.listdir(os.path.join(ROOT, CONTRACTS))):
+            if name.startswith("test_") and name.endswith(".cpp"):
+                test = name[len("test_"):-len(".cpp")]
+                if test not in owners:
+                    problems.append(f"{CONTRACTS}/{name}: list '{test}' on the 'tests' line of every "
+                                    f"module it checks in modules.txt.")
 
     for line in warnings + problems:
         print(line)
