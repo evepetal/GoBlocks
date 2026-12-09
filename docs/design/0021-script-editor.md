@@ -63,8 +63,8 @@ typing). The look and colours are GoBlocks' own.
   shipping and packaging a second binary, a JSON and process layer, and a
   second Luau version to keep in step with the runtime. Its features come
   from Luau's own `Luau.Analysis` library, which we can link directly
-  instead (step 2). Flagged for the maintainer: this departs from the plan's
-  wording but keeps its intent.
+  instead (step 2). The maintainer chose this on 9 Dec 2026: step 2 uses the
+  built-in Luau analysis, not luau-lsp.
 - **Own text widget, not `ImGui::InputTextMultiline`.** ImGui's box cannot
   colour text, underline ranges or place a list at the cursor without
   reaching into its internals.
