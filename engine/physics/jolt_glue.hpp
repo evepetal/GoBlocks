@@ -4,6 +4,8 @@
 #pragma once
 
 #include <cmath>
+#include <cstdio>
+#include <cstring>
 #include <mutex>
 
 #include <Jolt/Jolt.h>
@@ -22,6 +24,22 @@ namespace goblocks::physics::jolt {
 
 // ---------------------------------------------------------------- Jolt setup
 
+#ifdef JPH_ENABLE_ASSERTS
+// Jolt's assert hook. Jolt asserts "No jobs available!" when its job free
+// list is briefly empty, which happens when the CPU is busy and worker
+// threads are slow to hand jobs back; JobSystemThreadPool::AllocateJob then
+// sleeps 100 microseconds and tries again. That is a slowdown, not a bug, so
+// we let it retry instead of stopping the program (it made the physics test
+// fail when other tests ran at the same time). Every other assert is printed
+// and still stops in the debugger.
+inline bool on_jolt_assert(const char* expression, const char* message, const char* file, JPH::uint line) {
+    if (message != nullptr && std::strcmp(message, "No jobs available!") == 0) return false;
+    std::fprintf(stderr, "Jolt assert failed at %s:%u: %s %s\n", file, line, expression,
+                 message != nullptr ? message : "");
+    return true;
+}
+#endif
+
 // Jolt's allocator, factory and type registry are process-wide. Set them up
 // once and leave them for the life of the process: several worlds (an edit
 // place and a play session) can share them.
@@ -31,6 +49,9 @@ inline void init_jolt_once() {
         JPH::RegisterDefaultAllocator();
         JPH::Factory::sInstance = new JPH::Factory();
         JPH::RegisterTypes();
+#ifdef JPH_ENABLE_ASSERTS
+        JPH::AssertFailed = on_jolt_assert;
+#endif
     });
 }
 

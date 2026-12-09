@@ -166,6 +166,7 @@ private:
     std::shared_ptr<Instance> edit_game_;
     std::unique_ptr<physics::PhysicsWorld> physics_;  // only while playing
     bool play_paused_ = false;
+    bool play_edit_noted_ = false;  // said once per session that play edits are thrown away
 
     // Panel visibility.
     bool show_explorer_ = true, show_properties_ = true, show_toolbox_ = true,

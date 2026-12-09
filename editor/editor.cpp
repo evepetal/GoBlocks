@@ -146,6 +146,11 @@ void Editor::frame() {
         if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_3)) tool_ = Tool::Scale;
         if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_4)) tool_ = Tool::Rotate;
         if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_L, false)) tool_local_ = !tool_local_;
+        // F5 plays (or resumes when paused), Shift+F5 stops, as in Studio.
+        if (ImGui::IsKeyPressed(ImGuiKey_F5, false)) {
+            if (io.KeyShift) stop_play();
+            else start_play();
+        }
     }
 
     step_play(io.DeltaTime);  // physics before anything draws this frame's place

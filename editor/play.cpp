@@ -38,6 +38,7 @@ void Editor::start_play() {
     physics_->messages().connect([this](const std::string& text) { log(LogLine::Warning, text); });
     physics_->set_running(true);
     play_paused_ = false;
+    play_edit_noted_ = false;
     log(LogLine::Info, "Playing. Changes made while playing are discarded on Stop.");
 }
 
@@ -60,12 +61,6 @@ void Editor::stop_play() {
 }
 
 void Editor::step_play(double dt) {
-    // F5 plays (or resumes), Shift+F5 stops, as in Studio.
-    const ImGuiIO& io = ImGui::GetIO();
-    if (!io.WantTextInput && ImGui::IsKeyPressed(ImGuiKey_F5, false)) {
-        if (io.KeyShift) stop_play();
-        else start_play();
-    }
     if (!playing() || play_paused_) return;
     // A long stall (a breakpoint, a dragged window) must not turn into one
     // huge physics step; PhysicsWorld also caps steps per frame.

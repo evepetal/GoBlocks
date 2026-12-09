@@ -134,6 +134,48 @@ int Editor::run_self_test() {
         check(a->parent() == ws, "undo negate");
     }
 
+    // Play mode: an unanchored part falls in a copy of the place; Stop
+    // brings back the edit place untouched, and undo still works.
+    {
+        std::shared_ptr<Instance> edit_place = game_;
+        insert_part(1);
+        Instance* falling = selection_.front();
+        falling->set("Name", std::string("FallingPart"));
+        CFrame high;
+        high.pos = Vector3{0, 100, 0};
+        falling->set("CFrame", high);
+        checkpoint("Place falling part");
+        const int edit_parts = count_parts(ws);
+
+        start_play();
+        check(playing() && game_ != edit_place, "play runs on a copy of the place");
+        Instance* copy = service("Workspace")->find_first_child("FallingPart");
+        check(copy && copy != falling, "the copy has its own parts");
+        for (int i = 0; i < 30; ++i) step_play(1.0 / 60);
+        frame();
+        check(copy && std::get<CFrame>(copy->get("CFrame")).pos.y < 90, "an unanchored part falls while playing");
+        check(std::get<CFrame>(falling->get("CFrame")).pos.y == 100, "the edit place does not move while playing");
+        pause_play();
+        const float paused_at = copy ? std::get<CFrame>(copy->get("CFrame")).pos.y : 0;
+        for (int i = 0; i < 10; ++i) step_play(1.0 / 60);
+        check(copy && std::get<CFrame>(copy->get("CFrame")).pos.y == paused_at, "pause freezes physics");
+        insert_part(1);  // an edit during play: goes to the copy, and is announced once
+        check(count_parts(ws) == edit_parts, "edits while playing do not reach the edit place");
+
+        stop_play();
+        frame();
+        check(!playing() && game_ == edit_place && service("Workspace") == ws, "stop returns to the edit place");
+        check(falling->parent() == ws && std::get<CFrame>(falling->get("CFrame")).pos.y == 100,
+              "the edited part is back where it was");
+        check(count_parts(ws) == edit_parts, "no part from play is left behind");
+        undo();  // the move and rename
+        undo();  // the insert
+        check(falling->parent() == nullptr && count_parts(ws) == edit_parts - 1, "undo still works after stop");
+        bool noted = false;
+        for (const LogLine& l : log_) noted |= l.text.find("Stop discards them") != std::string::npos;
+        check(noted, "Output says once that play edits are discarded");
+    }
+
     insert_gui("TextLabel");
     frame();
     check(service("StarterGui")->find_first_child("ScreenGui") != nullptr, "insert GUI");

@@ -46,6 +46,12 @@ void Editor::build_place() {
 }
 
 void Editor::checkpoint(const std::string& step) {
+    if (playing() && !play_edit_noted_) {
+        // Moving, inserting or deleting while playing changes the play copy
+        // with undo off, as in Studio; say so once so it is no surprise.
+        play_edit_noted_ = true;
+        log(LogLine::Info, "Edits made while playing change the running game only; Stop discards them.");
+    }
     if (!history_->pending().empty()) set_dirty(true);
     history_->set_waypoint(step);
     pending_step_ = "Edit";
