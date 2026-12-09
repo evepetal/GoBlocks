@@ -30,6 +30,7 @@ layers, and each layer only uses the layers below it:
   │        │  uses gui (the interface it draws over the 3D view)
   ├── engine/gui         lays out ScreenGuis (frames, scrolling frames) into rectangles
   ├── engine/physics     Jolt physics, only during Play and only on unanchored parts
+  ├── engine/sound       Sounds in Play: time, looping, distance, pan; miniaudio plays them
   ├── engine/modeling    Union, Intersect, Negate, Separate on parts
   ├── engine/characters  Blocky and Jointed rigs; Jointed bodies bend at joints
   │        │  render, physics, modeling and characters all use geometry
@@ -51,8 +52,8 @@ The rules, in plain words:
 3. **Each third-party library stays in the modules that need it.** Jolt only
    in `engine/physics`, Manifold only in `engine/geometry` (and there only
    in `solid.cpp`), Luau in `script` and `plugins`, SDL in
-   `render` and `editor`, LZ4 and Zstandard only in `formats`, Dear ImGui
-   and NanoSVG only in `editor`.
+   `render` and `editor`, LZ4 and Zstandard only in `formats`, miniaudio
+   only in `engine/sound`, Dear ImGui and NanoSVG only in `editor`.
 4. **Modules talk through small public headers.** A module may include
    another module only if its `uses` line in `modules.txt` names it, and
    then only the headers on that module's `public` line. Everything else is
@@ -703,6 +704,25 @@ by the shader from a radius and band width on each quad. While playing,
 mouse wheel scrolls ScrollingFrames (`scroll_at`). Button and text input
 come next. Design: `docs/design/0009-gui-objects.md`, layouts
 `docs/design/0014-gui-layouts.md`.
+
+## Sound (`engine/sound`)
+
+A `SoundWorld` plays the Sounds of one world during Play. Each step it
+walks `Workspace`, `SoundService` and `Players`, loads a Sound's file the
+first time its `SoundId` names a local one (`IsLoaded`, `TimeLength`,
+the `Loaded` event), and for a playing Sound moves `TimePosition` on by
+`dt * PlaybackSpeed`, looping (`DidLoop`) or stopping and rewinding it at
+the end (`Ended`). The editor runs two: the server's, silent, so server
+scripts get `Ended`; and the client's, which also plays through the sound
+card with miniaudio (`audio_output.cpp`, the only file that includes it).
+`TimePosition` is the truth; the speakers are moved back to it when they
+drift more than 0.1 s. A Sound inside a `BasePart` or `Attachment` is
+heard from there: its volume falls with distance from the view camera by
+`RollOffMode` (`rolloff.hpp`) and it is panned left or right. Others play
+at the same volume everywhere. Script methods and events (`Play`,
+`Ended`...) are in `engine/script/sound_api.cpp`; the editor passes
+`SoundWorld::step`'s events to it. Nothing plays while editing. Design:
+`docs/design/0015-sound.md`.
 
 ## Where to make common changes
 

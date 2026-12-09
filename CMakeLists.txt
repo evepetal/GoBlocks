@@ -92,6 +92,7 @@ add_library(goblocks_script STATIC
     engine/script/pack.cpp
     engine/script/datastore_api.cpp
     engine/script/remotes.cpp
+    engine/script/sound_api.cpp
     ${GOBLOCKS_SCRIPT_TYPE_SOURCES})
 target_link_libraries(goblocks_script PUBLIC goblocks_core goblocks_codec goblocks_datastore Luau.VM Luau.Compiler PRIVATE goblocks_profile)
 target_compile_definitions(goblocks_script PRIVATE GOBLOCKS_VERSION="${PROJECT_VERSION}")
@@ -130,6 +131,11 @@ add_subdirectory(engine/characters)
 # See engine/gui/CMakeLists.txt and cmake/GuiDependencies.cmake.
 include(cmake/GuiDependencies.cmake)
 add_subdirectory(engine/gui)
+
+# Sound playback (miniaudio). See engine/sound/CMakeLists.txt and
+# cmake/SoundDependencies.cmake, which reuses the stb commit pinned above.
+include(cmake/SoundDependencies.cmake)
+add_subdirectory(engine/sound)
 
 # Reading and writing place and model files (native formats, Roblox import).
 add_library(goblocks_formats STATIC
@@ -275,7 +281,7 @@ if(GOBLOCKS_BUILD_EDITOR)
         editor/explorer.cpp editor/properties.cpp editor/toolbox.cpp editor/output.cpp editor/profiler.cpp editor/viewport.cpp
         editor/transform_tools.cpp editor/tools/overlay_imgui.cpp
         editor/self_test.cpp editor/files.cpp editor/modeling.cpp editor/play.cpp editor/plugins.cpp editor/plugin_input.cpp)
-    target_link_libraries(goblocks_editor PUBLIC goblocks_core goblocks_profile goblocks_history goblocks_formats goblocks_modeling goblocks_plugins goblocks_plugins_luau goblocks_renderer goblocks_tools goblocks_script imgui nanosvg Luau.VM Luau.Compiler goblocks_physics goblocks_replication)
+    target_link_libraries(goblocks_editor PUBLIC goblocks_core goblocks_profile goblocks_history goblocks_formats goblocks_modeling goblocks_plugins goblocks_plugins_luau goblocks_renderer goblocks_tools goblocks_script imgui nanosvg Luau.VM Luau.Compiler goblocks_physics goblocks_replication goblocks_sound)
     target_compile_definitions(goblocks_editor PRIVATE
         GOBLOCKS_VERSION="${PROJECT_VERSION}" GOBLOCKS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
     if(NOT MSVC)
@@ -335,6 +341,10 @@ if(GOBLOCKS_BUILD_TESTS)
     target_link_libraries(test_gui PRIVATE goblocks_gui)
     goblocks_warnings(test_gui)
     add_test(NAME gui COMMAND test_gui)
+    add_executable(test_sound tests/test_sound.cpp)
+    target_link_libraries(test_sound PRIVATE goblocks_sound)
+    goblocks_warnings(test_sound)
+    add_test(NAME sound COMMAND test_sound)
 
     foreach(t camera scene render_scene)
         add_executable(test_${t} tests/test_${t}.cpp)

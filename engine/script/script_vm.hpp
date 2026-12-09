@@ -30,6 +30,7 @@ class LocalStore;
 namespace goblocks::script {
 
 struct RemoteState;  // remotes.cpp
+struct SoundState;   // sound_api.cpp
 
 // What print, warn and script errors write to. The editor routes these to the
 // Output panel; tests collect them.
@@ -144,6 +145,9 @@ public:
     // signals. Made by remotes.cpp on first use.
     std::shared_ptr<RemoteState>& remote_state() { return remote_state_; }
 
+    // Each Sound's event signals. Made by sound_api.cpp on first use.
+    std::shared_ptr<SoundState>& sound_state() { return sound_state_; }
+
     // How many event handlers are running inside one another (signals.cpp
     // limits it).
     int event_depth() const { return event_depth_; }
@@ -179,6 +183,7 @@ private:
     void* context_ = nullptr;
     std::shared_ptr<datastore::LocalStore> data_stores_;
     std::shared_ptr<RemoteState> remote_state_;
+    std::shared_ptr<SoundState> sound_state_;
     int event_depth_ = 0;
     struct Tracked {
         RunId run;

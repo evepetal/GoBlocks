@@ -28,6 +28,7 @@
 #include "engine/render/renderer.hpp"
 #include "engine/history/history.hpp"
 #include "engine/physics/physics_world.hpp"
+#include "engine/sound/sound_world.hpp"
 #include "engine/plugins/luau/luau_runner.hpp"
 #include "engine/plugins/plugin_host.hpp"
 #include "engine/plugins/selection.hpp"
@@ -237,6 +238,10 @@ private:
     std::weak_ptr<Instance> client_player_;                // the client's LocalPlayer
     std::unique_ptr<script::ScriptRunner> client_scripts_;
     std::shared_ptr<Instance> server_game_;
+    // Sounds in each world. Both keep time and fire Ended; only the
+    // client's is heard, as the player hears it.
+    std::unique_ptr<sound::SoundWorld> server_sounds_;
+    std::unique_ptr<sound::SoundWorld> client_sounds_;
     bool show_server_ = false;
     // Switches the shown world between client and server while playing.
     void show_play_side(bool server);
