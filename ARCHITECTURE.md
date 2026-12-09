@@ -19,10 +19,13 @@ layers, and each layer only uses the layers below it:
   │
   ├── engine/input       UserInputService, ContextActionService, input actions
   │        │  uses script
+  ├── engine/backpack    Tools: equipping, Tool events, activating a held tool
+  │        │  uses script
   ├── engine/plugins     Studio plugins: plugin global, toolbars, Selection, ChangeHistoryService
   │        │  uses history and script
   ├── engine/script      Luau: sandboxed VM, task scheduler, instance API, data types
-  │        │  uses codec and datastore
+  │        │  uses codec, datastore and animation
+  ├── engine/animation   plays KeyframeSequence clips into Motor6D.Transform (uses formats)
   ├── engine/codec       values leaving a script (remotes, data stores) and their JSON form
   ├── engine/datastore   data store values in JSON files beside the place, throwaway overlay in Play
   ├── engine/replication Play's client world, kept in step with the server world
@@ -711,6 +714,18 @@ it when `Camera.CameraType` is Custom with a Humanoid subject, and turns
 WASD and Space into the Humanoid's `MoveDirection` and `Jump`. Design:
 `docs/design/0015-default-character.md`.
 
+## Animation (`engine/animation`)
+
+Scripts call `Animator:LoadAnimation(animation)`; the Animation's
+`AnimationId` names a local model file holding a KeyframeSequence, read
+once into a `Clip`. Each played frame, between RunService's PreAnimation
+and PreSimulation, every Animator advances its tracks and blends them per
+joint (highest priority first, by weight within a priority) into each
+`Motor6D.Transform`. On the server, physics moves the parts: when it writes
+a body's parts back it applies `C0 * Transform * inverse(C1)` along the
+joints. The client world has no physics, so `pose_parts` moves them there.
+Design: `docs/design/0017-animation-playback.md`.
+
 ## The on-screen interface (`engine/gui`)
 
 `build_gui(root, screen_size)` lays out every enabled `ScreenGui` under a
@@ -750,6 +765,17 @@ world has a host too, never fed, so its scripts can call the methods.
 Keys reach scripts only while the 3D view has focus and no text field is
 being typed in. Design: `docs/design/0016-player-input.md` and
 `docs/design/0017-input-action-system.md`.
+
+## Tools (`engine/backpack`)
+
+A `Tool` waits in the player's `Backpack`. `equip_tool` moves it into the
+character, welds its `Handle` to the part with a `RightGripAttachment`
+(the hand) using the tool's `Grip`, and puts away the tool held before.
+`ToolHost`, one per script world, gives scripts `Humanoid:EquipTool`,
+`Humanoid:UnequipTools`, `Tool:Activate` and the events `Equipped` and
+`Unequipped` (fired whenever the tool's parent becomes or stops being a
+character) and `Activated` and `Deactivated`. Design:
+`docs/design/0017-tools-and-hotbar.md`.
 
 ## Where to make common changes
 

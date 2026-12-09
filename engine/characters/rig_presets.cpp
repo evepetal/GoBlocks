@@ -280,6 +280,8 @@ std::shared_ptr<Instance> build_rig(RigPreset preset) {
     // Set explicitly because the class default here still differs from
     // Studio's (true); see docs/design/0005-rig-presets.md.
     humanoid->set("UseJumpPower", true, Access::Engine);
+    // Scripts play animations through this (Animator:LoadAnimation).
+    add(*humanoid, "Animator", "Animator");
 
     Instance* root = rig->find_first_child("HumanoidRootPart");
     rig->set("PrimaryPart", InstanceRef{root->shared_from_this()}, Access::Engine);

@@ -745,6 +745,56 @@ static void test_hollow_union_collision() {
     CHECK_NEAR(drop_onto_hollow(slab, through, 6, 1), 7.0, 0.1);  // Hull: lands on the slab
 }
 
+// Motor6D.Transform (written by animation) moves Part1 within its body in
+// Play, also when the body is anchored or resting, and identity puts it back.
+static void test_motor_transform() {
+    auto ws = make("Workspace");
+    auto torso = part(ws.get(), {0, 10, 0}, {2, 2, 1});
+    torso->set("Anchored", true);
+    auto arm = part(ws.get(), {0, 0, 0}, {1, 2, 1});
+    auto hand = part(ws.get(), {0, 0, 0}, {1, 1, 1});
+    auto shoulder = make("Motor6D", torso.get());
+    shoulder->set("Part0", InstanceRef(torso));
+    shoulder->set("Part1", InstanceRef(arm));
+    CFrame c0;
+    c0.pos = {1.5f, 0, 0};
+    shoulder->set("C0", c0);
+    // The wrist is named from the hand's side, so the walk out from the
+    // root goes through it backwards.
+    auto wrist = make("Motor6D", hand.get());
+    wrist->set("Part0", InstanceRef(hand));
+    wrist->set("Part1", InstanceRef(arm));
+    CFrame c1;
+    c1.pos = {0, 1.5f, 0};
+    wrist->set("C0", c1);
+    PhysicsWorld world(ws);
+    world.set_running(true);
+    run(world, 1.0 / 60);
+    CHECK_NEAR(position(arm).x, 1.5, 1e-4);
+    CHECK_NEAR(position(arm).y, 10, 1e-4);
+    CHECK_NEAR(position(hand).y, 8.5, 1e-4);
+
+    CFrame lift;
+    lift.pos = {0, 2, 0};
+    shoulder->set("Transform", lift);
+    run(world, 1.0 / 60);
+    CHECK_NEAR(position(arm).y, 12, 1e-4);
+    CHECK_NEAR(position(hand).y, 10.5, 1e-4);  // follows the arm it hangs from
+    CHECK_NEAR(position(torso).y, 10, 1e-4);
+
+    CFrame push;
+    push.pos = {0, 0, 1};
+    wrist->set("Transform", push);  // Arm = Hand * C0 * T: the hand moves the other way
+    run(world, 1.0 / 60);
+    CHECK_NEAR(position(hand).z, -1, 1e-4);
+
+    shoulder->set("Transform", CFrame{});
+    wrist->set("Transform", CFrame{});
+    run(world, 1.0 / 60);
+    CHECK_NEAR(position(arm).y, 10, 1e-4);
+    CHECK_NEAR(position(hand).z, 0, 1e-4);
+}
+
 int main() {
     test_materials();
     test_assemblies();
@@ -765,6 +815,7 @@ int main() {
     test_sleep_and_wake();
     test_union_collision_fidelity();
     test_hollow_union_collision();
+    test_motor_transform();
     if (failures) {
         std::fprintf(stderr, "%d physics check(s) failed\n", failures);
         return 1;

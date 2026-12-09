@@ -26,6 +26,7 @@ void register_remote_api(lua_State* L);    // remotes.cpp: RemoteEvent methods a
 void register_lighting_api(lua_State* L);  // lighting_api.cpp: the clock, sun and moon
 void register_run_service(lua_State* L);   // run_service.cpp: RunService methods and events
 void register_collection_service(lua_State* L);  // collection_service.cpp: CollectionService
+void register_animation_api(lua_State* L); // animation_api.cpp: Animator and AnimationTrack
 // Instance methods written in Luau (WaitForChild). Needs task and warn, so
 // register_globals calls it last.
 void register_luau_methods(lua_State* L);
