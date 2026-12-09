@@ -7,6 +7,7 @@
 #include <imgui.h>
 #include <imgui_internal.h>  // FindWindowByName
 
+#include <algorithm>
 #include <cfloat>
 #include <cstdio>
 #include <cstdlib>
@@ -314,8 +315,14 @@ int Editor::run_self_test() {
         check(service("Workspace")->find_first_child("FromScript") != nullptr, "scripts run when play starts");
         check(ws->find_first_child("FromScript") == nullptr, "scripts change only the copy");
         for (int i = 0; i < 30; ++i) step_play(1.0 / 60);
+        show_awake_parts_ = true;  // this frame also draws the Awake Parts outlines
         frame();
+        show_awake_parts_ = false;
         check(copy && std::get<CFrame>(copy->get("CFrame")).pos.y < 90, "an unanchored part falls while playing");
+        {
+            std::vector<Instance*> awake = physics_->awake_parts();
+            check(std::find(awake.begin(), awake.end(), copy) != awake.end(), "a falling part counts as awake");
+        }
         check(std::get<CFrame>(falling->get("CFrame")).pos.y == 100, "the edit place does not move while playing");
         pause_play();
         const float paused_at = copy ? std::get<CFrame>(copy->get("CFrame")).pos.y : 0;

@@ -115,6 +115,7 @@ struct PhysicsWorld::Impl {
     }
 
     ~Impl() {
+        running = false;  // nothing left to wake while tearing down
         for (auto& [ptr, record] : bodies) destroy_body(*record);
         for (auto& [inst, w] : watched)
             for (auto& c : w.connections) c.disconnect();
@@ -225,9 +226,32 @@ struct PhysicsWorld::Impl {
         g = std::clamp(g, -double(kMaxGravity), double(kMaxGravity));
         system.SetGravity(JPH::Vec3(0, -static_cast<float>(g), 0));
         // Gravity changes wake every assembly, as they do in Roblox.
+        for (auto& [ptr, record] : bodies) wake(*record);
+    }
+
+    // ---- sleep ----
+    // Jolt puts resting bodies to sleep by itself, island by island, once
+    // every point of a body has moved slower than mPointVelocitySleepThreshold
+    // for mTimeBeforeSleep (set in the constructor). It also wakes bodies
+    // when an awake body touches them. What it does not do is wake bodies
+    // resting against one that is moved by hand, rebuilt or removed, so
+    // every such path calls one of these two. Edit mode never wakes
+    // anything: bodies there exist only for derived properties.
+
+    // Wakes an assembly and whatever rests against it.
+    void wake(BodyRecord& r) {
+        if (!running || r.id.IsInvalid()) return;
         JPH::BodyInterface& bi = system.GetBodyInterface();
-        for (auto& [ptr, record] : bodies)
-            if (!record->assembly.anchored && !record->id.IsInvalid()) bi.ActivateBody(record->id);
+        if (!r.assembly.anchored) bi.ActivateBody(r.id);
+        wake_around(bi.GetTransformedShape(r.id).GetWorldSpaceBounds());
+    }
+
+    // Wakes every body overlapping `box`, grown a little so bodies resting
+    // exactly on its faces count.
+    void wake_around(JPH::AABox box) {
+        if (!running) return;
+        box.ExpandBy(JPH::Vec3::sReplicate(0.1f));
+        system.GetBodyInterface().ActivateBodiesInAABox(box, {}, {});
     }
 
     // ---- joints ----
@@ -358,9 +382,13 @@ struct PhysicsWorld::Impl {
     void destroy_body(BodyRecord& record) {
         if (record.id.IsInvalid()) return;
         JPH::BodyInterface& bi = system.GetBodyInterface();
+        // What rested on this body must notice it is gone (or rebuilt
+        // without collision), so wake its surroundings once it is out.
+        JPH::AABox bounds = bi.GetTransformedShape(record.id).GetWorldSpaceBounds();
         bi.RemoveBody(record.id);
         bi.DestroyBody(record.id);
         record.id = JPH::BodyID();
+        wake_around(bounds);
     }
 
     std::unique_ptr<BodyRecord> create_body(Assembly assembly, JPH::Vec3 linear, JPH::Vec3 angular) {
@@ -396,6 +424,8 @@ struct PhysicsWorld::Impl {
         if (record->id.IsInvalid())
             report("Too many separate assemblies (limit " + std::to_string(kMaxBodies) +
                    "); some parts will not simulate.");
+        // A new body, anchored ones included, may overlap sleeping ones.
+        wake(*record);
         return record;
     }
 
@@ -421,15 +451,12 @@ struct PhysicsWorld::Impl {
             return;
         }
         JPH::BodyInterface& bi = system.GetBodyInterface();
-        bool anchored = r.assembly.anchored;
+        // Wake what rested against it at the old place, then the assembly
+        // and its new neighbours.
+        wake_around(bi.GetTransformedShape(r.id).GetWorldSpaceBounds());
         bi.SetPositionAndRotation(r.id, to_jolt(root_cf.pos), rotation_to_jolt(root_cf),
-                                  anchored ? JPH::EActivation::DontActivate : JPH::EActivation::Activate);
-        if (anchored) {
-            // Moving a static body does not wake what rests on it; do that by hand.
-            JPH::AABox box = bi.GetTransformedShape(r.id).GetWorldSpaceBounds();
-            box.ExpandBy(JPH::Vec3::sReplicate(0.1f));
-            bi.ActivateBodiesInAABox(box, {}, {});
-        }
+                                  JPH::EActivation::DontActivate);
+        wake(r);
         r.needs_write = true;
     }
 
@@ -441,7 +468,7 @@ struct PhysicsWorld::Impl {
         JPH::BodyInterface& bi = system.GetBodyInterface();
         if (linear) bi.SetLinearVelocity(it->second->id, to_jolt(v));
         else bi.SetAngularVelocity(it->second->id, to_jolt(v));
-        if (running) bi.ActivateBody(it->second->id);
+        wake(*it->second);
         it->second->needs_write = true;
     }
 
@@ -677,6 +704,22 @@ bool PhysicsWorld::is_awake(Instance& part) {
     auto it = impl_->body_of.find(&part);
     return it != impl_->body_of.end() && !it->second->id.IsInvalid() &&
            impl_->system.GetBodyInterface().IsActive(it->second->id);
+}
+
+std::vector<Instance*> PhysicsWorld::awake_parts() {
+    impl_->apply_pending();
+    std::vector<Instance*> out;
+    JPH::BodyInterface& bi = impl_->system.GetBodyInterface();
+    for (auto& [ptr, record] : impl_->bodies)
+        if (!record->id.IsInvalid() && bi.IsActive(record->id))
+            out.insert(out.end(), record->assembly.parts.begin(), record->assembly.parts.end());
+    return out;
+}
+
+void PhysicsWorld::wake(Instance& part) {
+    impl_->apply_pending();
+    auto it = impl_->body_of.find(&part);
+    if (it != impl_->body_of.end()) impl_->wake(*it->second);
 }
 
 bool PhysicsWorld::is_simulated(Instance& part) {

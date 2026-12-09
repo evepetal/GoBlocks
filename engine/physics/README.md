@@ -7,7 +7,7 @@ assemblies move, and anchored parts stay static.
 
 | File | What it holds |
 | --- | --- |
-| `physics_world.hpp` | The `PhysicsWorld` class: edit and run modes, `step(dt)`, PreSimulation and PostSimulation. Start here. |
+| `physics_world.hpp` | The `PhysicsWorld` class: edit and run modes, `step(dt)`, PreSimulation and PostSimulation, sleep and `wake`. Start here. |
 | `physics_world.cpp` | Watching the tree, regrouping parts into bodies, applying edits, writing results back. |
 | `assemblies.*` | Which parts are welded together and which is the root. No Jolt. |
 | `body_builder.*` | One assembly's Jolt shape, mass, centre of mass and inertia. |

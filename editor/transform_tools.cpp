@@ -59,6 +59,7 @@ tools::ToolResult Editor::run_tools(float width, float height, float origin_x, f
 
     tools::ToolResult r = tools_.frame(f);
     if (r.select) select(r.select, false);
+    add_awake_parts(f.view, r.overlay);
 
     ImDrawList* dl = ImGui::GetWindowDrawList();
     dl->PushClipRect(ImVec2(origin_x, origin_y), ImVec2(origin_x + width, origin_y + height), true);

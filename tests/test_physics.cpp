@@ -403,6 +403,49 @@ static void test_fast_falls() {
     CHECK(vec(p, "AssemblyLinearVelocity").y < -700);
 }
 
+// Sleep: an assembly at rest stops simulating, and anything that changes
+// what it rests on, or pushes it, wakes it again (research/optimization.md,
+// "Physics sleep and throttling").
+static void test_sleep_and_wake() {
+    auto ws = make("Workspace");
+    auto floor = part(ws.get(), {0, 0, 0}, {64, 2, 64});
+    floor->set("Anchored", true);
+    auto a = part(ws.get(), {0, 2, 0}, {2, 2, 2});
+    auto b = part(ws.get(), {10, 2, 0}, {2, 2, 2});
+    auto c = part(ws.get(), {-10, 2, 0}, {2, 2, 2});
+    auto top = part(ws.get(), {-10, 4, 0}, {2, 2, 2});  // stacked on c
+    PhysicsWorld world(ws);
+    world.set_running(true);
+    run(world, 3.0);
+    CHECK(!world.is_awake(*a) && !world.is_awake(*b) && !world.is_awake(*c) && !world.is_awake(*top));
+    CHECK(world.awake_parts().empty());
+
+    // A velocity write wakes the assembly.
+    b->set("AssemblyLinearVelocity", Vector3{0, 20, 0});
+    world.step(1.0 / 60);
+    CHECK(world.is_awake(*b));
+    CHECK(world.awake_parts().size() == 1 && world.awake_parts()[0] == b.get());
+    CHECK(!world.is_awake(*a));
+
+    // The wake function on its own.
+    world.wake(*a);
+    CHECK(world.is_awake(*a));
+
+    // Removing what a sleeping part rests on lets it fall.
+    run(world, 3.0);
+    CHECK(!world.is_awake(*top));
+    c->set_parent(nullptr);
+    run(world, 0.5);
+    CHECK(position(top).y < 2.5);
+
+    // So does making its support stop colliding.
+    run(world, 3.0);
+    CHECK(!world.is_awake(*a));
+    floor->set("CanCollide", false);
+    run(world, 0.5);
+    CHECK(position(a).y < 0);
+}
+
 int main() {
     test_materials();
     test_assemblies();
@@ -417,6 +460,7 @@ int main() {
     test_bad_values();
     test_edits_stay_local();
     test_fast_falls();
+    test_sleep_and_wake();
     if (failures) {
         std::fprintf(stderr, "%d physics check(s) failed\n", failures);
         return 1;

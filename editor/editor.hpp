@@ -209,6 +209,9 @@ private:
     void stop_play();
     void step_play(double dt);  // once per frame, before the bars are drawn
     bool playing() const { return physics_ != nullptr; }
+    // Outlines every part whose assembly is awake, when View > Awake Parts
+    // is on and the place is playing. Drawn over the 3D view by run_tools.
+    void add_awake_parts(const tools::ViewInfo& view, tools::Overlay& out);
     std::shared_ptr<Instance> edit_game_;
     std::unique_ptr<physics::PhysicsWorld> physics_;  // only while playing
     std::unique_ptr<script::ScriptRunner> scripts_;   // only while playing
@@ -218,6 +221,9 @@ private:
     // Panel visibility.
     bool show_explorer_ = true, show_properties_ = true, show_toolbox_ = true,
          show_output_ = true, show_profiler_ = false, show_demo_ = false, show_about_ = false;
+    // View > Awake Parts: outline simulating parts while playing, like
+    // Studio's "Awake parts" visualization option.
+    bool show_awake_parts_ = false;
     // The frame the Profiler panel inspects, by index; -1 follows the newest.
     long long profiler_frame_ = -1;
     int ribbon_tab_ = 0;

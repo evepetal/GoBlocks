@@ -14,6 +14,7 @@
 #pragma once
 
 #include <memory>
+#include <vector>
 
 #include "engine/core/instance.hpp"
 
@@ -71,6 +72,14 @@ public:
     // True when the part's assembly is being simulated right now (not
     // anchored, not asleep). Pending changes are applied first.
     bool is_awake(Instance& part);
+    // Every part whose assembly is awake, for the "Awake parts" overlay.
+    std::vector<Instance*> awake_parts();
+
+    // Wakes the part's assembly, and in run mode anything resting against
+    // it. Every reason to wake (a velocity write, a move, a body rebuilt or
+    // removed, a gravity change) goes through this one function, as the
+    // reference engine's sleep system describes. Does nothing in edit mode.
+    void wake(Instance& part);
     // True when the part has a body. Parts with a non-finite or far-away
     // CFrame, or a non-finite Size, have none: they stay frozen where they
     // are until their values are usable again.

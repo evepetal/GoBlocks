@@ -479,6 +479,12 @@ Jolt is linked privately; no header outside this folder includes it.
   infinite or more than a million studs out has no body and stays frozen
   until its values are usable again. Non-finite velocities and Gravity
   are ignored, and large ones are capped (`limits.hpp`).
+- **Sleep.** Jolt puts resting bodies to sleep (0.33 studs/s, the
+  documented threshold). Every reason to wake an assembly and what rests
+  on it (velocity or CFrame writes, a body built or removed, Gravity)
+  goes through `Impl::wake` and `Impl::wake_around`. `PhysicsWorld::wake`
+  is the public entry point. The editor's View > Awake Parts outlines
+  awake parts while playing. See `docs/design/0003-physics-sleep.md`.
 - **Handlers can edit during write-back.** Writes suppress only their own
   Changed echo. Anything a handler changes meanwhile (removing a part,
   anchoring another) is queued and applied at the next sync.

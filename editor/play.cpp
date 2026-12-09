@@ -6,6 +6,8 @@
 
 #include <algorithm>
 
+#include "tools/targets.hpp"
+
 namespace goblocks::editor {
 
 void Editor::start_play() {
@@ -80,6 +82,18 @@ void Editor::step_play(double dt) {
     // After physics, where the reference engine resumes waiting threads
     // (Heartbeat).
     scripts_->step(dt);
+}
+
+void Editor::add_awake_parts(const tools::ViewInfo& view, tools::Overlay& out) {
+    if (!show_awake_parts_ || !playing()) return;
+    // Orange, so it reads apart from the blue selection outline.
+    constexpr uint32_t kAwakeColor = tools::rgba(255, 150, 40);
+    // Thousands of tumbling parts would make the outline itself the slow
+    // part of the frame; past this many only the first are drawn.
+    constexpr size_t kMaxAwakeOutlines = 2000;
+    std::vector<Instance*> awake = physics_->awake_parts();
+    for (size_t i = 0; i < awake.size() && i < kMaxAwakeOutlines; ++i)
+        tools::draw_box({tools::part_cframe(*awake[i]), tools::part_size(*awake[i])}, view, kAwakeColor, 1.0f, out);
 }
 
 }  // namespace goblocks::editor
