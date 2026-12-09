@@ -15,6 +15,13 @@ enum CharacterRig
   Jointed = 1
   Custom = 2
 
+# HingeConstraint's drive: none, a motor that holds a speed, or a servo
+# that turns to an angle. Values from the Studio probe (02-enums).
+enum ActuatorType
+  None = 0
+  Motor = 1
+  Servo = 2
+
 enum PartType
   Ball = 0
   Block = 1

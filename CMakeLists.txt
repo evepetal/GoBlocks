@@ -259,6 +259,7 @@ add_library(goblocks_physics STATIC
     engine/physics/assemblies.cpp
     engine/physics/part_shapes.cpp
     engine/physics/body_builder.cpp
+    engine/physics/constraints.cpp
     engine/physics/physics_world.cpp)
 target_link_libraries(goblocks_physics PUBLIC goblocks_core PRIVATE goblocks_modeling Jolt)
 if(MSVC)

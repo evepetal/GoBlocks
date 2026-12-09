@@ -522,6 +522,7 @@ Jolt is linked privately; no header outside this folder includes it.
 | `assemblies.hpp/.cpp` | Which parts are welded together, which is the root, where each sits relative to it. No Jolt. |
 | `part_shapes.hpp/.cpp` | One part's Jolt collision shape from its class, Shape and Size. |
 | `materials.hpp/.cpp` | Default density, friction and elasticity per Material; CustomPhysicalProperties; combining two surfaces. |
+| `constraints.hpp/.cpp` | Joints that move (hinge, ball socket, rod, rope, spring): one instance to Jolt constraints, and the spring's force. |
 
 - **One assembly, one body.** Parts joined by an enabled Weld or
   WeldConstraint form an assembly (union-find over the joints). The root
@@ -531,6 +532,13 @@ Jolt is linked privately; no header outside this folder includes it.
   Part0 * C0 * C1⁻¹ (and snaps it there in run mode). A WeldConstraint keeps
   the offset its parts had: in edit mode that is wherever they are now, in
   run mode the offset when it became active.
+- **Joints that move** (Constraint subclasses, design note 0013) never
+  merge bodies. Each ties two bodies with Jolt constraints, built from its
+  attachments' world places after regrouping (`process_moving_joints`).
+  A body keeps the set of joints on it, and `destroy_body` drops them
+  first, since Jolt holds bodies by pointer; they are remade on the new
+  bodies. A spring is a force added by a Jolt step listener, or a soft
+  Jolt constraint when it is too stiff for that.
 - **Mass is ours, not Jolt's.** Each part's mass is density × volume;
   Massless parts add nothing unless every part is massless. The world sums
   mass, centre of mass and inertia itself and hands them to Jolt, since
