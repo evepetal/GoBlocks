@@ -685,7 +685,8 @@ Files do not store skins yet. Design: `docs/design/0005-rig-presets.md`.
 `StarterGui` or `PlayerGui` into a `GuiDrawList`: filled rectangles in GUI
 pixels, back to front, each with the clip rectangle it must stay inside.
 It places each `GuiObject` from `Position`, `Size`, `AnchorPoint` and
-`SizeConstraint`, then `UISizeConstraint` and `UIAspectRatioConstraint`;
+`SizeConstraint`, grows it for `AutomaticSize`, then applies
+`UISizeConstraint` and `UIAspectRatioConstraint`;
 a `UIListLayout` or `UIGridLayout` then moves its siblings into a list or
 grid. It applies `UIPadding`, `ClipsDescendants` and
 `ScrollingFrame` canvases and bars, and orders by `ZIndexBehavior`. It

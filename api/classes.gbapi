@@ -771,3 +771,8 @@ class UIAspectRatioConstraint : UIConstraint
   AspectRatio float = 1
   AspectType Enum.AspectType = FitWithinMaxSize
   DominantAxis Enum.DominantAxis = Width
+
+class UITextSizeConstraint : UIConstraint
+  @Behavior
+  MinTextSize int = 1
+  MaxTextSize int = 100

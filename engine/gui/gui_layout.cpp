@@ -31,6 +31,7 @@ constexpr int32_t kSortName = 0, kSortLayoutOrder = 2;
 constexpr int32_t kAlignStart = 1;  // HorizontalAlignment Left, VerticalAlignment Top
 constexpr int32_t kAspectScaleWithParent = 1;
 constexpr int32_t kDominantHeight = 1;
+constexpr int32_t kAutoX = 1, kAutoY = 2;  // Enum.AutomaticSize bits: X 1, Y 2, XY 3
 // GUI pixels one wheel notch scrolls. A guess: the reference docs give no
 // number.
 constexpr float kWheelStep = 40;
@@ -92,10 +93,9 @@ struct Scroll {
     float thickness = 0;
 };
 
-Scroll scroll_of(const Instance& o, const Box& rect) {
+Scroll scroll_of(const Instance& o, const Box& rect, Vector2 canvas) {
     Scroll s;
-    const UDim2 canvas = get_or<UDim2>(o, "CanvasSize", {});
-    s.canvas = {resolve(canvas.x, rect.w), resolve(canvas.y, rect.h)};
+    s.canvas = canvas;
     if (!get_or<bool>(o, "ScrollingEnabled", true)) return s;
     s.thickness = std::max(0.0f, number(o, "ScrollBarThickness", 12));
     const int32_t dir = enum_value(o, "ScrollingDirection", kScrollXY);
@@ -119,14 +119,58 @@ const Instance* stroke_of(const Instance& o) {
     return s && get_or<bool>(*s, "Enabled", true) ? s : nullptr;
 }
 
-// Where a child goes inside `content`: place() from its own properties,
-// then its UISizeConstraint and UIAspectRatioConstraint change the size,
-// keeping the AnchorPoint where Position put it.
-Box sized(const Instance& c, const Box& content) {
+bool is_text_object(const Instance& o) { return o.is_a("TextLabel") || o.is_a("TextButton") || o.is_a("TextBox"); }
+
+// Sizes the visible GuiObject children of `parent` inside `content` and
+// lets its UIListLayout or UIGridLayout (if any) arrange them. Returns the
+// layout's result, with layout null when there is none.
+GuiLayoutResult size_children(const Instance& parent, const Box& content, TextEngine* text,
+                              std::vector<Instance*>& kids, std::vector<Box>& rects);
+
+// How far the children reach from the top left of `inner`, the box they
+// were laid out in.
+Vector2 reach(const std::vector<Box>& rects, const Box& inner) {
+    Vector2 r{0, 0};
+    for (const Box& b : rects) {
+        r.x = std::max(r.x, b.right() - inner.x);
+        r.y = std::max(r.y, b.bottom() - inner.y);
+    }
+    return r;
+}
+
+// The room an AutomaticSize object needs inside its padding: its children
+// (laid out in `inner`, the content box its Size gives) and its text.
+// Text wraps at the box width when it may only grow down.
+Vector2 auto_content(const Instance& c, const Box& inner, int32_t automatic, TextEngine* text) {
+    std::vector<Instance*> kids;
+    std::vector<Box> rects;
+    size_children(c, inner, text, kids, rects);
+    Vector2 need = reach(rects, inner);
+    if (text && is_text_object(c) && !get_or<bool>(c, "TextScaled", false)) {
+        std::string str = get_or<std::string>(c, "Text", "");
+        if (str.empty() && c.is_a("TextBox")) str = get_or<std::string>(c, "PlaceholderText", "");
+        const bool wrap = get_or<bool>(c, "TextWrapped", false) && !(automatic & kAutoX);
+        const Vector2 t = text->measure(str, number(c, "TextSize", 14), number(c, "LineHeight", 1), wrap ? inner.w : 0);
+        need = {std::max(need.x, t.x), std::max(need.y, t.y)};
+    }
+    return need;
+}
+
+// Where a child goes inside `content`: place() from its own properties;
+// AutomaticSize grows it to fit its children and text (its Size is the
+// least it can be); then its UISizeConstraint and UIAspectRatioConstraint
+// change the size. The AnchorPoint stays where Position put it.
+Box sized(const Instance& c, const Box& content, TextEngine* text) {
     const Vector2 anchor = get_or<Vector2>(c, "AnchorPoint", {});
     Box b = place(get_or<UDim2>(c, "Position", {}), get_or<UDim2>(c, "Size", {}), anchor,
                   enum_value(c, "SizeConstraint", 0), content);
     float w = b.w, h = b.h;
+    if (const int32_t automatic = enum_value(c, "AutomaticSize", 0); automatic != 0) {
+        const Box inner = content_box(c, b);
+        const Vector2 need = auto_content(c, inner, automatic, text);
+        if (automatic & kAutoX) w = std::max(w, need.x + (b.w - inner.w));
+        if (automatic & kAutoY) h = std::max(h, need.y + (b.h - inner.h));
+    }
     if (const Instance* sc = child_of_class(c, "UISizeConstraint")) {
         const Vector2 lo = get_or<Vector2>(*sc, "MinSize", {});
         const Vector2 hi = get_or<Vector2>(*sc, "MaxSize", {INFINITY, INFINITY});
@@ -268,7 +312,40 @@ GuiLayoutResult arrange_grid(const Instance& layout, const Box& content, const s
     return res;
 }
 
-bool is_text_object(const Instance& o) { return o.is_a("TextLabel") || o.is_a("TextButton") || o.is_a("TextBox"); }
+GuiLayoutResult size_children(const Instance& parent, const Box& content, TextEngine* text,
+                              std::vector<Instance*>& kids, std::vector<Box>& rects) {
+    for (const auto& child : parent.children()) {
+        if (!child->is_a("GuiObject") || !get_or<bool>(*child, "Visible", true)) continue;
+        kids.push_back(child.get());
+        rects.push_back(sized(*child, content, text));
+    }
+    GuiLayoutResult res;
+    if (Instance* layout = layout_of(parent)) {
+        res = layout->is_a("UIGridLayout") ? arrange_grid(*layout, content, kids, rects)
+                                           : arrange_list(*layout, content, kids, rects);
+        res.layout = layout;
+    }
+    return res;
+}
+
+// A ScrollingFrame's canvas size: CanvasSize, grown on the
+// AutomaticCanvasSize axes to fit its children (CanvasSize is the least it
+// can be, a guess).
+Vector2 canvas_of(const Instance& o, const Box& rect, TextEngine* text) {
+    const UDim2 size = get_or<UDim2>(o, "CanvasSize", {});
+    Vector2 canvas{resolve(size.x, rect.w), resolve(size.y, rect.h)};
+    if (const int32_t automatic = enum_value(o, "AutomaticCanvasSize", 0); automatic != 0) {
+        const Box box{0, 0, canvas.x, canvas.y};
+        const Box inner = content_box(o, box);
+        std::vector<Instance*> kids;
+        std::vector<Box> rects;
+        size_children(o, inner, text, kids, rects);
+        const Vector2 need = reach(rects, inner);
+        if (automatic & kAutoX) canvas.x = std::max(canvas.x, need.x + (box.w - inner.w));
+        if (automatic & kAutoY) canvas.y = std::max(canvas.y, need.y + (box.h - inner.h));
+    }
+    return canvas;
+}
 
 // One laid-out GuiObject: where it is, what clips it, and the order keys.
 struct Placed {
@@ -308,17 +385,8 @@ private:
     void place_children(const Instance& parent, const Box& content, const Box& clip, size_t parent_index) {
         std::vector<Instance*> kids;
         std::vector<Box> rects;
-        for (const auto& child : parent.children()) {
-            if (!child->is_a("GuiObject") || !get_or<bool>(*child, "Visible", true)) continue;
-            kids.push_back(child.get());
-            rects.push_back(sized(*child, content));
-        }
-        if (Instance* layout = layout_of(parent)) {
-            GuiLayoutResult res = layout->is_a("UIGridLayout") ? arrange_grid(*layout, content, kids, rects)
-                                                               : arrange_list(*layout, content, kids, rects);
-            res.layout = layout;
-            out_.layouts.push_back(res);
-        }
+        const GuiLayoutResult res = size_children(parent, content, text_, kids, rects);
+        if (res.layout) out_.layouts.push_back(res);
         for (size_t k = 0; k < kids.size(); ++k) {
             Instance& c = *kids[k];
             Placed p;
@@ -333,7 +401,7 @@ private:
             l.clip = clip;
             l.has_text = is_text_object(c);
             if (c.is_a("ScrollingFrame")) {
-                const Scroll s = scroll_of(c, p.rect);
+                const Scroll s = scroll_of(c, p.rect, canvas_of(c, p.rect, text_));
                 l.canvas = s.canvas;
                 l.window = {p.rect.w - (s.bar_y ? s.thickness : 0), p.rect.h - (s.bar_x ? s.thickness : 0)};
             }
@@ -347,10 +415,9 @@ private:
             if (c.is_a("ScrollingFrame")) {
                 // Children live on the canvas, which scrolls under the
                 // frame's window; the window always clips.
-                const UDim2 canvas = get_or<UDim2>(c, "CanvasSize", {});
+                const Vector2 canvas = out_.objects[p.layout].canvas;
                 const Vector2 at = get_or<Vector2>(c, "CanvasPosition", {});
-                const Box canvas_box{p.rect.x - at.x, p.rect.y - at.y, resolve(canvas.x, p.rect.w),
-                                     resolve(canvas.y, p.rect.h)};
+                const Box canvas_box{p.rect.x - at.x, p.rect.y - at.y, canvas.x, canvas.y};
                 inner = content_box(c, canvas_box);
                 inner_clip = intersect(clip, p.rect);
             } else if (get_or<bool>(c, "ClipsDescendants", false)) {
@@ -560,6 +627,12 @@ private:
         st.y_align = enum_value(o, "TextYAlignment", 1);
         st.wrapped = get_or<bool>(o, "TextWrapped", false);
         st.scaled = get_or<bool>(o, "TextScaled", false);
+        // Only scaled text is held to the constraint (a guess: the docs
+        // describe it with TextScaled).
+        if (const Instance* tc = child_of_class(o, "UITextSizeConstraint")) {
+            st.min_scaled = number(*tc, "MinTextSize", 1);
+            st.max_scaled = number(*tc, "MaxTextSize", 100);
+        }
         st.truncate = enum_value(o, "TextTruncate", 0);
         st.line_height = number(o, "LineHeight", 1);
         const Box box = content_box(o, p.rect);
@@ -592,7 +665,7 @@ private:
     void draw_scroll_bars(const Placed& p) {
         const Instance& o = *p.object;
         if (!o.is_a("ScrollingFrame")) return;
-        const Scroll s = scroll_of(o, p.rect);
+        const Scroll s = scroll_of(o, p.rect, out_.objects[p.layout].canvas);
         const float t = s.thickness;
         if (t <= 0) return;
         const Vector2 at = get_or<Vector2>(o, "CanvasPosition", {});
