@@ -61,9 +61,13 @@ Under Flatpak, put `flatpak run io.github.evepetal.GoBlocks` in place of
 ## Build from source
 
 You need CMake 3.24 or newer, a C++20 compiler, Ninja and
-Python 3. On Debian or Ubuntu:
+Python 3. glslangValidator compiles the shaders; without it the build
+fetches and builds its own copy. On Debian or Ubuntu:
 
-    sudo apt install cmake ninja-build g++ python3
+    sudo apt install cmake ninja-build g++ python3 glslang-tools
+
+The render test draws a small scene on the GPU and is skipped when there is
+no Vulkan driver. Mesa's software driver (`mesa-vulkan-drivers`) is enough.
 
 Configure, build and run the tests:
 

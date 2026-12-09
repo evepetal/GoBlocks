@@ -70,6 +70,10 @@ bool Editor::init() {
     icons_.load(device_, data_dir() / "icons", 48, problems);
     for (auto& p : problems) log(LogLine::Warning, p);
 
+    std::string render_error;
+    if (!renderer_.init(device_, &render_error))
+        log(LogLine::Warning, "3D view unavailable: " + render_error);
+
     build_place();
     log(LogLine::Info, std::string("GoBlocks ") + GOBLOCKS_VERSION + " started. Offline engine: no online services.");
     log(LogLine::Info, std::string("GPU driver: ") + SDL_GetGPUDeviceDriver(device_));
@@ -79,6 +83,7 @@ bool Editor::init() {
 void Editor::shutdown() {
     SDL_WaitForGPUIdle(device_);
     icons_.release();
+    renderer_.release();
     ImGui_ImplSDL3_Shutdown();
     ImGui_ImplSDLGPU3_Shutdown();
     ImGui::DestroyContext();
@@ -152,6 +157,7 @@ void Editor::frame() {
     ImGui::Render();
     ImDrawData* draw = ImGui::GetDrawData();
     SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(device_);
+    render_viewport(cmd);  // the 3D pass, into the texture the Viewport panel shows
     SDL_GPUTexture* swap = nullptr;
     SDL_WaitAndAcquireGPUSwapchainTexture(cmd, window_, &swap, nullptr, nullptr);
     if (swap && draw->DisplaySize.x > 0 && draw->DisplaySize.y > 0) {

@@ -1,53 +1,199 @@
-// Viewport panel. A 2D placeholder until the 3D renderer lands in M1.
-#include "editor.hpp"
-
+// Viewport panel: the 3D view of Workspace.
+//
+// Each frame draw_viewport() shows the renderer's texture as an image,
+// turns mouse and keyboard input into camera moves and clicks into
+// selection, and later render_viewport() records the 3D pass that fills
+// the texture. The drawing itself lives in engine/render.
 #include <imgui.h>
 
+#include <cmath>
 #include <cstdio>
 #include <vector>
 
+#include "editor.hpp"
+#include "engine/render/scene.hpp"
 #include "style.hpp"
 
 namespace goblocks::editor {
 
+namespace {
+
+Instance* place_camera(Instance* workspace) {
+    if (!workspace) return nullptr;
+    Value v = workspace->get("CurrentCamera", Access::Engine);
+    if (auto* ref = std::get_if<InstanceRef>(&v); ref && ref->get()) return ref->get();
+    for (auto& c : workspace->children())
+        if (c->is_a("Camera")) return c.get();
+    return nullptr;
+}
+
+bool is_locked(const Instance* inst) {
+    Value v = inst->get("Locked", Access::Engine);
+    auto* b = std::get_if<bool>(&v);
+    return b && *b;
+}
+
+}  // namespace
+
 void Editor::draw_viewport() {
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
-    if (ImGui::Begin(kViewport, nullptr, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoCollapse)) {
-        // Placeholder until the 3D renderer lands in M1: a sky and a stud
-        // grid in perspective, drawn in 2D.
-        ImDrawList* dl = ImGui::GetWindowDrawList();
-        const ImVec2 a = ImGui::GetCursorScreenPos();
+    const ImGuiWindowFlags flags = ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse |
+                                   ImGuiWindowFlags_NoCollapse;
+    if (ImGui::Begin(kViewport, nullptr, flags)) {
+        const ImVec2 origin = ImGui::GetCursorScreenPos();
         const ImVec2 size = ImGui::GetContentRegionAvail();
-        const ImVec2 b(a.x + size.x, a.y + size.y);
-        const float horizon = a.y + size.y * 0.36f;
-        dl->AddRectFilledMultiColor(a, ImVec2(b.x, horizon), IM_COL32(110, 170, 225, 255), IM_COL32(110, 170, 225, 255),
-                                    IM_COL32(196, 222, 240, 255), IM_COL32(196, 222, 240, 255));
-        dl->AddRectFilledMultiColor(ImVec2(a.x, horizon), b, IM_COL32(120, 126, 140, 255), IM_COL32(120, 126, 140, 255),
-                                    IM_COL32(78, 84, 98, 255), IM_COL32(78, 84, 98, 255));
-        const float cx = a.x + size.x / 2;
-        const ImU32 grid = IM_COL32(60, 64, 76, 160);
-        for (int i = -40; i <= 40; ++i) {  // lines running away from the camera
-            const float x_far = cx + i * size.x * 0.012f, x_near = cx + i * size.x * 0.12f;
-            dl->AddLine(ImVec2(x_far, horizon), ImVec2(x_near, b.y), grid);
+        const ImVec2 scale = ImGui::GetIO().DisplayFramebufferScale;
+        view_width_ = int(size.x * scale.x);
+        view_height_ = int(size.y * scale.y);
+
+        Instance* ws = service("Workspace");
+        scene_ = ws ? render::collect_parts(*ws) : render::SceneParts{};
+
+        if (SDL_GPUTexture* tex = renderer_.prepare(view_width_, view_height_)) {
+            ImGui::Image(ImTextureRef(ImTextureID(tex)), size);
+            viewport_input(size.x, size.y, origin.x, origin.y);
+        } else {
+            // No 3D (no Vulkan driver, or the panel is too small): say why
+            // instead of leaving a blank panel.
+            ImGui::Dummy(size);
+            if (!renderer_.ready()) {
+                ImDrawList* dl = ImGui::GetWindowDrawList();
+                dl->AddRectFilled(origin, ImVec2(origin.x + size.x, origin.y + size.y), IM_COL32(60, 66, 78, 255));
+                dl->AddText(ImVec2(origin.x + 12, origin.y + 12), IM_COL32(255, 255, 255, 220),
+                            "The 3D view needs a Vulkan GPU driver. See the Output panel.");
+            }
         }
-        for (int j = 1; j < 40; ++j) {  // lines across, closer together near the horizon
-            const float y = horizon + (b.y - horizon) * (1.0f / (1.0f + (40 - j) * 0.25f));
-            dl->AddLine(ImVec2(a.x, y), ImVec2(b.x, y), grid);
+
+        // View settings gear in the top right corner, as in Studio.
+        ImGui::SetCursorScreenPos(ImVec2(origin.x + size.x - 34, origin.y + 6));
+        if (icon_button("view_settings", "panel.settings", "View", kText)) ImGui::OpenPopup("ViewSettings");
+        if (ImGui::BeginPopup("ViewSettings")) {
+            ImGui::Checkbox("Show stud grid", &show_grid_);
+            ImGui::SetNextItemWidth(160);
+            ImGui::SliderFloat("Camera speed", &camera_.move_speed, 4, 256, "%.0f studs/s",
+                               ImGuiSliderFlags_Logarithmic);
+            ImGui::SetNextItemWidth(160);
+            ImGui::SliderFloat("Field of view", &camera_.fov_y_degrees, 20, 120, "%.0f deg");
+            ImGui::EndPopup();
         }
-        int parts = 0;
-        std::vector<Instance*> stack{service("Workspace")};
-        while (!stack.empty()) {
-            Instance* i = stack.back();
-            stack.pop_back();
-            parts += i->is_a("BasePart");
-            for (auto& c : i->children()) stack.push_back(c.get());
-        }
-        char note[160];
-        std::snprintf(note, sizeof note, "3D view arrives in M1  |  Workspace has %d part%s", parts, parts == 1 ? "" : "s");
-        dl->AddText(ImVec2(a.x + 12, b.y - ImGui::GetTextLineHeight() - 10), IM_COL32(255, 255, 255, 220), note);
+    } else {
+        // Panel hidden behind another tab: skip the 3D pass until it shows.
+        view_width_ = view_height_ = 0;
+        scene_ = {};
     }
     ImGui::End();
     ImGui::PopStyleVar();
+}
+
+void Editor::viewport_input(float width, float height, float origin_x, float origin_y) {
+    ImGuiIO& io = ImGui::GetIO();
+    const bool hovered = ImGui::IsItemHovered();
+    const bool focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
+    const float aspect = width / std::max(height, 1.0f);
+    auto pointer_ray = [&] {
+        const float nx = (io.MousePos.x - origin_x) / width * 2 - 1;
+        const float ny = 1 - (io.MousePos.y - origin_y) / height * 2;
+        return camera_.ray(nx, ny, aspect);
+    };
+
+    // Drags belong to the view only if they start there, and keep going if
+    // the pointer leaves it mid-drag.
+    if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) looking_ = true;
+    if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Middle)) panning_ = true;
+    if (!ImGui::IsMouseDown(ImGuiMouseButton_Right)) looking_ = false;
+    if (!ImGui::IsMouseDown(ImGuiMouseButton_Middle)) panning_ = false;
+    if (looking_ || panning_) ImGui::SetWindowFocus();
+
+    render::CameraInput in;
+    in.dt = io.DeltaTime;
+    in.viewport_height = height;
+    if (looking_) {
+        in.look_dx = io.MouseDelta.x;
+        in.look_dy = io.MouseDelta.y;
+    }
+    if (panning_) {
+        in.pan_dx = io.MouseDelta.x;
+        in.pan_dy = io.MouseDelta.y;
+    }
+    if (hovered && io.MouseWheel != 0) {
+        in.zoom = io.MouseWheel;
+        in.zoom_direction = pointer_ray().direction;
+    }
+    // Keys move the camera while the view has focus, but never while typing
+    // or holding Ctrl (Ctrl+S and friends are editor shortcuts).
+    if ((focused || looking_) && !io.WantTextInput && !io.KeyCtrl) {
+        in.forward = ImGui::IsKeyDown(ImGuiKey_W);
+        in.back = ImGui::IsKeyDown(ImGuiKey_S);
+        in.left = ImGui::IsKeyDown(ImGuiKey_A);
+        in.right = ImGui::IsKeyDown(ImGuiKey_D);
+        in.down = ImGui::IsKeyDown(ImGuiKey_Q);
+        in.up = ImGui::IsKeyDown(ImGuiKey_E);
+        in.slow = io.KeyShift;
+        if (ImGui::IsKeyPressed(ImGuiKey_Comma)) in.turn = -1;
+        if (ImGui::IsKeyPressed(ImGuiKey_Period)) in.turn = 1;
+        if (ImGui::IsKeyPressed(ImGuiKey_F, false)) {
+            render::Vec3 centre;
+            float radius = 0;
+            std::vector<const Instance*> sel(selection_.begin(), selection_.end());
+            if (render::bounding_sphere(sel, &centre, &radius)) camera_.focus_on(centre, radius);
+        }
+    }
+    camera_.update(in);
+
+    // A left click that did not drag picks the part under the pointer, as
+    // in Studio: locked parts (the baseplate) cannot be clicked, and Shift
+    // or Ctrl adds to the selection. Clicking empty space clears it.
+    if (hovered && ImGui::IsMouseReleased(ImGuiMouseButton_Left) &&
+        ImGui::GetMouseDragDelta(ImGuiMouseButton_Left).x == 0 &&
+        ImGui::GetMouseDragDelta(ImGuiMouseButton_Left).y == 0) {
+        const Instance* hit = render::pick_part(scene_, pointer_ray());
+        const bool additive = io.KeyShift || io.KeyCtrl;
+        if (hit && !is_locked(hit)) {
+            // Clicking a part inside a Model selects the whole Model, unless
+            // Alt is held, matching Studio's default.
+            Instance* target = const_cast<Instance*>(hit);
+            if (!io.KeyAlt) {
+                Instance* ws = service("Workspace");
+                for (Instance* p = target->parent(); p && p != ws; p = p->parent())
+                    if (p->is_a("Model")) target = p;
+            }
+            select(target, additive);
+        } else if (!additive) {
+            selection_.clear();
+        }
+    }
+
+    // Keep the place's Camera object in step, so scripts and plugins (and
+    // saved places) see where the editor is looking.
+    // When undo history is wired into the editor, these writes must not be
+    // recorded: camera moves are not edits, and recording them would fill
+    // undo and clear redo on every mouse move. Pause recording around them
+    // (or have History ignore Workspace.CurrentCamera).
+    if (Instance* cam = place_camera(service("Workspace"))) {
+        CFrame cf;
+        const render::Vec3 p = camera_.position(), f = camera_.focus();
+        cf.pos = {p.x, p.y, p.z};
+        cf.rot = camera_.rotation_rows();
+        cam->set("CFrame", cf, Access::Engine);
+        CFrame focus;
+        focus.pos = {f.x, f.y, f.z};
+        cam->set("Focus", focus, Access::Engine);
+        cam->set("FieldOfView", double(camera_.fov_y_degrees), Access::Engine);
+    }
+}
+
+void Editor::render_viewport(SDL_GPUCommandBuffer* cmd) {
+    if (!renderer_.ready() || view_width_ <= 0 || view_height_ <= 0) return;
+    Instance* ws = service("Workspace");
+    if (!ws) return;
+    render::FrameInput frame;
+    frame.parts = &scene_;
+    frame.grid = render::find_grid_plane(*ws);
+    frame.show_grid = show_grid_;
+    frame.lighting = render::read_lighting(service("Lighting"));
+    frame.camera = &camera_;
+    frame.time = float(SDL_GetTicks() - start_ticks_) / 1000.0f;
+    renderer_.render(cmd, view_width_, view_height_, frame);
 }
 
 }  // namespace goblocks::editor

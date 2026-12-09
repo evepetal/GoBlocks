@@ -1,0 +1,184 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+// Part surfaces: a procedural material pattern (numbers match Pattern in
+// materials.hpp), then sun, sky and highlight lighting.
+
+layout(location = 0) in vec3 world_pos;
+layout(location = 1) in vec3 world_normal;
+layout(location = 2) in vec3 local_pos;
+layout(location = 3) in vec3 local_normal;
+layout(location = 4) in vec4 color;
+layout(location = 5) flat in vec4 material;
+layout(location = 6) flat in vec4 extra;
+layout(location = 7) flat in vec4 size;
+
+layout(location = 0) out vec4 out_color;
+
+layout(set = 3, binding = 0) uniform Light {
+    vec4 sun_direction;    // xyz toward the sun, w = brightness
+    vec4 ambient;          // Lighting.Ambient
+    vec4 outdoor_ambient;  // Lighting.OutdoorAmbient
+    vec4 camera_position;  // xyz, w = seconds since start (for ForceField)
+};
+
+// Box mapping: flatten the stud-space position onto the face the normal
+// points at most, the way Studio lays textures on parts.
+vec2 face_uv(vec3 p, vec3 n) {
+    vec3 a = abs(n);
+    if (a.x >= a.y && a.x >= a.z) return p.zy;
+    if (a.y >= a.z) return p.xz;
+    return p.xy;
+}
+
+// Returns a brightness multiplier around 1, plus an emissive amount in .y.
+vec2 pattern(int kind, vec2 uv, vec3 p, float contrast) {
+    float c = contrast;
+    if (kind == 0) {  // Plain: very fine grain
+        return vec2(1.0 + c * (value_noise(uv * 8.0) - 0.5), 0.0);
+    }
+    if (kind == 3) {  // WoodGrain: rings around the part's long axis
+        vec3 q = p;
+        float r = (size.x >= size.y && size.x >= size.z) ? length(q.yz)
+                : (size.y >= size.z ? length(q.xz) : length(q.xy));
+        r += value_noise3(p * 0.6) * 0.8;
+        float ring = fract(r * 2.2);
+        return vec2(1.0 + c * (smoothstep(0.0, 0.5, ring) * smoothstep(1.0, 0.5, ring) - 0.5) * 1.6
+                    + c * 0.3 * (value_noise(uv * vec2(1.0, 14.0)) - 0.5), 0.0);
+    }
+    if (kind == 4) {  // Planks: boards a stud wide, ends staggered per row
+        float row = floor(uv.y);
+        float along = uv.x + hash12(vec2(row, 3.0)) * 4.0;
+        float seam = min(fract(uv.y), 1.0 - fract(uv.y));
+        float end = min(fract(along / 4.0), 1.0 - fract(along / 4.0)) * 4.0;
+        float edge = smoothstep(0.0, 0.05, min(seam, end));
+        float tone = hash12(vec2(row, floor(along / 4.0))) - 0.5;
+        float grain = value_noise(vec2(along * 1.5, uv.y * 20.0)) - 0.5;
+        return vec2((1.0 + c * (tone + grain * 0.6)) * mix(0.55, 1.0, edge), 0.0);
+    }
+    if (kind == 5) {  // Veins
+        float v = abs(sin((uv.x + uv.y) * 1.3 + fbm(uv * 1.5) * 6.0));
+        return vec2(1.0 - c * pow(1.0 - v, 6.0) * 1.5 + c * 0.2 * (fbm(uv * 3.0) - 0.5), 0.0);
+    }
+    if (kind == 6) {  // Speckle
+        float n = fbm(uv * 2.0) - 0.5 + (value_noise(uv * 11.0) - 0.5) * 0.6;
+        return vec2(1.0 + c * n * 1.4, 0.0);
+    }
+    if (kind == 7) {  // Bricks: courses half a tile tall, every other one shifted
+        vec2 b = uv * vec2(1.0, 2.0);
+        b.x += mod(floor(b.y), 2.0) * 0.5;
+        vec2 f = fract(b);
+        float mortar = smoothstep(0.0, 0.05, min(min(f.x, 1.0 - f.x) * 0.5, min(f.y, 1.0 - f.y)));
+        float tone = hash12(floor(b)) - 0.5;
+        return vec2(mix(1.0 - c * 1.2, 1.0 + c * tone + c * 0.3 * (value_noise(uv * 10.0) - 0.5), mortar), 0.0);
+    }
+    if (kind == 8) {  // Cells: rounded stones with dark gaps
+        vec2 d = cells(uv);
+        float gap = smoothstep(0.02, 0.12, d.y - d.x);
+        float tone = value_noise(uv * 3.0) - 0.5;
+        return vec2(mix(1.0 - c * 1.5, 1.0 + c * (0.3 - d.x * 0.5 + tone * 0.4), gap), 0.0);
+    }
+    if (kind == 9) {  // Treads: raised diagonal bars in a criss-cross
+        vec2 g = fract(uv * 2.0) - 0.5;
+        bool flip = mod(floor(uv.x * 2.0) + floor(uv.y * 2.0), 2.0) > 0.5;
+        float t = flip ? (g.x + g.y) : (g.x - g.y);
+        float o = flip ? (g.x - g.y) : (g.x + g.y);
+        float bar = smoothstep(0.12, 0.08, abs(t)) * smoothstep(0.42, 0.36, abs(o));
+        return vec2(1.0 + c * (bar * 1.2 - 0.2), 0.0);
+    }
+    if (kind == 10 || kind == 15) {  // Brushed metal, and Rust on top of it
+        float n = value_noise(vec2(uv.x * 0.6, uv.y * 60.0)) - 0.5;
+        float m = 1.0 + c * n;
+        if (kind == 15) {
+            float blot = smoothstep(0.45, 0.65, fbm(uv * 0.8));
+            m *= mix(1.0, 0.55 + 0.3 * value_noise(uv * 6.0), blot);
+        }
+        return vec2(m, 0.0);
+    }
+    if (kind == 11) {  // Blades: dense two-tone speckle
+        float n = value_noise(uv * 9.0) * 0.6 + value_noise(uv * 23.0) * 0.4;
+        return vec2(1.0 + c * (n - 0.5) * 1.8 + c * 0.4 * (fbm(uv * 0.4) - 0.5), 0.0);
+    }
+    if (kind == 12) {  // Weave: alternating over-under threads
+        vec2 g = fract(uv * 4.0);
+        bool over = mod(floor(uv.x * 4.0) + floor(uv.y * 4.0), 2.0) > 0.5;
+        float thread = over ? sin(g.x * 3.14159) : sin(g.y * 3.14159);
+        return vec2(1.0 + c * (thread - 0.7), 0.0);
+    }
+    if (kind == 13) {  // Shield: moving bands, mostly glow
+        float t = camera_position.w;
+        float band = 0.5 + 0.5 * sin((uv.x + uv.y) * 3.0 + t * 2.0 + fbm(uv + t * 0.2) * 4.0);
+        return vec2(1.0, 0.4 + 0.6 * band);
+    }
+    if (kind == 14) {  // LavaCracks: dark plates, glowing seams
+        vec2 d = cells(uv);
+        float seam = 1.0 - smoothstep(0.0, 0.08, d.y - d.x);
+        return vec2(mix(1.0 - c, 1.0, seam), seam);
+    }
+    if (kind == 16) {  // Tiles: square tiles, thin grout, slight tone change per tile
+        vec2 f = fract(uv);
+        float grout = smoothstep(0.0, 0.04, min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y)));
+        float tone = hash12(floor(uv)) - 0.5;
+        return vec2(mix(1.0 - c * 1.5, 1.0 + c * 0.3 * tone, grout), 0.0);
+    }
+    return vec2(1.0, 0.0);  // 1 Smooth, 2 Glow
+}
+
+// The spawn pad's top-face mark: a ring around a four-pointed star. An
+// original design; any GoBlocks-made decal would go here too.
+float spawn_mark(vec3 p, vec3 n) {
+    if (n.y < 0.5) return 0.0;
+    vec2 q = p.xz / (min(size.x, size.z) * 0.5);  // -1..1 across the shorter side
+    float r = length(q);
+    float ring = smoothstep(0.04, 0.0, abs(r - 0.72) - 0.06);
+    // Four-pointed star: the nearer of two stretched diamonds.
+    vec2 a = abs(q);
+    float d = min(a.x * 0.25 + a.y, a.y * 0.25 + a.x);
+    float star = smoothstep(0.03, 0.0, d - 0.42);
+    return max(ring, star);
+}
+
+void main() {
+    int kind = int(material.x + 0.5);
+    float scale = max(material.y, 0.01);
+    float contrast = material.z;
+    float roughness = material.w;
+    float specular = extra.x;
+    float emissive = extra.y;
+    float reflectance = extra.z;
+
+    vec2 uv = face_uv(local_pos, local_normal) / scale;
+    vec2 pat = pattern(kind, uv, local_pos / scale, contrast);
+
+    vec3 base = to_linear(color.rgb) * max(pat.x, 0.0);
+    if (size.w > 0.5) base = mix(base, base * 0.35, spawn_mark(local_pos, local_normal));
+    emissive = max(emissive, pat.y);
+
+    vec3 n = normalize(world_normal);
+    if (!gl_FrontFacing) n = -n;
+    vec3 l = normalize(sun_direction.xyz);
+    vec3 v = normalize(camera_position.xyz - world_pos);
+    float brightness = sun_direction.w;
+
+    // Sun: wrapped diffuse so faces turned away are not pitch black.
+    float diffuse = clamp(dot(n, l) * 0.8 + 0.2, 0.0, 1.0);
+    vec3 sun = to_linear(vec3(1.0, 0.97, 0.9)) * diffuse * (0.35 * brightness / 3.0 + 0.45);
+    // Sky light from above, Ambient from below, mixed by how much the face looks up.
+    vec3 amb = mix(to_linear(ambient.rgb) + 0.12, to_linear(outdoor_ambient.rgb) + 0.32, n.y * 0.5 + 0.5);
+    vec3 lit = base * (sun + amb);
+
+    vec3 h = normalize(l + v);
+    float shininess = exp2(10.0 * (1.0 - roughness) + 1.0);
+    lit += vec3(specular * pow(max(dot(n, h), 0.0), shininess) * diffuse);
+
+    // Reflectance mirrors the sky, more at glancing angles.
+    float fresnel = pow(1.0 - max(dot(n, v), 0.0), 5.0);
+    lit = mix(lit, sky_color(reflect(-v, n), l), clamp(reflectance + reflectance * fresnel, 0.0, 1.0));
+
+    // Neon and other glowing looks ignore lighting and bloom a little past white.
+    lit = mix(lit, to_linear(color.rgb) * 1.4 * max(pat.x, 0.5), emissive);
+
+    float alpha = color.a;
+    if (kind == 13) alpha *= 0.35 + 0.5 * pat.y;
+    out_color = vec4(to_srgb(lit), alpha);
+}

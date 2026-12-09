@@ -1,0 +1,31 @@
+# The renderer, in two libraries so most of it can be tested without a GPU:
+#   goblocks_render     camera, part meshes, materials, scene reading (plain C++)
+#   goblocks_renderer   the SDL GPU drawing code and its shaders (editor builds)
+
+add_library(goblocks_render STATIC
+    camera.cpp
+    materials.cpp
+    part_mesh.cpp
+    scene.cpp)
+target_link_libraries(goblocks_render PUBLIC goblocks_core)
+goblocks_warnings(goblocks_render)
+if(NOT MSVC)
+    target_compile_options(goblocks_render PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
+if(GOBLOCKS_BUILD_EDITOR)
+    include(${PROJECT_SOURCE_DIR}/cmake/Shaders.cmake)
+    add_library(goblocks_renderer STATIC renderer.cpp)
+    target_link_libraries(goblocks_renderer PUBLIC goblocks_render SDL3::SDL3-static)
+    goblocks_compile_shaders(goblocks_renderer ${CMAKE_CURRENT_BINARY_DIR}
+        ${CMAKE_CURRENT_SOURCE_DIR}/shaders/sky.vert
+        ${CMAKE_CURRENT_SOURCE_DIR}/shaders/sky.frag
+        ${CMAKE_CURRENT_SOURCE_DIR}/shaders/part.vert
+        ${CMAKE_CURRENT_SOURCE_DIR}/shaders/part.frag
+        ${CMAKE_CURRENT_SOURCE_DIR}/shaders/grid.vert
+        ${CMAKE_CURRENT_SOURCE_DIR}/shaders/grid.frag)
+    goblocks_warnings(goblocks_renderer)
+    if(NOT MSVC)
+        target_compile_options(goblocks_renderer PRIVATE -Wall -Wextra)
+    endif()
+endif()

@@ -86,10 +86,17 @@ goblocks_warnings(goblocks)
 
 if(GOBLOCKS_BUILD_EDITOR)
     include(cmake/Dependencies.cmake)
+endif()
+
+# The 3D renderer: camera, part meshes, materials, and (in editor builds)
+# the GPU drawing code. See engine/render/CMakeLists.txt.
+add_subdirectory(engine/render)
+
+if(GOBLOCKS_BUILD_EDITOR)
     add_library(goblocks_editor STATIC
         editor/editor.cpp editor/actions.cpp editor/toolbar.cpp editor/style.cpp editor/icons.cpp
         editor/explorer.cpp editor/properties.cpp editor/toolbox.cpp editor/output.cpp editor/viewport.cpp)
-    target_link_libraries(goblocks_editor PUBLIC goblocks_core imgui nanosvg Luau.VM Luau.Compiler)
+    target_link_libraries(goblocks_editor PUBLIC goblocks_core goblocks_renderer imgui nanosvg Luau.VM Luau.Compiler)
     target_compile_definitions(goblocks_editor PRIVATE
         GOBLOCKS_VERSION="${PROJECT_VERSION}" GOBLOCKS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
     if(NOT MSVC)
@@ -126,6 +133,26 @@ if(GOBLOCKS_BUILD_TESTS)
     target_link_libraries(test_properties PRIVATE goblocks_core)
     goblocks_warnings(test_properties)
     add_test(NAME properties COMMAND test_properties)
+    foreach(t part_mesh camera scene)
+        add_executable(test_${t} tests/test_${t}.cpp)
+        target_link_libraries(test_${t} PRIVATE goblocks_render)
+        goblocks_warnings(test_${t})
+        add_test(NAME ${t} COMMAND test_${t})
+    endforeach()
+    if(GOBLOCKS_BUILD_EDITOR)
+        # Draws a small scene offscreen and checks the pixels. Skipped (exit
+        # code 77) where there is no Vulkan device, such as the Flatpak
+        # build sandbox.
+        add_executable(test_render tests/test_render.cpp)
+        target_link_libraries(test_render PRIVATE goblocks_renderer)
+        goblocks_warnings(test_render)
+        add_test(NAME render COMMAND test_render)
+        # The GPU driver (Mesa in CI) keeps a few allocations until exit,
+        # which LeakSanitizer reports. They are not ours: leak checking stays
+        # on for every other test.
+        set_tests_properties(render PROPERTIES SKIP_RETURN_CODE 77
+                             ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
+    endif()
     add_executable(test_signals tests/test_signals.cpp)
     target_link_libraries(test_signals PRIVATE goblocks_core)
     goblocks_warnings(test_signals)

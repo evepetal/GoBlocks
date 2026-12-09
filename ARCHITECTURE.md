@@ -15,7 +15,12 @@ engine/core   Value · Reflection · Instance  <──────────�
      ├──────> engine/history   History: undo and redo, fed by the
      │                         object model's change signals
      ├──────> engine/formats   open and save place and model files
-     ▼                         (native .gbpx/.gbmx, Roblox XML import)
+     │                         (native .gbpx/.gbmx, Roblox XML import)
+     ▼
+engine/render scene reading, part meshes, materials, camera
+     │            (plain C++), and the SDL GPU renderer that
+     │            draws sky, parts and the stud grid
+     ▼
 editor/       Editor (SDL3 window + GPU, Dear ImGui panels)
      │            shows and edits one place: a DataModel tree
      ▼
@@ -26,7 +31,8 @@ app/main.cpp  goblocks executable: no arguments opens the editor,
 
 Dependencies point one way only: `editor` uses `engine`, `engine` never
 includes anything from `editor`, and `engine/core` uses no third-party
-library. That keeps the engine usable without a window (tests, a future
+library. Within `engine/render`, only `renderer.*` touches SDL; the rest is
+plain C++ that tests can run without a GPU. That keeps the engine usable without a window (tests, a future
 player, command-line tools).
 
 ## Folders
@@ -36,6 +42,7 @@ player, command-line tools).
 | `api/` | The class database: every class, property, enum and script global, in a small text format. The single source of truth for what exists. | `classes.gbapi` |
 | `tools/` | Build-time scripts. `gen_api.py` checks the database and writes the C++ tables; `fetch_icons.py` vendors and checks icons. | `gen_api.py` docstring |
 | `engine/core/` | The object model. `value.*` (property value types and comparing them), `signal.hpp` (event handlers), `reflection.*` (look up classes, properties, enums, globals), `error.hpp` (`Error`, the std::runtime_error base of every engine error), `instance.*` (the tree of objects), `attributes.cpp` (custom data on instances), `brickcolor.*` (the named colour palette and nearest-colour lookup), `instance_id.*` (stable IDs), `preserved.hpp` (file data kept for saving back). | `instance.hpp` |
+| `engine/render/` | The 3D view: reads Workspace into draw lists, builds the five part shapes, the material looks, the viewport camera, and draws it all with the SDL GPU API. | `scene.hpp`, then `renderer.hpp` |
 | `engine/history/` | Undo and redo for one place (`History`): records property, attribute and parent changes, groups them into steps with waypoints or recordings. | `history.hpp` |
 | `engine/formats/` | Place and model files: the native XML format, Roblox XML import and the import report. Specified in `docs/file-format.md`. | `files.hpp` |
 | `docs/` | Specifications: `file-format.md` (every format GoBlocks reads or writes). | |
@@ -43,7 +50,7 @@ player, command-line tools).
 | `app/` | `main.cpp`, the `goblocks` executable. | |
 | `tests/` | Tests run by CTest. | |
 | `assets/` | Data shipped with the app: `icons/icons.map` (editor action → Lucide icon) and the vendored Lucide SVGs. | |
-| `cmake/` | `Dependencies.cmake`: the pinned third-party libraries and how they are built. | |
+| `cmake/` | `Dependencies.cmake`: the pinned third-party libraries and how they are built. `Shaders.cmake`: compiles GLSL to SPIR-V headers at build time. | |
 | `packaging/` | Desktop file, app icon, metainfo and the Flatpak manifest. | |
 | `.github/workflows/` | CI: build and test with sanitizers, build the Flatpak, publish releases. Linux jobs run on a self-hosted runner (see `docs/ci-runner.md`). | `build.yml` |
 
@@ -174,14 +181,37 @@ and so on. The editor owns one `History` per open place.
 | `properties.cpp` | Properties panel: one widget per value type, grouped by category. |
 | `toolbox.cpp` | Toolbox panel: local parts and materials only (no online store). |
 | `output.cpp` | Output panel: the log with filters. |
-| `viewport.cpp` | The 3D view. A 2D placeholder until the renderer lands in M1. |
+| `viewport.cpp` | The Viewport panel: shows the renderer's texture, turns mouse and keys into camera moves, clicks into selection, and records the 3D pass each frame. |
 | `style.hpp/.cpp` | Colours, theme and shared UI helpers. Change the look here. |
 | `icons.hpp/.cpp` | Loads `icons.map`, rasterises Lucide SVGs with NanoSVG and uploads them as GPU textures. |
 | `paths.hpp` | Where bundled data (`share/goblocks` or the source tree's `assets/`) and user settings (the layout file) live. |
 
 Each frame: SDL events → Dear ImGui new frame → bars → dock space →
-panels → render into the swapchain. Panels read the place directly and call
+panels (the Viewport reads the scene and sizes the 3D texture) → the 3D
+pass into that texture → the UI pass into the swapchain. Panels read the place directly and call
 actions to change it.
+
+## The renderer (`engine/render`)
+
+| File | Job |
+| --- | --- |
+| `scene.hpp/.cpp` | The only file that reads instances. Turns Workspace into `PartDraw` lists (opaque and transparent), finds the grid plane (top of the part named Baseplate), reads Lighting, and does click picking and focus bounds. |
+| `part_mesh.hpp/.cpp` | Unit meshes (-0.5..0.5) for Block, Ball, Cylinder, Wedge and CornerWedge, and the size rules for round shapes. |
+| `materials.hpp/.cpp` | One row per `Enum.Material`: which procedural pattern, its scale, contrast, roughness, highlight and glow. |
+| `camera.hpp/.cpp` | The Studio-style editor camera: WASD/QE, right-drag look, middle-drag pan, wheel zoom to the pointer, F focus, `,` `.` orbit. |
+| `render_math.hpp` | The few vector and matrix helpers the above need. |
+| `renderer.hpp/.cpp` | SDL GPU code: pipelines, mesh buffers, one instanced draw per shape, transparent parts back to front, 4x MSAA when available. |
+| `shaders/` | GLSL: `part.*` (patterns and lighting), `sky.*`, `grid.*`, and `common.glsl` (noise, sky colour). Compiled to SPIR-V headers by `cmake/Shaders.cmake`. |
+
+Conventions: studs, Y up, right-handed; cameras look down their own -Z.
+`CFrame.rot` is row-major (R00 R01 R02 R10 …) with columns right, up and
+back, Roblox's component order. Colours are sRGB in properties and lit in
+linear space in the shaders. All material art is procedural and original;
+there are no texture files.
+
+Parts are re-read from the tree every frame, which is fine at editor scene
+sizes; when property change signals land, the scene can cache and only
+re-read what changed.
 
 ## Where to make common changes
 
@@ -194,6 +224,9 @@ actions to change it.
 | Add a ribbon button | `toolbar.cpp` (`draw_ribbon`) and an icon line in `assets/icons/icons.map` |
 | Add a panel | a new `editor/<panel>.cpp`, a `draw_<panel>` method in `editor.hpp`, a call in `Editor::frame`, a dock slot in `default_layout`, and the file in `CMakeLists.txt` |
 | Change colours or spacing | `editor/style.hpp` and `style.cpp` |
+| Change how a material looks | its row in `engine/render/materials.cpp`; a new pattern also needs a branch in `shaders/part.frag` |
+| Draw a new part class | `shape_of` in `engine/render/scene.cpp` (and a mesh in `part_mesh.cpp` if it is a new shape) |
+| Change camera controls | `engine/render/camera.cpp` for the movement, `editor/viewport.cpp` for which keys and buttons |
 | Make an editor action undoable | nothing to record by hand: change the instances, then call `history.set_waypoint("Action name")` |
 | Add a third-party library | `cmake/Dependencies.cmake` (pinned tag or commit) and its licence in `THIRD_PARTY_NOTICES.md` |
 
@@ -210,7 +243,7 @@ actions to change it.
 
 ## Coming next
 
-Later milestones add folders here as they land: a renderer (M1), Luau
-scripting and play mode (M3), solid modelling (M4) and plugins (M5), which
-will expose `engine/history` as ChangeHistoryService. Each gets its own folder under `engine/` and a row
+Later milestones add folders here as they land: Luau scripting and play
+mode (M3), solid modelling (M4) and plugins (M5), which will expose
+`engine/history` as ChangeHistoryService. Each gets its own folder under `engine/` and a row
 in the tables above.

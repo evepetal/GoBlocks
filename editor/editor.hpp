@@ -5,8 +5,10 @@
 //   editor.cpp      window, GPU device, frame loop, default panel layout
 //   actions.cpp     changes to the place: insert, delete, group, select
 //   toolbar.cpp     menu bar, ribbon, command bar, status bar
-//   explorer.cpp, properties.cpp, toolbox.cpp, output.cpp, viewport.cpp
+//   explorer.cpp, properties.cpp, toolbox.cpp, output.cpp
 //                   one panel each
+//   viewport.cpp    the 3D view: camera input, clicking, and handing the
+//                   scene to the renderer (engine/render)
 //   style.hpp/.cpp  colours, theme and shared UI helpers
 //   icons.hpp/.cpp  Lucide icons rasterised into GPU textures
 //   paths.hpp       where bundled data and user settings live
@@ -19,6 +21,8 @@
 #include <vector>
 
 #include "engine/core/instance.hpp"
+#include "engine/render/camera.hpp"
+#include "engine/render/renderer.hpp"
 #include "icons.hpp"
 
 namespace goblocks::editor {
@@ -53,6 +57,8 @@ private:
     void draw_toolbox();
     void draw_output();
     void draw_viewport();
+    void viewport_input(float width, float height, float origin_x, float origin_y);
+    void render_viewport(SDL_GPUCommandBuffer* cmd);  // viewport.cpp, before the UI pass
     void draw_command_bar();
     void draw_status_bar();
     bool icon_button(const char* id, const char* action, const char* fallback, const ImVec4& tint);
@@ -75,6 +81,15 @@ private:
     SDL_Window* window_ = nullptr;
     SDL_GPUDevice* device_ = nullptr;
     IconSet icons_;
+
+    // The 3D view (viewport.cpp). The renderer draws into its own texture,
+    // which the Viewport panel shows as an image.
+    render::Renderer renderer_;
+    render::EditorCamera camera_;
+    render::SceneParts scene_;  // this frame's parts, also used for clicking
+    int view_width_ = 0, view_height_ = 0;  // pixels, set while drawing the panel
+    bool show_grid_ = true;
+    bool looking_ = false, panning_ = false;  // a right / middle drag started in the view
     std::string layout_path_;
     bool running_ = true;
     bool first_layout_ = false;

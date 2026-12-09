@@ -177,3 +177,11 @@ Creator Documentation
 International licence (https://creativecommons.org/licenses/by/4.0/). The
 table was reformatted into C++; the values are unchanged. No other part of
 that documentation is included.
+
+## glslang (build tool only)
+
+glslang 16.7.0, https://github.com/KhronosGroup/glslang, used under its
+BSD 3-Clause and Apache 2.0 licences. It compiles GoBlocks' own shaders to
+SPIR-V while building. No glslang code is part of the goblocks program, so
+its licence text is not installed with it. The build uses the system's
+glslangValidator when there is one, and otherwise fetches this version.

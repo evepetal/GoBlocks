@@ -1,0 +1,195 @@
+// Turns the Workspace tree into draw lists. See scene.hpp.
+#include "scene.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <variant>
+
+#include "engine/core/instance.hpp"
+
+namespace goblocks::render {
+
+namespace {
+
+Vec3 to_vec(const goblocks::Vector3& v) { return {v.x, v.y, v.z}; }
+
+template <typename T>
+T get_or(const Instance& inst, const char* prop, T fallback) {
+    try {
+        Value v = inst.get(prop, Access::Engine);
+        if (auto* p = std::get_if<T>(&v)) return *p;
+    } catch (const PropertyError&) {
+    }
+    return fallback;
+}
+
+float number(const Instance& inst, const char* prop, float fallback) {
+    try {
+        Value v = inst.get(prop, Access::Engine);
+        if (auto* d = std::get_if<double>(&v)) return float(*d);
+        if (auto* i = std::get_if<int64_t>(&v)) return float(*i);
+    } catch (const PropertyError&) {
+    }
+    return fallback;
+}
+
+PartShape shape_of(const Instance& part) {
+    if (part.is_a("WedgePart")) return PartShape::Wedge;
+    if (part.is_a("CornerWedgePart")) return PartShape::CornerWedge;
+    if (part.is_a("Part")) {
+        const int v = get_or<EnumValue>(part, "Shape", EnumValue{"PartType", 1}).value;
+        if (v >= 0 && v < kPartShapeCount) return PartShape(v);
+    }
+    // Trusses, meshes and unions are drawn as their boxes until their own
+    // geometry lands (trusses and meshes later in M1, unions in M4).
+    return PartShape::Block;
+}
+
+void collect(const Instance& root, SceneParts& out) {
+    // An explicit stack rather than recursion, so a very deep tree cannot
+    // run out of call stack.
+    std::vector<const Instance*> stack{&root};
+    while (!stack.empty()) {
+        const Instance& node = *stack.back();
+        stack.pop_back();
+        for (const auto& child : node.children()) {
+            const Instance& c = *child;
+            stack.push_back(&c);  // parts can hold parts, and Models hold everything
+            if (!c.is_a("BasePart")) continue;
+            PartDraw d;
+            d.source = &c;
+            d.shape = shape_of(c);
+            const CFrame cf = get_or<CFrame>(c, "CFrame", CFrame{});
+            d.position = to_vec(cf.pos);
+            d.rotation = cf.rot;
+            d.size = part_render_size(d.shape, to_vec(get_or<goblocks::Vector3>(c, "Size", {4, 1, 2})));
+            const Color3 col = get_or<Color3>(c, "Color", Color3{0.64f, 0.64f, 0.65f});
+            d.color = {col.r, col.g, col.b};
+            d.transparency = std::clamp(number(c, "Transparency", 0), 0.0f, 1.0f);
+            d.reflectance = std::clamp(number(c, "Reflectance", 0), 0.0f, 1.0f);
+            d.material = get_or<EnumValue>(c, "Material", EnumValue{"Material", 256}).value;
+            if (c.is_a("SpawnLocation")) d.mark = TopMark::Spawn;
+            // Fully transparent parts draw nothing, but their children still can.
+            if (d.transparency >= 1) continue;
+            (d.transparency > 0 ? out.transparent : out.opaque).push_back(d);
+        }
+    }
+}
+
+// World-space half extents of a rotated box, for bounds and the grid.
+Vec3 world_half_extents(const std::array<float, 9>& r, Vec3 size) {
+    const Vec3 h = size * 0.5f;
+    return {std::abs(r[0]) * h.x + std::abs(r[1]) * h.y + std::abs(r[2]) * h.z,
+            std::abs(r[3]) * h.x + std::abs(r[4]) * h.y + std::abs(r[5]) * h.z,
+            std::abs(r[6]) * h.x + std::abs(r[7]) * h.y + std::abs(r[8]) * h.z};
+}
+
+}  // namespace
+
+SceneParts collect_parts(const Instance& workspace) {
+    SceneParts out;
+    collect(workspace, out);
+    return out;
+}
+
+GridPlane find_grid_plane(const Instance& workspace) {
+    GridPlane g;
+    const Instance* base = workspace.find_first_child("Baseplate");
+    if (!base || !base->is_a("BasePart")) return g;
+    const CFrame cf = get_or<CFrame>(*base, "CFrame", CFrame{});
+    const Vec3 half = world_half_extents(cf.rot, to_vec(get_or<goblocks::Vector3>(*base, "Size", {4, 1, 2})));
+    g.y = cf.pos.y + half.y;
+    g.min_x = cf.pos.x - half.x;
+    g.max_x = cf.pos.x + half.x;
+    g.min_z = cf.pos.z - half.z;
+    g.max_z = cf.pos.z + half.z;
+    return g;
+}
+
+SceneLighting read_lighting(const Instance* lighting) {
+    SceneLighting l;
+    if (!lighting) return l;
+    const Color3 a = get_or<Color3>(*lighting, "Ambient", Color3{0.27f, 0.27f, 0.27f});
+    const Color3 o = get_or<Color3>(*lighting, "OutdoorAmbient", Color3{0.27f, 0.27f, 0.27f});
+    l.ambient = {a.r, a.g, a.b};
+    l.outdoor_ambient = {o.r, o.g, o.b};
+    l.brightness = number(*lighting, "Brightness", 3);
+    // ClockTime 6 is sunrise in the east (+X), 12 is noon, 18 sunset in the
+    // west. The sun's path leans toward +Z so noon light is not straight down.
+    const float clock = number(*lighting, "ClockTime", 14);
+    const float t = (clock - 6) / 12 * kPi;
+    Vec3 sun{std::cos(t), std::sin(t), 0.45f};
+    if (sun.y < 0.05f) sun.y = 0.05f;  // keep some light at night until the moon lands
+    l.sun_direction = normalize(sun);
+    return l;
+}
+
+const Instance* pick_part(const SceneParts& parts, const Ray& ray, float* hit_distance) {
+    const Instance* best = nullptr;
+    float best_t = std::numeric_limits<float>::max();
+    auto test = [&](const PartDraw& d) {
+        // Slab test in the part's own space: rotate the ray by the
+        // transpose of the part's rotation.
+        const auto& r = d.rotation;
+        const Vec3 rel = ray.origin - d.position;
+        const Vec3 o{r[0] * rel.x + r[3] * rel.y + r[6] * rel.z, r[1] * rel.x + r[4] * rel.y + r[7] * rel.z,
+                     r[2] * rel.x + r[5] * rel.y + r[8] * rel.z};
+        const Vec3 v = ray.direction;
+        const Vec3 dir{r[0] * v.x + r[3] * v.y + r[6] * v.z, r[1] * v.x + r[4] * v.y + r[7] * v.z,
+                       r[2] * v.x + r[5] * v.y + r[8] * v.z};
+        float t0 = 0, t1 = best_t;
+        const float oa[3] = {o.x, o.y, o.z}, da[3] = {dir.x, dir.y, dir.z},
+                    ha[3] = {d.size.x / 2, d.size.y / 2, d.size.z / 2};
+        for (int i = 0; i < 3; ++i) {
+            if (std::abs(da[i]) < 1e-8f) {
+                if (std::abs(oa[i]) > ha[i]) return;
+                continue;
+            }
+            float a = (-ha[i] - oa[i]) / da[i], b = (ha[i] - oa[i]) / da[i];
+            if (a > b) std::swap(a, b);
+            t0 = std::max(t0, a);
+            t1 = std::min(t1, b);
+            if (t0 > t1) return;
+        }
+        best_t = t0;
+        best = d.source;
+    };
+    for (const PartDraw& d : parts.opaque) test(d);
+    for (const PartDraw& d : parts.transparent) test(d);
+    if (best && hit_distance) *hit_distance = best_t;
+    return best;
+}
+
+bool bounding_sphere(const std::vector<const Instance*>& parts, Vec3* centre, float* radius) {
+    Vec3 lo{1e30f, 1e30f, 1e30f}, hi{-1e30f, -1e30f, -1e30f};
+    bool any = false;
+    auto add = [&](const Instance& p) {
+        const CFrame cf = get_or<CFrame>(p, "CFrame", CFrame{});
+        const Vec3 half = world_half_extents(cf.rot, to_vec(get_or<goblocks::Vector3>(p, "Size", {4, 1, 2})));
+        const Vec3 c = to_vec(cf.pos);
+        lo = {std::min(lo.x, c.x - half.x), std::min(lo.y, c.y - half.y), std::min(lo.z, c.z - half.z)};
+        hi = {std::max(hi.x, c.x + half.x), std::max(hi.y, c.y + half.y), std::max(hi.z, c.z + half.z)};
+        any = true;
+    };
+    for (const Instance* p : parts) {
+        if (!p) continue;
+        if (p->is_a("BasePart")) add(*p);
+        // A selected Model focuses on everything inside it.
+        std::vector<const Instance*> stack{p};
+        while (!stack.empty()) {
+            const Instance* i = stack.back();
+            stack.pop_back();
+            for (const auto& ch : i->children()) {
+                if (ch->is_a("BasePart")) add(*ch);
+                stack.push_back(ch.get());
+            }
+        }
+    }
+    if (!any) return false;
+    *centre = (lo + hi) * 0.5f;
+    *radius = length(hi - lo) * 0.5f;
+    return true;
+}
+
+}  // namespace goblocks::render
