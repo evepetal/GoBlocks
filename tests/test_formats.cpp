@@ -12,12 +12,14 @@
 #include "../engine/formats/files.hpp"
 #include "../engine/formats/format_error.hpp"
 #include "../engine/formats/native_binary.hpp"
+#include "../engine/formats/operations.hpp"
 #include "../engine/formats/roblox_binary.hpp"
 #include "../engine/formats/binary_io.hpp"
 #include "../engine/formats/compression.hpp"
 #include "../engine/formats/native_xml.hpp"
 #include "../engine/formats/roblox_xml.hpp"
 #include "../engine/formats/xml.hpp"
+#include "../engine/modeling/solid_modeling.hpp"
 
 using namespace goblocks;
 using namespace goblocks::formats;
@@ -832,6 +834,157 @@ static void test_damaged_roblox_binary() {
     CHECK(contains(format_error([&] { import_roblox_binary(deep.finish(), FileKind::Model); }), "levels deep"));
 }
 
+// ---------------------------------------------------------------- unions
+
+static std::shared_ptr<Instance> block_part(const char* name, Vector3 pos, Vector3 size, Color3 color) {
+    auto p = Instance::create("Part", Access::Engine);
+    p->set("Name", std::string(name), Access::Engine);
+    p->set("CFrame", CFrame{pos}, Access::Engine);
+    p->set("Size", size, Access::Engine);
+    p->set("Color", color, Access::Engine);
+    return p;
+}
+
+static double mesh_volume(const Instance& part) {
+    auto m = modeling::mesh_for(part);
+    double v = 0;
+    for (size_t t = 0; m && t < m->indices.size(); t += 3) {
+        Vector3 a = m->positions[m->indices[t]], b = m->positions[m->indices[t + 1]], c = m->positions[m->indices[t + 2]];
+        // Signed volume of the tetrahedron with the origin: a . (b x c) / 6.
+        v += (a.x * (b.y * c.z - b.z * c.y) + a.y * (b.z * c.x - b.x * c.z) + a.z * (b.x * c.y - b.y * c.x)) / 6.0;
+    }
+    return v;
+}
+
+// A folder holding: a plain union, a union with a hole cut by a negated
+// part, and a union made from another union (nested sources), which has
+// since been moved and stretched.
+static std::shared_ptr<Instance> solid_modelling_sample() {
+    auto folder = Instance::create("Folder", Access::Engine);
+    folder->set("Name", std::string("Solids"), Access::Engine);
+    auto a = block_part("A", {0, 0, 0}, {2, 2, 2}, {1, 0, 0});
+    auto b = block_part("B", {1, 0, 0}, {2, 2, 2}, {0, 0, 1});
+    auto plain = modeling::union_parts({a.get(), b.get()}).result;
+    plain->set("Name", std::string("Plain"), Access::Engine);
+    plain->set_parent(folder.get());
+
+    auto slab = block_part("Slab", {0, 10, 0}, {4, 1, 4}, {0, 1, 0});
+    auto hole = block_part("Hole", {0, 10, 0}, {1, 1, 1}, {1, 1, 1});
+    auto negated = modeling::negate(*hole).result;
+    auto cut = modeling::union_parts({slab.get(), negated.get()}).result;
+    cut->set("Name", std::string("Cut"), Access::Engine);
+    cut->set_parent(folder.get());
+
+    auto inner = modeling::union_parts({a.get(), b.get()}).result;
+    auto extra = block_part("Extra", {0, 0, 3}, {2, 2, 2}, {1, 1, 0});
+    auto nested = modeling::union_parts({inner.get(), extra.get()}).result;
+    nested->set("Name", std::string("Nested"), Access::Engine);
+    CFrame cf = std::get<CFrame>(nested->get("CFrame", Access::Engine));
+    cf.pos.y += 20;
+    nested->set("CFrame", cf, Access::Engine);
+    Vector3 size = std::get<Vector3>(nested->get("Size", Access::Engine));
+    nested->set("Size", Vector3{size.x, size.y * 2, size.z}, Access::Engine);
+    nested->set_parent(folder.get());
+    return folder;
+}
+
+static void check_solids_match(Instance* before, Instance* after) {
+    for (const char* name : {"Plain", "Cut", "Nested"}) {
+        Instance* x = find(before, name);
+        Instance* y = find(after, name);
+        CHECK(x && y && modeling::operation_data(*y));
+        if (!x || !y || !modeling::operation_data(*y)) continue;
+        CHECK(std::abs(mesh_volume(*x) - mesh_volume(*y)) < 1e-3);
+        auto sx = modeling::separate(*x), sy = modeling::separate(*y);
+        CHECK(sx.parts.size() == sy.parts.size());
+        for (size_t i = 0; i < sx.parts.size() && i < sy.parts.size(); ++i) {
+            auto px = std::get<CFrame>(sx.parts[i]->get("CFrame", Access::Engine)).pos;
+            auto py = std::get<CFrame>(sy.parts[i]->get("CFrame", Access::Engine)).pos;
+            CHECK(std::abs(px.x - py.x) + std::abs(px.y - py.y) + std::abs(px.z - py.z) < 1e-4);
+            CHECK(sx.parts[i]->name() == sy.parts[i]->name());
+        }
+    }
+    // The hole survives: 4x1x4 slab minus a 1x1x1 cube.
+    Instance* cut = find(after, "Cut");
+    CHECK(cut && std::abs(mesh_volume(*cut) - 15) < 1e-3);
+    // Un-negating the negated source still works after a reload.
+    auto parts = modeling::separate(*cut).parts;
+    CHECK(parts.size() == 2 && parts[1]->is_a("NegateOperation") && modeling::negate(*parts[1]).result);
+}
+
+static void test_operations_saved() {
+    auto folder = solid_modelling_sample();
+    Instance* roots[] = {folder.get()};
+
+    std::string xml = write_native_xml(roots, FileKind::Model);
+    CHECK(contains(xml, "features=\"operations\""));
+    CHECK(contains(xml, "<Operation>"));
+    LoadResult from_xml = read_native_xml(xml);
+    CHECK(from_xml.warnings.empty());
+    check_solids_match(folder.get(), from_xml.roots[0].get());
+
+    std::string bin = write_native_binary(roots, FileKind::Model);
+    LoadResult from_bin = read_native_binary(bin);
+    CHECK(from_bin.warnings.empty());
+    check_solids_match(folder.get(), from_bin.roots[0].get());
+
+    // Lossless both ways, and a resave changes nothing.
+    CHECK(xml_of(from_xml) == xml && xml_of(from_bin) == xml);
+    CHECK(binary_of(from_bin) == bin && binary_of(from_xml) == bin);
+}
+
+static void test_damaged_operations() {
+    // Operation data on something that is not an operation is dropped.
+    const char* on_folder =
+        "<goblocks version=\"1\" kind=\"model\" features=\"operations\">\n"
+        "  <Item class=\"Folder\" id=\"00000000000000000000000000000001\">\n"
+        "    <Properties/>\n"
+        "    <Operation>\n"
+        "      <Vector3 name=\"OriginalSize\">1 1 1</Vector3>\n"
+        "      <CFrame name=\"OriginalCFrame\">0 0 0 1 0 0 0 1 0 0 0 1</CFrame>\n"
+        "    </Operation>\n"
+        "  </Item>\n"
+        "</goblocks>\n";
+    LoadResult r = read_native_xml(on_folder);
+    CHECK(r.warnings.size() == 1 && contains(r.warnings[0], "not a union"));
+
+    // Sources that cannot be combined: shown as a box, sources kept and
+    // saved back.
+    const char* bad_source =
+        "<goblocks version=\"1\" kind=\"model\" features=\"operations\">\n"
+        "  <Item class=\"UnionOperation\" id=\"00000000000000000000000000000001\">\n"
+        "    <Properties>\n"
+        "      <Vector3 name=\"Size\">2 3 4</Vector3>\n"
+        "    </Properties>\n"
+        "    <Operation>\n"
+        "      <Vector3 name=\"OriginalSize\">2 3 4</Vector3>\n"
+        "      <CFrame name=\"OriginalCFrame\">0 0 0 1 0 0 0 1 0 0 0 1</CFrame>\n"
+        "      <Item class=\"Folder\" id=\"00000000000000000000000000000002\">\n"
+        "        <Properties/>\n"
+        "      </Item>\n"
+        "    </Operation>\n"
+        "  </Item>\n"
+        "</goblocks>\n";
+    LoadResult boxed = read_native_xml(bad_source);
+    CHECK(boxed.warnings.size() == 1 && contains(boxed.warnings[0], "shown as a box"));
+    CHECK(std::abs(mesh_volume(*boxed.roots[0]) - 24) < 1e-3);
+    CHECK(contains(xml_of(boxed), "<Item class=\"Folder\" id=\"00000000000000000000000000000002\">"));
+
+    // Operations nested past the limit are refused, not followed.
+    std::string deep = "<goblocks version=\"1\" kind=\"model\" features=\"operations\">\n";
+    std::string tail;
+    for (int i = 0; i < kMaxOperationNesting + 2; ++i) {
+        char id[40];
+        std::snprintf(id, sizeof id, "%032x", i + 1);
+        deep += std::string("<Item class=\"UnionOperation\" id=\"") + id + "\"><Properties/><Operation>"
+                "<Vector3 name=\"OriginalSize\">1 1 1</Vector3>"
+                "<CFrame name=\"OriginalCFrame\">0 0 0 1 0 0 0 1 0 0 0 1</CFrame>\n";
+        tail += "</Operation></Item>\n";
+    }
+    deep += tail + "</goblocks>\n";
+    CHECK(contains(format_error([&] { read_native_xml(deep); }), "nested more than"));
+}
+
 static void test_files() {
     namespace fs = std::filesystem;
     fs::path dir = fs::temp_directory_path() / ("goblocks-test-" + InstanceId::generate().to_string());
@@ -886,6 +1039,8 @@ int main() {
         test_damaged_binary();
         test_roblox_binary_import();
         test_damaged_roblox_binary();
+        test_operations_saved();
+        test_damaged_operations();
         test_files();
     } catch (const FormatError& e) {
         std::fprintf(stderr, "FAIL: unexpected FormatError: %s\n", e.message.c_str());

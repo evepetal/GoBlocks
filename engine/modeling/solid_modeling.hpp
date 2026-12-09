@@ -47,6 +47,20 @@ OperationResult negate(Instance& part);
 // following any move or resize since.
 SeparateResult separate(const Instance& operation);
 
+// Rebuilds an operation's geometry from the parts it was made from, for an
+// operation read from a file (files store the sources, not the solid).
+// `operation` gives the class (Union, Intersect or Negate) and colour.
+// When the sources no longer combine (a damaged file, a lower triangle
+// limit), the result is a plain box of the original size and `error` says
+// why, so the operation and its sources are still kept and saved back.
+struct RebuildResult {
+    std::shared_ptr<const OperationData> data;
+    std::string error;
+};
+RebuildResult rebuild_operation_data(const Instance& operation, std::vector<std::shared_ptr<Instance>> sources,
+                                     Vector3 original_size, const CFrame& original_cframe,
+                                     int triangle_limit = geometry::kTriangleLimit);
+
 // The mesh to draw any part that solid modelling understands, in the part's
 // own frame. nullopt for anything else.
 std::optional<geometry::Mesh> mesh_for(const Instance& part);

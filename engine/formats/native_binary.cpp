@@ -6,6 +6,7 @@
 #include "binary_io.hpp"
 #include "format_error.hpp"
 #include "native_common.hpp"
+#include "operations.hpp"
 #include "roblox_xml.hpp"
 #include "value_text.hpp"
 #include "xml.hpp"
@@ -24,6 +25,7 @@ constexpr std::string_view kNativeBinaryMagic{"\x89GBK\r\n\x1a\n", 8};
 // with an uppercase letter (data it would lose).
 constexpr std::string_view kChunkFeatures{"FEAT", 4};
 constexpr std::string_view kChunkTree{"TREE", 4};
+constexpr std::string_view kChunkOperations{"OPER", 4};
 constexpr std::string_view kChunkEnd{"END\0", 4};
 
 constexpr uint32_t kNoParent = 0xFFFFFFFFu;
@@ -188,6 +190,22 @@ public:
         tree.u32(static_cast<uint32_t>(order.size()));
         for (auto& [inst, parent] : order) write_instance(tree, *inst, parent);
 
+        // Unions and the like: each one's size and place when made, and its
+        // source parts as a nested model file (stored plain: this chunk is
+        // compressed as a whole).
+        ByteWriter ops;
+        uint32_t op_count = 0;
+        for (uint32_t i = 0; i < order.size(); ++i) {
+            auto op = saved_operation(*order[i].first);
+            if (!op) continue;
+            ++op_count;
+            ops.u32(i);
+            ops.bytes(value_bytes(op->original_size));
+            ops.bytes(value_bytes(op->original_cframe));
+            ops.str(NativeBinaryWriter(FileKind::Model, warnings_).run(op->sources, Codec::None));
+        }
+        if (op_count) used_.insert(kFeatureOperations);
+
         ByteWriter feat;
         std::vector<std::string> features;
         for (const char* f : kKnownFeatures)
@@ -203,6 +221,12 @@ public:
         out.u32(0);  // reserved
         chunk(out, kChunkFeatures, Codec::None, feat.data());
         chunk(out, kChunkTree, codec, tree.data());
+        if (op_count) {
+            ByteWriter body;
+            body.u32(op_count);
+            body.bytes(ops.data());
+            chunk(out, kChunkOperations, codec, body.data());
+        }
         chunk(out, kChunkEnd, Codec::None, "");
         return std::move(out.data());
     }
@@ -338,7 +362,8 @@ public:
         // reserved bytes must be zero so a later version can use them.
         if (r.u8() > 2 || r.u32() != 0) throw FormatError{"The file is damaged: its header is wrong."};
 
-        bool have_tree = false, have_features = false, have_end = false;
+        NestedRead level;  // operations nest whole models; this bounds that
+        bool have_tree = false, have_features = false, have_operations = false, have_end = false;
         while (!r.done() && !have_end) {
             std::string tag(r.take(4));
             auto codec = static_cast<Codec>(r.u8());
@@ -353,7 +378,7 @@ public:
                 continue;
             }
             bool optional = tag[0] >= 'a' && tag[0] <= 'z';
-            bool known = tag == kChunkFeatures || tag == kChunkTree;
+            bool known = tag == kChunkFeatures || tag == kChunkTree || tag == kChunkOperations;
             if (!known) {
                 if (optional) continue;
                 throw FormatError{"This file holds data (\"" + printable(tag) +
@@ -368,6 +393,11 @@ public:
                 if (have_features) throw FormatError{"The file is damaged: it has two FEAT chunks."};
                 read_features(data);
                 have_features = true;
+            } else if (tag == kChunkOperations) {
+                if (have_operations || !have_tree)
+                    throw FormatError{"The file is damaged: its OPER chunk is repeated or comes before TREE."};
+                read_operations(data);
+                have_operations = true;
             } else {
                 if (have_tree) throw FormatError{"The file is damaged: it has two TREE chunks."};
                 read_tree(data);
@@ -418,7 +448,7 @@ private:
     void read_tree(std::string_view data) {
         ByteReader r(data);
         uint32_t count = r.u32();
-        std::vector<Instance*> by_index;
+        std::vector<Instance*>& by_index = by_index_;
         std::vector<int> depth;
         std::vector<Pending> pending;
         // Each record is at least 32 bytes, so a huge count is a damaged file.
@@ -426,6 +456,7 @@ private:
         if (count > kMaxFileInstances)
             throw FormatError{"This file holds " + std::to_string(count) + " instances; GoBlocks opens at most " +
                               std::to_string(kMaxFileInstances) + "."};
+        NestedRead::count_instances(count);
         for (uint32_t i = 0; i < count; ++i) {
             uint32_t parent = r.u32();
             InstanceId id = read_id(r);
@@ -464,6 +495,25 @@ private:
         if (!r.done()) throw FormatError{"The file is damaged: the instance data has extra bytes."};
         // Properties last, so references can point anywhere in the file.
         for (Pending& p : pending) apply(p);
+    }
+
+    void read_operations(std::string_view data) {
+        ByteReader r(data);
+        uint32_t count = r.u32();
+        std::unordered_set<uint32_t> seen;
+        for (uint32_t i = 0; i < count; ++i) {
+            uint32_t index = r.u32();
+            auto size = read_value(T::Vector3, nullptr, r.take(12));
+            auto cframe = read_value(T::CFrame, nullptr, r.take(48));
+            std::string sources = r.str();
+            if (index >= by_index_.size() || !seen.insert(index).second || !size || !cframe)
+                throw FormatError{"The file is damaged: its solid modelling data is wrong."};
+            LoadResult nested = NativeBinaryReader().run(sources);
+            for (auto& w : nested.warnings) result_.warnings.push_back(std::move(w));
+            restore_operation(*by_index_[index], std::move(nested.roots), std::get<Vector3>(*size),
+                              std::get<CFrame>(*cframe), result_.warnings);
+        }
+        if (!r.done()) throw FormatError{"The file is damaged: its solid modelling data has extra bytes."};
     }
 
     std::shared_ptr<Instance> create(const std::string& class_name) {
@@ -541,6 +591,7 @@ private:
 
     LoadResult result_;
     std::unordered_map<InstanceId, Instance*, InstanceIdHash> by_id_;
+    std::vector<Instance*> by_index_;  // TREE order, for the OPER chunk
 };
 
 }  // namespace

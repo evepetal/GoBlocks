@@ -188,6 +188,43 @@ SeparateResult separate(const Instance& operation) {
     return out;
 }
 
+RebuildResult rebuild_operation_data(const Instance& operation, std::vector<std::shared_ptr<Instance>> sources,
+                                     Vector3 original_size, const CFrame& original_cframe, int triangle_limit) {
+    // The world-space result the operation had when it was made: its
+    // sources are stored where they were then.
+    auto world = [&]() -> std::variant<Solid, std::string> {
+        if (operation.is_a("NegateOperation")) {
+            if (sources.size() != 1) return std::string("a negated part needs exactly one source part");
+            return solid_of(*sources[0]);
+        }
+        bool is_union = operation.is_a("UnionOperation");
+        if (!is_union && !operation.is_a("IntersectOperation"))
+            return std::string(operation.class_name()) + " is not a solid modelling operation";
+        std::vector<geometry::CombineInput> inputs;
+        for (const auto& source : sources) {
+            auto solid = solid_of(*source);
+            if (auto* msg = std::get_if<std::string>(&solid)) return *msg;
+            inputs.push_back({std::get<Solid>(solid), is_negated(*source)});
+        }
+        auto combined = geometry::combine(is_union ? geometry::Combine::Union : geometry::Combine::Intersect,
+                                          inputs, triangle_limit);
+        if (!combined.solid) return combined.error;
+        return *combined.solid;
+    }();
+
+    RebuildResult out;
+    std::optional<Solid> local;
+    if (auto* solid = std::get_if<Solid>(&world)) {
+        local = solid->transformed(geometry::inverse(original_cframe));
+    } else {
+        out.error = std::get<std::string>(world);
+        // A stand-in box keeps the operation visible and its sources safe.
+        local = Solid::from_part(PartShape::Block, original_size, CFrame{}, get<Color3>(operation, "Color"));
+    }
+    out.data = std::make_shared<OperationData>(*local, original_size, original_cframe, std::move(sources));
+    return out;
+}
+
 std::optional<geometry::Mesh> mesh_for(const Instance& part) {
     if (is_operation(part)) {
         auto data = operation_data(part);

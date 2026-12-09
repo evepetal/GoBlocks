@@ -8,6 +8,7 @@
 #include "base64.hpp"
 #include "format_error.hpp"
 #include "native_common.hpp"
+#include "operations.hpp"
 #include "roblox_xml.hpp"
 #include "value_text.hpp"
 
@@ -25,7 +26,11 @@ class NativeXmlWriter {
 public:
     NativeXmlWriter(FileKind kind, std::vector<std::string>* warnings) : kind_(kind), warnings_(warnings) {}
 
-    std::string run(std::span<Instance* const> roots) {
+    std::string run(std::span<Instance* const> roots) { return write_xml(document(roots)); }
+
+    // The whole <goblocks> element. Also used for an operation's sources,
+    // which nest as a model of their own.
+    XmlNode document(std::span<Instance* const> roots) {
         if (kind_ == FileKind::Place && (roots.size() != 1 || !roots[0]->is_a("DataModel")))
             throw FormatError{"A place file holds exactly one DataModel."};
         // IDs first, so references can be written in any order.
@@ -42,7 +47,7 @@ public:
         for (const char* f : kKnownFeatures)
             if (used_.count(f)) features += (features.empty() ? "" : " ") + std::string(f);
         if (!features.empty()) doc.set_attribute("features", features);
-        return write_xml(doc);
+        return doc;
     }
 
 private:
@@ -140,6 +145,18 @@ private:
             }
         }
 
+        // A union, intersection or negated part: what it was made from.
+        if (auto op = saved_operation(inst)) {
+            used_.insert(kFeatureOperations);
+            XmlNode& block = node.add_child("Operation");
+            block.children.push_back(encode_attribute("OriginalSize", op->original_size));
+            block.children.push_back(encode_attribute("OriginalCFrame", op->original_cframe));
+            NativeXmlWriter sources(FileKind::Model, warnings_);
+            XmlNode nested = sources.document(op->sources);
+            for (XmlNode& item : nested.children) block.children.push_back(std::move(item));
+            used_.insert(sources.used_.begin(), sources.used_.end());
+        }
+
         return node;
     }
 
@@ -208,8 +225,10 @@ private:
 
 class NativeXmlReader {
 public:
-    LoadResult run(std::string_view text) {
-        XmlNode doc = parse_xml(text);
+    LoadResult run(std::string_view text) { return run(parse_xml(text)); }
+
+    LoadResult run(const XmlNode& doc) {
+        NestedRead level;  // operations nest whole models; this bounds that
         if (doc.name != "goblocks")
             throw FormatError{"This is not a GoBlocks XML file (it does not start with <goblocks>)."};
         check_header(doc);
@@ -218,6 +237,7 @@ public:
             if (c.name != "Item") continue;  // later versions may add other blocks before or after
             result_.roots.push_back(create_tree(c));
         }
+        NestedRead::count_instances(pending_.size());
         if (result_.kind == FileKind::Place &&
             (result_.roots.size() != 1 || !result_.roots[0]->is_a("DataModel")))
             throw FormatError{"This place file does not hold exactly one DataModel."};
@@ -341,6 +361,32 @@ private:
                 if (!done) inst.preserved_data().properties.push_back(keep(e, kNativeAttributeOrigin));
             }
         }
+        if (const XmlNode* op = item.child("Operation")) read_operation(inst, *op);
+    }
+
+    // The sources nest as a model: read them with a reader of their own.
+    void read_operation(Instance& inst, const XmlNode& block) {
+        std::optional<Value> size, cframe;
+        for (const XmlNode& e : block.children) {
+            const std::string* name = e.attribute("name");
+            if (!name) continue;
+            if (*name == "OriginalSize") size = decode_attribute(e);
+            else if (*name == "OriginalCFrame") cframe = decode_attribute(e);
+        }
+        if (!size || !cframe || !std::holds_alternative<Vector3>(*size) || !std::holds_alternative<CFrame>(*cframe)) {
+            result_.warnings.push_back(inst.name() + " has damaged solid modelling data; it was dropped.");
+            return;
+        }
+        XmlNode model;
+        model.name = "goblocks";
+        model.set_attribute("version", std::to_string(kNativeXmlVersion));
+        model.set_attribute("kind", "model");
+        for (const XmlNode& c : block.children)
+            if (c.name == "Item") model.children.push_back(c);
+        LoadResult nested = NativeXmlReader().run(model);
+        for (auto& w : nested.warnings) result_.warnings.push_back(std::move(w));
+        restore_operation(inst, std::move(nested.roots), std::get<Vector3>(*size), std::get<CFrame>(*cframe),
+                          result_.warnings);
     }
 
     bool read_property(Instance& inst, const XmlNode& e) {

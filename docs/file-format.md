@@ -55,6 +55,7 @@ Features defined in version 1:
 | --- | --- |
 | `attributes` | Instances may have an `<Attributes>` block. |
 | `roblox-raw` | Properties may include `<Raw origin="roblox-xml">` values kept from a Roblox import. |
+| `operations` | Unions, intersections and negated parts carry their source parts (see "Solid modelling operations"). |
 
 Both encodings use the same version number and feature names.
 
@@ -230,6 +231,7 @@ refused, with the tag in the message.
 | --- | --- |
 | `FEAT` | `u32` count, then that many feature names (strings). Unknown features are refused, as in XML. |
 | `TREE` | The instances (below). |
+| `OPER` | Solid modelling operations, if any (see "Solid modelling operations"). After `TREE`, at most once. |
 | `END\0` | Empty, codec 0, CRC 0. Must be last; nothing may follow it. |
 
 `FEAT` and `TREE` appear at most once each; a second copy of either is
@@ -283,6 +285,35 @@ unchanged file gives the same bytes again.
 GoBlocks writes the tree chunk with Zstandard at level 6. LZ4 is read and
 can be written (it is faster but larger); both are needed anyway for
 Roblox files.
+
+## Solid modelling operations
+
+A `UnionOperation`, `IntersectOperation` or `NegateOperation` has geometry
+that no property holds. Files store what it was made from instead, and
+opening rebuilds the geometry, so Separate (and un-negating) still work
+after a reload:
+
+- **original size** (`Vector3`) and **original CFrame**: the operation's
+  size and place when it was made. Its current `Size` and `CFrame` are
+  ordinary properties; the difference is how far it has moved and been
+  stretched since.
+- **sources**: the parts it was made from, where they were then, as a
+  model of their own. A source can itself be an operation with sources.
+
+In XML, an `<Operation>` element inside the operation's `<Item>`, after
+`<Attributes>`, holds `<Vector3 name="OriginalSize">`,
+`<CFrame name="OriginalCFrame">` (attribute encoding), then the sources as
+`<Item>` elements. In binary, the `OPER` chunk holds a `u32` count, then for
+each operation: the `u32` index of the operation in `TREE` order, its
+original size and CFrame (value bytes as above), and its sources as a
+complete nested `.gbm` file (a string; stored uncompressed, since the chunk
+as a whole is compressed).
+
+The sources are read as nested models, at most 64 levels deep, and their
+instances count toward the file's instance limit. If they no longer combine
+(a damaged file), the operation is shown as a box of its original size, a
+warning says so, and the sources are kept and saved back. Operation data on
+anything that is not an operation is dropped with a warning.
 
 ## Importing Roblox XML (`.rbxlx`, `.rbxmx`)
 
@@ -346,10 +377,6 @@ Studio output.
 
 ## Open items
 
-- **Unions.** The geometry and source parts of `UnionOperation` and
-  friends live outside the property system (`OperationData`, solid
-  modelling PR) and are not saved yet. Plan: save the source parts with
-  `original_size` and `original_cframe`, and rebuild the solid on open.
 - **Old and new property names together.** If a Roblox file holds both
   spellings of one property (`Texture` and `TextureContent`), the later one
   in the file wins, silently.

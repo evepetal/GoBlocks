@@ -69,7 +69,7 @@ module engine/modeling
 
 module engine/formats
   about Reading and writing place and model files.
-  uses engine/core
+  uses engine/core engine/modeling
   libraries lz4 zstd
   tests formats
 

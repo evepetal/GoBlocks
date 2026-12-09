@@ -17,7 +17,8 @@ namespace goblocks::formats {
 // that data safe.
 inline constexpr const char* kFeatureAttributes = "attributes";  // instances may have attributes
 inline constexpr const char* kFeatureRobloxRaw = "roblox-raw";   // kept values from a Roblox import
-inline constexpr const char* kKnownFeatures[] = {kFeatureAttributes, kFeatureRobloxRaw};
+inline constexpr const char* kFeatureOperations = "operations";  // unions etc. carry their source parts
+inline constexpr const char* kKnownFeatures[] = {kFeatureAttributes, kFeatureRobloxRaw, kFeatureOperations};
 
 inline bool is_known_feature(std::string_view f) {
     return std::any_of(std::begin(kKnownFeatures), std::end(kKnownFeatures), [&](const char* k) { return f == k; });

@@ -122,9 +122,10 @@ add_library(goblocks_formats STATIC
     engine/formats/document.cpp
     engine/formats/compression.cpp
     engine/formats/native_binary.cpp
-    engine/formats/roblox_binary.cpp)
+    engine/formats/roblox_binary.cpp
+    engine/formats/operations.cpp)
 include(cmake/FormatDependencies.cmake)
-target_link_libraries(goblocks_formats PUBLIC goblocks_core PRIVATE goblocks_lz4 goblocks_zstd)
+target_link_libraries(goblocks_formats PUBLIC goblocks_core PRIVATE goblocks_modeling goblocks_lz4 goblocks_zstd)
 if(MSVC)
     target_compile_options(goblocks_formats PRIVATE /W4)
 else()
@@ -296,7 +297,7 @@ if(GOBLOCKS_BUILD_TESTS)
     goblocks_warnings(test_clone)
     add_test(NAME clone COMMAND test_clone)
     add_executable(test_formats tests/test_formats.cpp)
-    target_link_libraries(test_formats PRIVATE goblocks_formats)
+    target_link_libraries(test_formats PRIVATE goblocks_formats goblocks_modeling)
     target_compile_definitions(test_formats PRIVATE GOBLOCKS_TEST_DATA="${CMAKE_SOURCE_DIR}/tests/data")
     goblocks_warnings(test_formats)
     add_test(NAME formats COMMAND test_formats)
