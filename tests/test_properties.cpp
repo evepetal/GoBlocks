@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "../engine/core/brickcolor.hpp"
+#include "../engine/core/collision_groups.hpp"
 #include "../engine/core/instance.hpp"
 #include "../engine/core/lighting.hpp"
 #include "../engine/core/reflection.hpp"
@@ -81,6 +82,54 @@ static void test_find_property_matches_a_walk() {
     }
 }
 
+// The collision group table kept on Workspace (collision_groups.hpp).
+static void test_collision_groups() {
+    auto error_of = [](auto&& f) -> std::string {
+        try { f(); } catch (const Error& e) { return e.message; }
+        return "";
+    };
+    CollisionGroups g;
+    CHECK(g.format().empty());
+    CHECK(g.groups().size() == 1 && g.groups()[0].name == "Default" && g.id_of("Nope") == 0);
+    g.add("Red");
+    g.add("Blue");
+    g.add("Red");  // already there: nothing happens
+    CHECK(g.groups().size() == 3 && g.id_of("Red") == 1 && g.id_of("Blue") == 2);
+    CHECK(g.are_collidable("Red", "Blue") && g.are_collidable("Red", "Red"));
+    g.set_collidable("Red", "Blue", false);
+    CHECK(!g.are_collidable("Blue", "Red") && !g.collides(1, 2) && !g.collides(2, 1));
+    g.set_collidable("Red", "Red", false);
+    CHECK(!g.collides(1, 1) && g.collides(1, 0));
+
+    // Round trip through the Workspace text, and bad text.
+    CollisionGroups back = CollisionGroups::parse(g.format());
+    CHECK(back.format() == g.format() && !back.collides(2, 1));
+    CollisionGroups junk = CollisionGroups::parse("nonsense\n40 ff Big\n3 1\n5 ffffffff Has space\n6 0 Has space\n");
+    CHECK(junk.groups().size() == 2 && junk.id_of("Has space") == 5);
+    // A one-sided mask is made to agree: the pair collides.
+    CollisionGroups lopsided = CollisionGroups::parse("0 ffffffff Default\n1 fffffffe A\n");
+    CHECK(lopsided.collides(1, 0) && lopsided.collides(0, 1));
+
+    // Removing frees the id; a new group there collides with everything.
+    g.remove("Red");
+    g.remove("Nope");
+    g.add("Green");
+    CHECK(g.id_of("Green") == 1 && g.are_collidable("Green", "Blue") && g.are_collidable("Green", "Green"));
+    g.rename("Green", "Lime");
+    CHECK(g.find("Lime") && !g.find("Green"));
+
+    CHECK(error_of([&] { g.remove("Default"); }) == "Cannot unregister the Default collision group");
+    CHECK(error_of([&] { g.rename("Default", "X"); }) == "Cannot rename the Default collision group");
+    CHECK(error_of([&] { g.rename("Lime", "Blue"); }) == "Collision group \"Blue\" is already registered");
+    CHECK(error_of([&] { g.set_collidable("Lime", "Nope", true); }) == "Collision group \"Nope\" is not registered");
+    CHECK(error_of([&] { g.are_collidable("Nope", "Lime"); }) == "Collision group \"Nope\" is not registered");
+    CHECK(error_of([&] { g.add(""); }) == "Collision group name cannot be empty");
+    CHECK(error_of([&] { g.add("a\nb"); }) == "Collision group name cannot contain a line break");
+    CollisionGroups full;
+    for (int i = 1; i < CollisionGroups::kMax; ++i) full.add("G" + std::to_string(i));
+    CHECK(error_of([&] { full.add("One too many"); }) == "Cannot register more than 32 collision groups");
+}
+
 // Lighting's ClockTime and TimeOfDay follow each other, and odd values are
 // stored the way Studio stores them (research/studio-observations.md §2).
 static void test_lighting_clock() {
@@ -121,6 +170,7 @@ static void test_lighting_clock() {
 
 int main() {
     test_find_property_matches_a_walk();
+    test_collision_groups();
     test_lighting_clock();
     // Defaults from the database.
     auto part = Instance::create("Part");

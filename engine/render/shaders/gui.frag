@@ -20,6 +20,12 @@ layout(set = 2, binding = 0) uniform sampler2D tex;
 
 layout(location = 0) out vec4 out_color;
 
+// x = 1 when drawing into the scene image (world interfaces), whose colour
+// is linear; the screen interface goes onto the finished sRGB picture.
+layout(set = 3, binding = 0) uniform GuiOutput {
+    vec4 output_params;
+};
+
 // Signed distance from p to the edge of a rounded rectangle (negative
 // inside), for UICorner corners and UIStroke bands.
 float rounded_box(vec2 p, vec2 half_size, float radius) {
@@ -43,4 +49,5 @@ void main() {
         if (kind.z > 0.0) shape *= clamp(0.5 + d + kind.z, 0.0, 1.0);  // only the band inside the edge
         out_color.a *= shape;
     }
+    if (output_params.x > 0.5) out_color.rgb = pow(out_color.rgb, vec3(2.2));
 }

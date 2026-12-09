@@ -485,6 +485,43 @@ SceneLighting read_lighting(const Instance* lighting) {
     return l;
 }
 
+PostEffects read_post_effects(const Instance* lighting, const Instance* camera) {
+    PostEffects e;
+    for (const Instance* holder : {lighting, camera}) {
+        if (!holder) continue;
+        for (const auto& c : holder->children()) {
+            if (!c->is_a("PostEffect") || !get_or<bool>(*c, "Enabled", true)) continue;
+            const Instance& x = *c;
+            if (x.is_a("BloomEffect") && !e.bloom) {
+                e.bloom = true;
+                e.bloom_intensity = clamped(x, "Intensity", 0.4f, 0, 1e3f);
+                e.bloom_size = clamped(x, "Size", 24, 0, 1e3f);
+                e.bloom_threshold = clamped(x, "Threshold", 0.95f, 0, 1e3f);
+            } else if (x.is_a("BlurEffect") && !e.blur) {
+                e.blur = true;
+                e.blur_size = clamped(x, "Size", 24, 0, 1e3f);
+            } else if (x.is_a("ColorCorrectionEffect") && !e.color_correction) {
+                e.color_correction = true;
+                e.brightness = clamped(x, "Brightness", 0, -10, 10);
+                e.contrast = clamped(x, "Contrast", 0, -10, 10);
+                e.saturation = clamped(x, "Saturation", 0, -10, 10);
+                e.tint = rgb(x, "TintColor", e.tint);
+            } else if (x.is_a("DepthOfFieldEffect") && !e.depth_of_field) {
+                e.depth_of_field = true;
+                e.focus_distance = clamped(x, "FocusDistance", 0.05f, 0, 500);
+                e.in_focus_radius = clamped(x, "InFocusRadius", 10, -500, 500);
+                e.near_intensity = clamped(x, "NearIntensity", 0.75f, 0, 1);
+                e.far_intensity = clamped(x, "FarIntensity", 0.75f, 0, 1);
+            } else if (x.is_a("SunRaysEffect") && !e.sun_rays) {
+                e.sun_rays = true;
+                e.sun_rays_intensity = clamped(x, "Intensity", 0.25f, 0, 1e3f);
+                e.sun_rays_spread = clamped(x, "Spread", 1, 0, 1e3f);
+            }
+        }
+    }
+    return e;
+}
+
 // ---- Picking ---------------------------------------------------------------
 //
 // pick_part works in each part's own frame, where the part's box is centred

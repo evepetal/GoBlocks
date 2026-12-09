@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <set>
 #include <thread>
 #include <unordered_map>
 #include <unordered_set>
@@ -48,8 +49,8 @@ bool is_joint(const Instance& i) { return i.is_a("JointInstance") || i.is_a("Wel
 // holding it has to be rebuilt.
 bool rebuilds_body(const std::string& prop) {
     static const std::unordered_set<std::string> props = {
-        "Size", "Shape", "Anchored", "CanCollide", "Massless", "CustomPhysicalProperties",
-        "Material", "RootPriority", "CollisionFidelity", "MeshId"};
+        "Size", "Shape", "Anchored", "CanCollide", "CanTouch", "CollisionGroup", "Massless",
+        "CustomPhysicalProperties", "Material", "RootPriority", "CollisionFidelity", "MeshId"};
     return props.count(prop) != 0;
 }
 
@@ -113,6 +114,8 @@ struct PhysicsWorld::Impl {
         // mutexes (0 = Jolt's default), body pairs, contact constraints.
         system.Init(kMaxBodies, 0, 65536, 20480, broad_layers, object_vs_broad, object_vs_object);
         system.SetSimShapeFilter(&can_collide_filter);
+        system.SetContactListener(&touch_listener);
+        update_rules();
         system.SetCombineFriction(combine_friction);
         system.SetCombineRestitution(combine_elasticity);
 
@@ -205,6 +208,13 @@ struct PhysicsWorld::Impl {
             update_gravity();
             return;
         }
+        if (&inst == workspace.get() && (prop == "CollisionGroups" || prop == "TouchesUseCollisionGroups")) {
+            update_rules();
+            // Every Surface may carry a different group id now, and new
+            // bodies make Jolt filter their contacts afresh.
+            for (Instance* p : part_set) mark_stale(p);
+            return;
+        }
         // Parts first: a moving part reports several changes a frame, and
         // asking a part whether it is a joint walks its class chain twice.
         // (No class is both, so the order does not change the answer.)
@@ -265,6 +275,11 @@ struct PhysicsWorld::Impl {
         JPH::BodyInterface& bi = system.GetBodyInterface();
         for (auto& [ptr, record] : bodies)
             if (!record->assembly.anchored && !record->id.IsInvalid()) bi.ActivateBody(record->id);
+    }
+
+    void update_rules() {
+        groups = CollisionGroups::parse(get_or<std::string>(*workspace, "CollisionGroups", ""));
+        rules.set(groups, get_or<bool>(*workspace, "TouchesUseCollisionGroups", false));
     }
 
     // ---- sleep ----
@@ -431,7 +446,7 @@ struct PhysicsWorld::Impl {
 
     std::unique_ptr<BodyRecord> create_body(Assembly assembly, JPH::Vec3 linear, JPH::Vec3 angular) {
         auto record = std::make_unique<BodyRecord>();
-        record->built = build_body(assembly);
+        record->built = build_body(assembly, groups);
         record->assembly = std::move(assembly);
         if (!record->built.shape) {
             report("A part's collision shape could not be built; it will not simulate.");
@@ -464,6 +479,13 @@ struct PhysicsWorld::Impl {
             // fast can still pass through things.
             settings.mMotionQuality = JPH::EMotionQuality::LinearCast;
         }
+        // Jolt merges contacts with similar normals from different parts
+        // of one body into a single contact named after one of them. With
+        // several parts that loses which part touched, and a merged
+        // contact named after a CanCollide-off part would become a sensor
+        // and let the whole body sink. Single parts (unions too: all their
+        // hulls share one Surface) keep the cheaper merged contacts.
+        settings.mUseManifoldReduction = a.parts.size() == 1;
         settings.mUserData = reinterpret_cast<JPH::uint64>(record.get());
         // Only simulate in run mode; in edit mode bodies exist for queries.
         JPH::EActivation activation =
@@ -716,6 +738,40 @@ struct PhysicsWorld::Impl {
         }
     }
 
+    // ---- touch events ----
+
+    // Compares the pairs of parts touching now with those touching after
+    // the last frame, and fires Touched for new pairs and TouchEnded for
+    // pairs gone. Comparing whole frames hides a body being rebuilt (Jolt
+    // reports its contacts removed and added again). Runs on the main
+    // thread after the update, so handlers may change anything.
+    void fire_touches() {
+        std::set<PartPair> now, began;
+        {
+            std::lock_guard lock(touch_listener.mutex);
+            for (const auto& [pair, count] : touch_listener.counts) now.insert(pair);
+            began.swap(touch_listener.began);
+        }
+        std::vector<PartPair> starts, ends;
+        for (const PartPair& p : began)
+            if (!touching.count(p)) {
+                starts.push_back(p);
+                if (!now.count(p)) ends.push_back(p);  // began and ended within the frame
+            }
+        for (const PartPair& p : touching)
+            if (!now.count(p)) ends.push_back(p);
+        touching = std::move(now);
+        // A handler may remove parts, so each fire checks both are still
+        // here. shortcut: parts that left the place fire nothing, not even
+        // TouchEnded on the part that stayed; unverified against Roblox.
+        auto fire = [this](Signal<Instance*, Instance*>& signal, const PartPair& p) {
+            if (part_set.count(p.first) && part_set.count(p.second)) signal.fire(p.first, p.second);
+            if (part_set.count(p.first) && part_set.count(p.second)) signal.fire(p.second, p.first);
+        };
+        for (const PartPair& p : starts) fire(touched, p);
+        for (const PartPair& p : ends) fire(touch_ended, p);
+    }
+
     // ---- state ----
     std::shared_ptr<Instance> workspace;
     bool running = false;
@@ -757,14 +813,21 @@ struct PhysicsWorld::Impl {
     std::unordered_map<Instance*, Vector3> pending_angular;
     std::unordered_set<std::string> reported;
 
+    CollisionGroups groups;
+    ContactRules rules;
+    std::set<PartPair> touching;  // pairs reported by the last fire_touches
+
     Signal<double> pre_simulation;
+    Signal<Instance*, Instance*> touched;
+    Signal<Instance*, Instance*> touch_ended;
     Signal<double> post_simulation;
     Signal<const std::string&> messages;
 
     BroadPhaseLayers broad_layers;
     ObjectVsBroadPhase object_vs_broad;
     ObjectVsObject object_vs_object;
-    CanCollideFilter can_collide_filter;
+    CanCollideFilter can_collide_filter{rules};
+    TouchListener touch_listener{rules};
     std::unique_ptr<JPH::TempAllocatorImplWithMallocFallback> temp;
     std::unique_ptr<JPH::JobSystemThreadPool> jobs;
     JPH::PhysicsSystem system;
@@ -802,12 +865,15 @@ void PhysicsWorld::step(double dt) {
     impl_->pre_simulation.fire(dt);
     impl_->apply_pending();
     impl_->simulate(dt);
+    impl_->fire_touches();
     impl_->post_simulation.fire(dt);
 }
 
 Signal<double>& PhysicsWorld::pre_simulation() { return impl_->pre_simulation; }
 Signal<double>& PhysicsWorld::post_simulation() { return impl_->post_simulation; }
 Signal<const std::string&>& PhysicsWorld::messages() { return impl_->messages; }
+Signal<Instance*, Instance*>& PhysicsWorld::touched() { return impl_->touched; }
+Signal<Instance*, Instance*>& PhysicsWorld::touch_ended() { return impl_->touch_ended; }
 
 size_t PhysicsWorld::body_count() const { return impl_->bodies.size(); }
 

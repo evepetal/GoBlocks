@@ -21,6 +21,7 @@
 #include "engine/modeling/solid_modeling.hpp"
 #include "engine/render/render_scene.hpp"
 #include "engine/render/renderer.hpp"
+#include "engine/render/post_effects.hpp"
 #include "engine/render/shadows.hpp"
 
 using namespace goblocks;
@@ -137,6 +138,7 @@ int main() {
         frame.parts = &parts;
         frame.grid = find_grid_plane(workspace);
         frame.lighting = read_lighting(lighting.get());
+        frame.post = read_post_effects(lighting.get(), nullptr);
         frame.camera = &camera;
         frame.shadow = fit_shadow_view(camera, float(kWidth) / kHeight, frame.lighting.sun_direction);
         scene.cull(frame.shadow.view_projection, &casters);
@@ -264,6 +266,86 @@ int main() {
     CHECK(night.b < 80 && night.b + 60 < sky.b);
     CHECK(night_ground.r + 20 < grey.r);
     lighting->set("ClockTime", 14.0);
+
+    // Post effects. How busy a row of the picture is: the sum of the steps
+    // between neighbouring pixels, which blurring lowers.
+    auto busy = [&](int row) {
+        long sum = 0;
+        for (int x = 1; x < kWidth; ++x) {
+            const Pixel a = pixel(x - 1, row), b = pixel(x, row);
+            sum += std::abs(a.r - b.r) + std::abs(a.g - b.g) + std::abs(a.b - b.b);
+        }
+        return sum;
+    };
+    CHECK(post_levels(24) == 4 && post_levels(0) == 1 && post_levels(1e6f) == PostEffectPasses::kMaxLevels);
+    rgba = draw(*ws);
+    const long sharp = busy(kHeight / 2);
+    const Vec3 beside_neon{-16.2f, 4.5f, -6};  // just right of the Neon pillar
+    const Pixel plain = at(beside_neon);
+    auto add_effect = [&](const char* cls) {
+        auto e = Instance::create(cls, Access::Engine);
+        e->set_parent(lighting.get());
+        return e;
+    };
+    {
+        // Bloom: Neon glows past its edges.
+        auto bloom = add_effect("BloomEffect");
+        rgba = draw(*ws);
+        const Pixel glow = at(beside_neon);
+        std::fprintf(stderr, "beside neon %d %d %d, with bloom %d %d %d\n", plain.r, plain.g, plain.b, glow.r,
+                     glow.g, glow.b);
+        CHECK(glow.g > plain.g + 8 && glow.b > plain.b + 8);
+        bloom->set("Enabled", false);  // a disabled effect does nothing
+        rgba = draw(*ws);
+        CHECK(std::abs(at(beside_neon).g - plain.g) < 3);
+        bloom->set_parent(nullptr);
+    }
+    {
+        // ColorCorrection: Brightness lifts everything, TintColor tints it.
+        auto cc = add_effect("ColorCorrectionEffect");
+        cc->set("Brightness", 0.2);
+        cc->set("TintColor", Color3{1, 0.5f, 1});
+        rgba = draw(*ws);
+        const Pixel lifted = at({-40, 0, 0});
+        std::fprintf(stderr, "baseplate with colour correction %d %d %d\n", lifted.r, lifted.g, lifted.b);
+        CHECK(lifted.r > grey.r + 30 && lifted.g < lifted.r * 0.6);
+        cc->set_parent(nullptr);
+    }
+    {
+        // Blur softens the whole view but not the interface (checked below
+        // with the interface tests, which run with no effects).
+        auto blur = add_effect("BlurEffect");
+        rgba = draw(*ws);
+        const long blurred = busy(kHeight / 2);
+        std::fprintf(stderr, "row detail %ld sharp, %ld blurred\n", sharp, blurred);
+        CHECK(blurred * 2 < sharp);
+        blur->set_parent(nullptr);
+    }
+    {
+        // Depth of field: with everything inside InFocusRadius nothing
+        // changes; focused close to the camera, the rest blurs.
+        auto dof = add_effect("DepthOfFieldEffect");
+        dof->set("InFocusRadius", 500.0);
+        rgba = draw(*ws);
+        const long focused = busy(kHeight / 2);
+        dof->set("InFocusRadius", 2.0);
+        rgba = draw(*ws);
+        const long unfocused = busy(kHeight / 2);
+        std::fprintf(stderr, "row detail in focus %ld, out of focus %ld\n", focused, unfocused);
+        CHECK(std::labs(focused - sharp) * 20 < sharp && unfocused * 10 < sharp * 8);
+        dof->set_parent(nullptr);
+    }
+    {
+        // Sun rays: the sun is above the top of this view; the sky near the
+        // top gets no darker, and nothing else breaks.
+        auto rays = add_effect("SunRaysEffect");
+        rays->set("Intensity", 1.0);
+        rgba = draw(*ws);
+        const Pixel rayed = pixel(kWidth / 2, 2);
+        std::fprintf(stderr, "sky with sun rays %d %d %d\n", rayed.r, rayed.g, rayed.b);
+        CHECK(rayed.r >= sky.r && rayed.b >= sky.b - 2);
+        rays->set_parent(nullptr);
+    }
 
     // A place with no plain shape but blocks: the union comes straight after
     // the blocks in the draw order and must still be drawn from its own mesh,

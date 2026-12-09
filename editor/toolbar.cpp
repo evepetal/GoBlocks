@@ -51,7 +51,17 @@ void Editor::draw_menu_bar() {
         if (ImGui::MenuItem(label("Undo", undo_step).c_str(), "Ctrl+Z", false, undo_step.has_value())) undo();
         if (ImGui::MenuItem(label("Redo", redo_step).c_str(), "Ctrl+Y", false, redo_step.has_value())) redo();
         ImGui::Separator();
-        if (ImGui::MenuItem("Group", "Ctrl+G", false, !selection_.empty())) group_selection();
+        const bool has_sel = !selection_.empty();
+        if (ImGui::MenuItem("Cut", "Ctrl+X", false, has_sel)) cut_selection();
+        if (ImGui::MenuItem("Copy", "Ctrl+C", false, has_sel)) copy_selection();
+        if (ImGui::MenuItem("Paste", "Ctrl+V", false, !clipboard_.empty())) paste(false);
+        if (ImGui::MenuItem("Paste Into", "Ctrl+Shift+V", false, !clipboard_.empty() && has_sel)) paste(true);
+        if (ImGui::MenuItem("Duplicate", "Ctrl+D", false, has_sel)) duplicate_selection();
+        if (ImGui::MenuItem("Select All", "Ctrl+A")) select_all();
+        ImGui::Separator();
+        if (ImGui::MenuItem("Group", "Ctrl+G", false, has_sel)) group_selection();
+        if (ImGui::MenuItem("Group as Folder", "Ctrl+Alt+G", false, has_sel)) group_selection("Folder");
+        if (ImGui::MenuItem("Ungroup", "Ctrl+U", false, has_sel)) ungroup_selection();
         if (ImGui::MenuItem("Delete", "Del", false, !selection_.empty())) delete_selection();
         ImGui::EndMenu();
     }

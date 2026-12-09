@@ -16,7 +16,8 @@ panel (`editor/viewport.cpp`) feeds it input and shows what it draws.
 | `render_scene.hpp/.cpp` | Keeps the parts between frames, re-reading only what changed, and culls them to the camera through a spatial grid. |
 | `frustum.hpp` | The camera's six view planes and the box test used for culling. |
 | `shadows.hpp/.cpp` | Where the sun's shadow map looks: fitted around the camera's view, snapped to texels. |
-| `renderer.hpp/.cpp` | The SDL GPU code: pipelines, meshes, draw order. The only file that touches SDL. |
+| `renderer.hpp/.cpp` | The SDL GPU code: pipelines, meshes, draw order. With `post_effects.*`, the only files that touch SDL. |
+| `post_effects.hpp/.cpp` | The post-effect passes after the scene: bloom, blur, depth of field, sun rays and colour correction, into the picture the editor shows. Public only because `renderer.hpp` holds it; nothing outside the renderer calls it. |
 | `camera.hpp/.cpp` | The Studio-style editor camera (plain maths). |
 | `materials.hpp/.cpp` | One row per `Enum.Material`: which pattern and how it is tuned. |
 | `render_math.hpp` | The few vector and matrix helpers the rest needs. |
@@ -24,11 +25,11 @@ panel (`editor/viewport.cpp`) feeds it input and shows what it draws.
 
 ## Rules
 
-- Its interface is `scene.hpp`, `renderer.hpp`, `camera.hpp`, `render_math.hpp`, `render_scene.hpp`, `frustum.hpp` and `shadows.hpp`: the only headers other modules may include (the `public` line in `modules.txt`). Everything else here is private and can change freely.
+- Its interface is `scene.hpp`, `renderer.hpp`, `camera.hpp`, `render_math.hpp`, `render_scene.hpp`, `frustum.hpp`, `shadows.hpp` and `post_effects.hpp`: the only headers other modules may include (the `public` line in `modules.txt`). Everything else here is private and can change freely.
 - Uses `engine/core`, `engine/geometry` (part shape meshes),
   `engine/modeling` (union meshes), `engine/characters` (Jointed body
-  skins) and `engine/gui` (the interface's rectangles), plus SDL3 in `renderer.*` only
-  (`modules.txt`). Everything but `renderer.*` runs without a GPU.
+  skins) and `engine/gui` (the interface's rectangles), plus SDL3 in `renderer.*` and `post_effects.*` only
+  (`modules.txt`). Everything else runs without a GPU.
 - All art is procedural and original: no texture files.
 - Tests: `tests/test_camera.cpp`, `tests/test_scene.cpp`,
   `tests/test_render_scene.cpp` (follows the tree; culling keeps exactly
@@ -46,8 +47,17 @@ measured in Studio, in `engine/core/lighting.hpp`), which of them lights
 the parts, fog, exposure and the sky's settings. `shaders/common.glsl`
 holds the sky model (`sky_dome`) and the air between the camera and a
 part (`apply_air`), shared by `sky.frag` and `part.frag` so far parts fade
-into exactly the sky behind them. Rules and reasons, and what is guessed:
-`docs/design/0017-lighting-sky-post-effects.md`.
+into exactly the sky behind them.
+
+The scene is drawn into a half-float image with each pixel's distance in
+alpha; `read_post_effects` finds the post effects under Lighting and the
+place's camera, and `PostEffectPasses` (`post_effects.hpp`) turns the image
+into the 8-bit picture: bloom and blur through chains of half-size images,
+depth of field from the stored distance, sun rays toward the sun on
+screen, and ColorCorrection last, after bloom. The interface is drawn over
+the finished picture, so effects never touch it; world interfaces
+(BillboardGui, SurfaceGui) are part of the scene and are drawn into the scene image. Rules and reasons, and
+what is guessed: `docs/design/0017-lighting-sky-post-effects.md`.
 
 ## Level of detail (RenderFidelity)
 

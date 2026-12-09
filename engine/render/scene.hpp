@@ -224,6 +224,27 @@ struct SceneLighting {
 // Missing values keep the defaults.
 SceneLighting read_lighting(const Instance* lighting);
 
+// Post effects on the finished 3D image (drawn by renderer.cpp, design
+// note 0015). Off unless an enabled effect of that kind is a child of
+// Lighting or of the place's camera; of several, the first one found counts.
+struct PostEffects {
+    bool bloom = false;
+    float bloom_intensity = 0.4f, bloom_size = 24, bloom_threshold = 0.95f;
+    bool blur = false;
+    float blur_size = 24;  // roughly the blur radius in pixels
+    bool color_correction = false;
+    float brightness = 0, contrast = 0, saturation = 0;
+    Vec3 tint{1, 1, 1};
+    bool depth_of_field = false;
+    float focus_distance = 0.05f, in_focus_radius = 10, near_intensity = 0.75f, far_intensity = 0.75f;
+    bool sun_rays = false;
+    float sun_rays_intensity = 0.25f, sun_rays_spread = 1;
+};
+
+// Reads the post effects under Lighting and under camera (either may be
+// null), Lighting's first.
+PostEffects read_post_effects(const Instance* lighting, const Instance* camera);
+
 // The nearest part hit by a ray, or nullptr. Each part is tested as the
 // shape it is drawn as: a ball as a sphere, a cylinder as a cylinder, wedges
 // with their slopes, and a union as the triangles of its mesh, so a click
