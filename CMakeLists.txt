@@ -176,6 +176,20 @@ else()
 endif()
 goblocks_warnings(goblocks_physics)
 
+# Plugins on Luau: the PluginRunner the editor uses and the `plugin` global.
+# Kept apart from goblocks_plugins so the host stays testable without Luau.
+add_library(goblocks_plugins_luau STATIC
+    engine/plugins/luau/luau_runner.cpp
+    engine/plugins/luau/plugin_api.cpp
+    engine/plugins/luau/services_api.cpp)
+target_link_libraries(goblocks_plugins_luau PUBLIC goblocks_plugins goblocks_script)
+if(MSVC)
+    target_compile_options(goblocks_plugins_luau PRIVATE /W4)
+else()
+    target_compile_options(goblocks_plugins_luau PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+goblocks_warnings(goblocks_plugins_luau)
+
 add_executable(goblocks app/main.cpp)
 target_link_libraries(goblocks PRIVATE goblocks_core goblocks_formats)
 target_compile_definitions(goblocks PRIVATE GOBLOCKS_VERSION="${PROJECT_VERSION}")
@@ -300,6 +314,11 @@ if(GOBLOCKS_BUILD_TESTS)
     target_link_libraries(test_physics PRIVATE goblocks_physics)
     goblocks_warnings(test_physics)
     add_test(NAME physics COMMAND test_physics)
+
+    add_executable(test_plugins_luau tests/test_plugins_luau.cpp)
+    target_link_libraries(test_plugins_luau PRIVATE goblocks_plugins_luau)
+    goblocks_warnings(test_plugins_luau)
+    add_test(NAME plugins_luau COMMAND test_plugins_luau)
     add_test(NAME self_test COMMAND goblocks --self-test)
     if(GOBLOCKS_BUILD_EDITOR)
         # Opens the real editor offscreen. Skips (77) where there is no GPU,

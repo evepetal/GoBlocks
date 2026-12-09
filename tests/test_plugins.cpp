@@ -234,7 +234,7 @@ static void test_host() {
     PluginHost host(dir, state);
     std::vector<std::string> out;
     host.output().connect([&](const std::string& s, PluginHost::MessageKind) { out.push_back(s); });
-    host.attach_place(&history, &selection);
+    host.attach_place(game, &history, &selection);
 
     // Without a runtime, plugins are found but not started.
     host.load_all();
@@ -365,8 +365,10 @@ static void test_host() {
     host.rescan();
     CHECK(!host.find("C.rbxmx"));
 
-    // Detaching the place: plugins keep running with no history.
-    host.attach_place(nullptr, nullptr);
+    // Detaching the place restarts running plugins with no history.
+    std::size_t a_starts = std::count(runner.log.begin(), runner.log.end(), "start A.lua");
+    host.attach_place(nullptr, nullptr, nullptr);
+    CHECK(std::count(runner.log.begin(), runner.log.end(), "start A.lua") == (long)a_starts + 1);
     CHECK(!host.find("A.lua")->plugin->change_history().get_can_undo());
 
     host.unload_all();

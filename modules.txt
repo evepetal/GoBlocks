@@ -95,7 +95,7 @@ module engine/plugins
   about Hosting Studio plugins: Selection, ChangeHistoryService, toolbars.
   uses engine/core engine/history engine/script
   libraries luau
-  tests plugins
+  tests plugins plugins_luau
 
 module editor
   about The editor window: panels, ribbon, tools and the 3D view.

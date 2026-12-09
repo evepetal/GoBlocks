@@ -225,3 +225,10 @@ enum RenderFidelity
   Automatic = 0
   Precise = 1
   Performance = 2
+
+# How ChangeHistoryService:FinishRecording ends a recording. Checked against
+# the creator-docs enum YAML on 2026-12-09.
+enum FinishRecordingOperation
+  Cancel = 0
+  Commit = 1
+  Append = 2

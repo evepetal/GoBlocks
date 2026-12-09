@@ -84,12 +84,14 @@ public:
     // Registers a reader for model files ending in `extension` (".gbmx").
     void set_model_loader(const std::string& extension, ModelLoader loader);
 
-    // The open place: its undo history and selection. Plugins see these
-    // through ChangeHistoryService and the Selection service. Either may be
-    // null when no place is open. Recordings plugins left open in the old
-    // history are cancelled. Call attach_place(nullptr, nullptr) before
-    // destroying a place's History or Selection: the host keeps pointers.
-    void attach_place(History* history, Selection* selection);
+    // The open place: its DataModel (what plugins see as `game`), undo
+    // history and selection. Any may be null when no place is open.
+    // Running plugins are restarted, as the reference editor runs plugins
+    // per place: nothing a plugin holds can then point into the old place.
+    // Call attach_place(nullptr, nullptr, nullptr) before destroying a
+    // place's History or Selection: the host keeps pointers.
+    void attach_place(std::shared_ptr<Instance> game, History* history, Selection* selection);
+    const std::shared_ptr<Instance>& game() const { return game_; }
     History* history() const { return history_; }
     Selection* selection() const { return selection_; }
 
@@ -139,6 +141,7 @@ private:
     std::filesystem::path plugins_dir_, state_dir_;
     PluginRunner* runner_ = nullptr;
     std::map<std::string, ModelLoader> loaders_;
+    std::shared_ptr<Instance> game_;
     History* history_ = nullptr;
     Selection* selection_ = nullptr;
     std::vector<std::unique_ptr<Entry>> entries_;

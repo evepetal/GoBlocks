@@ -342,11 +342,41 @@ plugin store, no installing by id and no auto-update: GoBlocks is offline.
   `History`: recordings carry the plugin's id as owner, so each plugin may
   have one open, and only it can finish it. SetWaypoint → `set_waypoint`,
   GetCanUndo → `can_undo`, TryBeginRecording → `try_begin_recording`.
-- **Lifetime rule**: call `attach_place(nullptr, nullptr)` before
-  destroying a place's `History` or `Selection`; the host keeps pointers.
-- **Still to come**: the Luau binding (a `PluginRunner`, the `plugin`
-  global, `Selection` and `ChangeHistoryService` services and Plugin
-  Security checks), dock widgets, plugin menus and `GetMouse`.
+- **Places**: `attach_place(game, history, selection)` restarts running
+  plugins, as the reference editor runs plugins per place, so nothing a
+  plugin holds points into an old place. Call
+  `attach_place(nullptr, nullptr, nullptr)` before destroying a place's
+  `History` or `Selection`; the host keeps pointers.
+
+### Plugins on Luau (`engine/plugins/luau`)
+
+A separate library (`goblocks_plugins_luau`) so the host above builds and
+tests without Luau.
+
+- **`LuauPluginRunner`** is the `PluginRunner` the editor uses. Each plugin
+  gets its own `ScriptVM` over the open place's DataModel: plugins cannot
+  see each other's globals, one plugin's endless loop times out alone, and
+  unloading is just destroying the VM (its threads and connections go with
+  it). It runs every enabled Script in the plugin (not LocalScripts or
+  ModuleScripts). A script that fails before its first yield marks the
+  plugin failed. The editor calls `step(now)` once a frame so `task.wait`
+  works in edit mode.
+- **`plugin_api.cpp`** installs the `plugin` global and the
+  PluginToolbar, PluginToolbarButton and PluginAction objects: thin
+  userdata over the C++ objects, with raw pointers, which is safe because
+  a plugin's VM always dies before its Plugin. Events (Click, Triggered,
+  Deactivation, Unloading) use `push_signal` from `engine/script/signals.hpp`.
+  `typeof` gives "Instance" for these, as scripts expect; `ClassName` and
+  `IsA` tell them apart. Settings convert between Luau tables and
+  `SettingValue`: arrays (keys 1..n) or string-keyed tables only.
+- **`services_api.cpp`** adds the Selection and ChangeHistoryService
+  methods and events to those service classes with `add_class_methods` and
+  `add_class_event`, only in plugin VMs: that is the Plugin Security check.
+  The runner creates both services in the DataModel up front, with history
+  off and Archivable off, so GetService never makes an undoable insert and
+  place files never store them.
+- **Not yet**: dock widgets (M6), plugin menus, `GetMouse` and drag. They
+  raise "not supported by GoBlocks yet".
 
 ## Physics (`engine/physics`)
 

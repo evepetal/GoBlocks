@@ -51,11 +51,19 @@ void PluginHost::set_model_loader(const std::string& extension, ModelLoader load
     loaders_[lower(extension)] = std::move(loader);
 }
 
-void PluginHost::attach_place(History* history, Selection* selection) {
+void PluginHost::attach_place(std::shared_ptr<Instance> game, History* history, Selection* selection) {
+    if (game == game_ && history == history_ && selection == selection_) return;
+    std::vector<Entry*> running;
+    for (auto& e : entries_)
+        if (e->state == State::Running) running.push_back(e.get());
+    // Stop first, while the old history is still attached, so recordings
+    // plugins left open are cancelled in the place they belong to.
+    for (auto it = running.rbegin(); it != running.rend(); ++it) stop(**it);
+    game_ = std::move(game);
     history_ = history;
     selection_ = selection;
-    for (auto& e : entries_)
-        if (e->plugin) e->plugin->change_history().attach(history);
+    for (Entry* e : running) start(*e);
+    ui_changed_.fire();
 }
 
 bool PluginHost::is_plugin_file(const fs::path& p) const {

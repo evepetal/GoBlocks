@@ -452,6 +452,14 @@ class StarterCharacterScripts : Instance nocreate
 
 # ---------------------------------------------------------------- sound
 
+# Studio services for plugins (engine/plugins). They hold no saved data:
+# the plugin runner creates them with Archivable off so place files never
+# store them, and their methods need a plugin context (Plugin Security).
+class Selection : Instance service nocreate
+  @Behavior
+  SelectionThickness float = 0.02 !ro !nosave
+class ChangeHistoryService : Instance service nocreate
+
 class SoundService : Instance service nocreate
   @Behavior
   DistanceFactor float = 3.33
