@@ -48,35 +48,6 @@ std::string number(float v) {
     return buf;
 }
 
-// The world-space outward normal of the face of `d` that `p` (a point on its
-// surface) lies on. Blocks and wedges use the box face the point is nearest
-// to, which is exact for blocks; balls use the direction from the centre.
-Vec3 surface_normal(const render::PartDraw& d, Vec3 p) {
-    Vec3 axes[3];
-    for (int j = 0; j < 3; ++j) axes[j] = {d.rotation[j], d.rotation[3 + j], d.rotation[6 + j]};
-    const Vec3 rel = p - d.position;
-    if (d.shape == geometry::PartShape::Ball) return normalize(rel);
-    int best = 0;
-    float best_ratio = -1, sign = 1;
-    for (int j = 0; j < 3; ++j) {
-        const float half = std::max(component(d.size, j) * 0.5f, 1e-6f);
-        const float local = dot(rel, axes[j]);
-        if (std::fabs(local) / half > best_ratio) {
-            best_ratio = std::fabs(local) / half;
-            best = j;
-            sign = local < 0 ? -1.0f : 1.0f;
-        }
-    }
-    return axes[best] * sign;
-}
-
-const render::PartDraw* find_draw(const render::SceneParts& s, const Instance* src) {
-    for (const auto* list : {&s.opaque, &s.transparent})
-        for (const render::PartDraw& d : *list)
-            if (d.source == src) return &d;
-    return nullptr;
-}
-
 }  // namespace
 
 void Drag::capture(const std::vector<Instance*>& targets) {
@@ -168,26 +139,37 @@ bool Drag::update(const Ray& ray, const SnapSettings& settings, DragModifiers mo
         // slides along the surface keeping the clicked point under the
         // pointer. Over empty space it falls back to the horizontal plane.
         float dist = 0;
-        if (const Instance* src = render::pick_part(others_, ray, &dist))
-            if (const render::PartDraw* d = find_draw(others_, src)) {
-                const Vec3 point = ray.origin + ray.direction * dist;
-                const Vec3 n = surface_normal(*d, point);
-                // How far the group's world box reaches along n from its centre.
-                const Vec3 half = group_.size * 0.5f;
-                const float reach = std::fabs(n.x) * half.x + std::fabs(n.y) * half.y + std::fabs(n.z) * half.z;
-                const Vec3 centre0 = to_vec(group_.frame.pos);
-                // Keep the clicked point under the pointer along the surface.
-                const Vec3 along = grab_from_centre_ - n * dot(grab_from_centre_, n);
-                Vec3 centre = point - along + n * reach;
-                // Grid snap only on the axes the surface runs along; the
-                // contact itself stays exact.
-                if (std::fabs(n.x) < 0.5f) centre.x = snap(centre.x, move_step);
-                if (std::fabs(n.y) < 0.5f) centre.y = snap(centre.y, move_step);
-                if (std::fabs(n.z) < 0.5f) centre.z = snap(centre.z, move_step);
-                const Vec3 offset = centre - centre0;
-                last_offset_ = offset;
-                return apply_move(offset);
-            }
+        Vec3 n;  // the way the surface under the pointer faces
+        if (render::pick_part(others_, ray, &dist, &n)) {
+            const Vec3 point = ray.origin + ray.direction * dist;
+            // How far the group's world box reaches along n from its centre.
+            const Vec3 half = group_.size * 0.5f;
+            const float reach = std::fabs(n.x) * half.x + std::fabs(n.y) * half.y + std::fabs(n.z) * half.z;
+            const Vec3 centre0 = to_vec(group_.frame.pos);
+            // Keep the clicked point under the pointer along the surface.
+            const Vec3 along = grab_from_centre_ - n * dot(grab_from_centre_, n);
+            Vec3 centre = point - along + n * reach;
+            // Grid snap only on the axes the surface runs along; the
+            // contact itself stays exact.
+            const float contact = dot(centre, n);
+            if (std::fabs(n.x) < 0.5f) centre.x = snap(centre.x, move_step);
+            if (std::fabs(n.y) < 0.5f) centre.y = snap(centre.y, move_step);
+            if (std::fabs(n.z) < 0.5f) centre.z = snap(centre.z, move_step);
+            // On a slope a snapped step sideways is also a step up or down
+            // the slope, which would leave the group floating or sunk in.
+            // Put it back on the surface by moving it along the one axis
+            // the surface faces most (never a snapped one). On a flat,
+            // axis-aligned face this moves nothing.
+            float* axis[3] = {&centre.x, &centre.y, &centre.z};
+            const float facing[3] = {n.x, n.y, n.z};
+            int most = 0;
+            for (int j = 1; j < 3; ++j)
+                if (std::fabs(facing[j]) > std::fabs(facing[most])) most = j;
+            *axis[most] += (contact - dot(centre, n)) / facing[most];
+            const Vec3 offset = centre - centre0;
+            last_offset_ = offset;
+            return apply_move(offset);
+        }
     }
     if (free_) {
         Vec3 hit;

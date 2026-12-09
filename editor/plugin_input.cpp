@@ -38,16 +38,16 @@ std::array<float, 9> facing(render::Vec3 look) {
     return {right.x, up.x, -look.x, right.y, up.y, -look.y, right.z, up.z, -look.z};
 }
 
-// Which face of a part's box a world point lies on, as an Enum.NormalId.
-int32_t surface_at(const render::PartDraw& d, render::Vec3 point) {
-    const render::Vec3 w = point - d.position;
+// Which face of a part a surface facing along `normal` (world space) counts
+// as, as an Enum.NormalId: the face of the part's box that points most the
+// same way. A box's own faces map to themselves; a wedge's slope is Top when
+// it is shallower than 45 degrees and Front when it is steeper.
+int32_t surface_facing(const render::PartDraw& d, render::Vec3 normal) {
     // rotation maps local to world, so its transpose maps back.
-    const float lx = d.rotation[0] * w.x + d.rotation[3] * w.y + d.rotation[6] * w.z;
-    const float ly = d.rotation[1] * w.x + d.rotation[4] * w.y + d.rotation[7] * w.z;
-    const float lz = d.rotation[2] * w.x + d.rotation[5] * w.y + d.rotation[8] * w.z;
-    const float ax = std::abs(lx) / std::max(d.size.x * 0.5f, 1e-4f);
-    const float ay = std::abs(ly) / std::max(d.size.y * 0.5f, 1e-4f);
-    const float az = std::abs(lz) / std::max(d.size.z * 0.5f, 1e-4f);
+    const float lx = d.rotation[0] * normal.x + d.rotation[3] * normal.y + d.rotation[6] * normal.z;
+    const float ly = d.rotation[1] * normal.x + d.rotation[4] * normal.y + d.rotation[7] * normal.z;
+    const float lz = d.rotation[2] * normal.x + d.rotation[5] * normal.y + d.rotation[8] * normal.z;
+    const float ax = std::abs(lx), ay = std::abs(ly), az = std::abs(lz);
     if (ax >= ay && ax >= az) return lx >= 0 ? 0 : 3;  // Right : Left
     if (ay >= az) return ly >= 0 ? 1 : 4;              // Top : Bottom
     return lz >= 0 ? 2 : 5;                            // Back : Front
@@ -122,7 +122,8 @@ bool Editor::plugin_mouse_input(float width, float height, float origin_x, float
     // During Play the view shows the throwaway play copy, which plugins
     // must never hold (the Play rule in plugins.cpp): Target stays empty
     // and Hit is the far point, but events still arrive.
-    const Instance* hit = playing() ? nullptr : render::pick_part(*parts, ray, &distance);
+    render::Vec3 normal;
+    const Instance* hit = playing() ? nullptr : render::pick_part(*parts, ray, &distance, &normal);
     const render::Vec3 at = ray.origin + ray.direction * distance;
     state.hit.pos = {at.x, at.y, at.z};
     state.hit.rot = state.origin.rot;
@@ -130,7 +131,7 @@ bool Editor::plugin_mouse_input(float width, float height, float origin_x, float
         state.target = const_cast<Instance*>(hit)->shared_from_this();
         for (const auto* list : {&parts->opaque, &parts->transparent})
             for (const auto& d : *list)
-                if (d.source == hit) state.target_surface = surface_at(d, at);
+                if (d.source == hit) state.target_surface = surface_facing(d, normal);
     }
 
     bool exclusive = false;

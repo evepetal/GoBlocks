@@ -59,7 +59,8 @@ struct PartDraw {
     // Unions, intersections and negations have a mesh of their own, in the
     // part's frame in studs with per-vertex colours. Null for the five
     // plain shapes, which share one mesh each. size stays the part's box
-    // (for picking); the renderer draws an own mesh unscaled.
+    // (picking rejects against it before it tries the triangles); the
+    // renderer draws an own mesh unscaled.
     std::shared_ptr<const geometry::Mesh> mesh;
     // Jointed body parts (engine/characters) have a skin instead: a rest
     // mesh in the part's frame in studs, each vertex pulled by up to four
@@ -186,9 +187,20 @@ struct SceneLighting {
 // ClockTime for the sun's position). Missing values keep the defaults.
 SceneLighting read_lighting(const Instance* lighting);
 
-// The nearest part hit by a ray, or nullptr. Parts are treated as their
-// boxes, which is close enough for clicking on them in the editor.
-const Instance* pick_part(const SceneParts& parts, const Ray& ray, float* hit_distance = nullptr);
+// The nearest part hit by a ray, or nullptr. Each part is tested as the
+// shape it is drawn as: a ball as a sphere, a cylinder as a cylinder, wedges
+// with their slopes, and a union as the triangles of its mesh, so a click
+// through the empty half of a wedge's box or a hole in a union reaches what
+// is behind it. (Jointed body parts are still their boxes.)
+//
+// hit_distance gets how far along the ray the hit is. hit_normal gets the
+// unit direction the surface faces there, in world space: the slope of a
+// wedge, straight out from the centre of a ball. A ray that starts inside a
+// part hits it at distance 0, and the normal is then the way back along the
+// ray. Of two parts hit at the same distance, the later one in the lists
+// wins.
+const Instance* pick_part(const SceneParts& parts, const Ray& ray, float* hit_distance = nullptr,
+                          Vec3* hit_normal = nullptr);
 
 // Centre and radius of a sphere around the given parts' boxes, for F
 // (focus). Returns false when no part is given.

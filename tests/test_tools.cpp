@@ -185,6 +185,56 @@ int main() {
         d.restore();
     }
 
+    // ---- Free drag onto a wedge: the part rests on the slope, not on the
+    // top of the wedge's box
+    {
+        Instance* ramp = add("WedgePart", ws);
+        ramp->set("Size", goblocks::Vector3{6, 4, 8});
+        place(ramp, 20, 2, 0);
+        // The slope runs from the bottom front edge (z = -4, y = 0) up to
+        // the top back edge (z = 4, y = 4): the plane y = 2 + z / 2, facing
+        // up and forward along (0, 2, -1).
+        const Vec3 slope_normal = render::normalize(Vec3{0, 2, -1});
+        const Vec3 on_slope{20, 2, 0};
+        const render::SceneParts scene = render::collect_parts(*ws);
+        // How far the part's box is from the slope: its lowest corner's
+        // height above the plane. 0 is resting on it, less is sunk in.
+        auto gap = [&] {
+            const Vec3 c = to_vec(part_cframe(*part).pos);
+            const Vec3 size = part_size(*part);
+            float lowest = 1e9f;
+            for (int corner = 0; corner < 8; ++corner) {
+                const Vec3 p = c + Vec3{(corner & 1 ? 0.5f : -0.5f) * size.x, (corner & 2 ? 0.5f : -0.5f) * size.y,
+                                        (corner & 4 ? 0.5f : -0.5f) * size.z};
+                lowest = std::min(lowest, render::dot(p - on_slope, slope_normal));
+            }
+            return lowest;
+        };
+        // Seen from in front of the ramp, where the slope faces the camera.
+        EditorCamera front_camera;
+        front_camera.look_at(Vec3{14, 14, -20}, Vec3{20, 2, 0});
+        const ViewInfo front{&front_camera, 0, 0, 800, 600};
+        Drag d;
+        CHECK(d.begin_free({part}, Vec3{0, 1, 0}, ray_at(front, Vec3{0, 1, 0}), &scene));
+        SnapSettings free = snap1;
+        free.snap_move = false;
+        CHECK(d.update(ray_at(front, Vec3{20.3f, 2.2f, 0.4f}), free, {}));
+        CHECK_NEAR(gap(), 0, 1e-3);
+        // The point that was grabbed (the part's centre) stays under the
+        // pointer as near as the slope allows: straight out from the
+        // pointed-at spot, so sideways it has not moved from it.
+        CHECK_NEAR(part_cframe(*part).pos.x, 20.3f, 1e-3);
+        // With the grid on, the part sits on whole studs across the slope
+        // (x) and along the ground (z), and is still exactly on the slope.
+        CHECK(d.update(ray_at(front, Vec3{20.3f, 2.2f, 0.4f}), snap1, {}));
+        const Vec3 snapped = to_vec(part_cframe(*part).pos);
+        CHECK_NEAR(snapped.x, 20, 1e-4);
+        CHECK_NEAR(snapped.z, std::round(snapped.z), 1e-4);
+        CHECK_NEAR(gap(), 0, 1e-3);
+        d.restore();
+        ramp->set_parent(nullptr);
+    }
+
     // ---- Rotate: about Y, snapped to 45 degrees
     {
         Drag d;
