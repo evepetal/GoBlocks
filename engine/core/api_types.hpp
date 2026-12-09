@@ -17,8 +17,9 @@ namespace goblocks::api {
 // stops the build if it differs from the types the database uses, so a new
 // type is added here first, in alphabetical order, before Ref and Enum.
 enum class ValueType : uint8_t {
-    Bool, BrickColor, CFrame, Color3, Content, Double, Faces, Float, Int,
-    PhysicalProperties, Rect, Source, String, UDim, UDim2, Vector2, Vector3,
+    Bool, BrickColor, CFrame, Color3, ColorSequence, Content, Double, Faces,
+    Float, Int, NumberRange, NumberSequence, PhysicalProperties, Rect, Source,
+    String, UDim, UDim2, Vector2, Vector3,
     Ref,   // a reference to another instance; type_arg names its class
     Enum,  // an enum value; type_arg names the enum
 };

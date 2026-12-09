@@ -19,6 +19,7 @@
 #
 # Types: bool int float double string Source Content Color3 BrickColor
 #        Vector2 Vector3 CFrame UDim UDim2 Rect Faces PhysicalProperties
+#        NumberRange NumberSequence ColorSequence (default: one constant value)
 #        Ref<Class> Enum.<Name>
 #
 # Offline rule: nothing in this file may reach a network service. Content
@@ -303,6 +304,53 @@ class Attachment : Instance
   WorldPosition Vector3 !nosave
   @Appearance
   Visible bool = false
+
+# Sprites that stream out of a part's volume or surface, or from an
+# attachment's point, and change size, colour and transparency over their
+# life. engine/render simulates and draws them; they never collide.
+# Defaults from the Studio probe (studio-probes/results/class-defaults.md),
+# except Texture: Studio's default is one of its own images, which GoBlocks
+# cannot ship, so empty draws GoBlocks' own soft round sprite.
+class ParticleEmitter : Instance
+  @Appearance
+  Brightness float = 1
+  Color ColorSequence = 255,255,255
+  LightEmission float = 0
+  LightInfluence float = 0
+  Orientation Enum.ParticleOrientation = FacingCamera
+  Size NumberSequence = 1
+  Squash NumberSequence = 0
+  Texture Content = ""
+  Transparency NumberSequence = 0
+  ZOffset float = 0
+  LocalTransparencyModifier float = 0 !hidden !nosave
+  @Data
+  EmissionDirection Enum.NormalId = Top
+  Enabled bool = true
+  Lifetime NumberRange = 5,10
+  Rate float = 20
+  Rotation NumberRange = 0,0
+  RotSpeed NumberRange = 0,0
+  Speed NumberRange = 5,5
+  SpreadAngle Vector2 = 0,0
+  @Emission
+  Shape Enum.ParticleEmitterShape = Box
+  ShapeInOut Enum.ParticleEmitterShapeInOut = Outward
+  ShapePartial float = 1
+  ShapeStyle Enum.ParticleEmitterShapeStyle = Volume
+  @Flipbook
+  FlipbookFramerate NumberRange = 1,1
+  FlipbookLayout Enum.ParticleFlipbookLayout = None
+  FlipbookMode Enum.ParticleFlipbookMode = Loop
+  FlipbookStartRandom bool = false
+  @Motion
+  Acceleration Vector3 = 0,0,0
+  @Particles
+  Drag float = 0
+  LockedToPart bool = false
+  TimeScale float = 1
+  VelocityInheritance float = 0
+  WindAffectsDrag bool = false
 
 # Joints that hold two parts at a fixed offset, given by C0 and C1:
 # Part1.CFrame = Part0.CFrame * C0 * C1:Inverse(). engine/physics joins the

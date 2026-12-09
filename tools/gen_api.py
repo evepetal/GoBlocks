@@ -21,12 +21,15 @@ from pathlib import Path
 SCALAR_TYPES = {
     "bool", "int", "float", "double", "string", "Source", "Content",
     "Color3", "BrickColor", "Vector2", "Vector3", "CFrame", "UDim", "UDim2",
-    "Rect", "Faces", "PhysicalProperties",
+    "Rect", "Faces", "PhysicalProperties", "NumberRange", "NumberSequence",
+    "ColorSequence",
 }
 FLAGS = {"ro", "hidden", "nosave", "noscript"}
 CLASS_TAGS = {"abstract", "service", "nocreate"}
 # How many comma-separated numbers each composite default needs.
-ARITY = {"Color3": 3, "Vector2": 2, "Vector3": 3, "UDim": 2, "UDim2": 4, "Rect": 4}
+# A sequence default is one constant value (a number, or a colour in 0..255).
+ARITY = {"Color3": 3, "Vector2": 2, "Vector3": 3, "UDim": 2, "UDim2": 4, "Rect": 4,
+         "NumberRange": 2, "NumberSequence": 1, "ColorSequence": 3}
 
 CPP_TYPE = {
     "bool": "Bool", "int": "Int", "float": "Float", "double": "Double",
@@ -34,6 +37,8 @@ CPP_TYPE = {
     "Color3": "Color3", "BrickColor": "BrickColor", "Vector2": "Vector2",
     "Vector3": "Vector3", "CFrame": "CFrame", "UDim": "UDim", "UDim2": "UDim2",
     "Rect": "Rect", "Faces": "Faces", "PhysicalProperties": "PhysicalProperties",
+    "NumberRange": "NumberRange", "NumberSequence": "NumberSequence",
+    "ColorSequence": "ColorSequence",
 }
 
 
@@ -161,7 +166,8 @@ GLOBAL_TYPE_FOR = {  # property type -> the data type scripts construct it with
     "Color3": "Color3", "BrickColor": "BrickColor", "Vector2": "Vector2",
     "Vector3": "Vector3", "CFrame": "CFrame", "UDim": "UDim", "UDim2": "UDim2",
     "Rect": "Rect", "Faces": "Faces", "PhysicalProperties": "PhysicalProperties",
-    "Content": "Content",
+    "Content": "Content", "NumberRange": "NumberRange",
+    "NumberSequence": "NumberSequence", "ColorSequence": "ColorSequence",
 }
 
 
@@ -280,8 +286,8 @@ def check_default(p: Prop, where: str, classes, enums, errors: list[str]) -> Non
         # strtof in engine/core/reflection.cpp reads it.
         if len(parts) != ARITY[t] or not all(re.fullmatch(r"-?(\d+(\.\d+)?|inf)", x) for x in parts):
             errors.append(f"{where}: {t} default needs {ARITY[t]} numbers")
-        elif t == "Color3" and not all(0 <= float(x) <= 255 for x in parts):
-            errors.append(f"{where}: Color3 components must be 0..255")
+        elif t in ("Color3", "ColorSequence") and not all(0 <= float(x) <= 255 for x in parts):
+            errors.append(f"{where}: {t} components must be 0..255")
         return
     errors.append(f"{where}: type {t} cannot have a default here")
 

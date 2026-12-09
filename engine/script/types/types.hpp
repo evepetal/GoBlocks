@@ -15,11 +15,6 @@ struct lua_State;
 
 namespace goblocks::script {
 
-struct NumberRange { float min = 0, max = 0; };
-struct NumberSequenceKeypoint { float time = 0, value = 0, envelope = 0; };
-struct NumberSequence { std::vector<NumberSequenceKeypoint> keys; };
-struct ColorSequenceKeypoint { float time = 0; Color3 value; };
-struct ColorSequence { std::vector<ColorSequenceKeypoint> keys; };
 struct Ray { Vector3 origin, direction; };
 struct Region3 { Vector3 min, max; };
 struct Vector3int16 { int16_t x = 0, y = 0, z = 0; };

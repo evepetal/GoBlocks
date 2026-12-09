@@ -177,6 +177,13 @@ Value Reflection::default_value(const api::PropInfo& p) const {
             return UDim2{{n.at(0), static_cast<int32_t>(n.at(1))},
                          {n.at(2), static_cast<int32_t>(n.at(3))}};
         case T::Rect: return Rect{{n.at(0), n.at(1)}, {n.at(2), n.at(3)}};
+        // Sequence defaults are one constant value from time 0 to 1.
+        case T::NumberRange: return NumberRange{n.at(0), n.at(1)};
+        case T::NumberSequence: return NumberSequence{{{0, n.at(0), 0}, {1, n.at(0), 0}}};
+        case T::ColorSequence: {
+            Color3 c{n.at(0) / 255.f, n.at(1) / 255.f, n.at(2) / 255.f};
+            return ColorSequence{{{0, c}, {1, c}}};
+        }
         case T::CFrame: return CFrame{};
         case T::Enum: {
             const api::EnumInfo* e = find_enum(p.type_arg);
@@ -207,6 +214,9 @@ bool Reflection::type_matches(const api::PropInfo& p, const Value& v) const {
         case T::UDim2: return std::holds_alternative<UDim2>(v);
         case T::Rect: return std::holds_alternative<Rect>(v);
         case T::Faces: return std::holds_alternative<Faces>(v);
+        case T::NumberRange: return std::holds_alternative<NumberRange>(v);
+        case T::NumberSequence: return std::holds_alternative<NumberSequence>(v);
+        case T::ColorSequence: return std::holds_alternative<ColorSequence>(v);
         case T::PhysicalProperties:
             return std::holds_alternative<std::optional<PhysicalProperties>>(v);
         case T::Ref: return std::holds_alternative<InstanceRef>(v);

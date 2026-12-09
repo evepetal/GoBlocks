@@ -8,6 +8,7 @@
 #include <lua.h>
 #include <lualib.h>
 
+#include <algorithm>
 #include <map>
 #include <memory>
 #include <string>
@@ -296,6 +297,24 @@ int m_find_service(lua_State* L) {
     return 1;
 }
 
+// ---- ParticleEmitter methods
+
+int m_emit(lua_State* L) {
+    Instance& emitter = check_instance(L, 1);
+    // Clamped as a double first: a huge or NaN count must not overflow int.
+    const double n = luaL_optnumber(L, 2, 16);
+    const int count = n > 0 ? int(std::min(n, 1e6)) : 0;
+    if (const auto& emit = ScriptVM::from(L).particle_hooks().emit) emit(emitter, count);
+    return 0;
+}
+int m_clear(lua_State* L) {
+    Instance& emitter = check_instance(L, 1);
+    if (const auto& clear = ScriptVM::from(L).particle_hooks().clear) clear(emitter);
+    return 0;
+}
+
+const luaL_Reg kParticleEmitterMethods[] = {{"Emit", m_emit}, {"Clear", m_clear}, {nullptr, nullptr}};
+
 const luaL_Reg kInstanceMethods[] = {
     {"GetChildren", m_get_children}, {"getChildren", m_get_children}, {"children", m_get_children},
     {"GetDescendants", m_get_descendants},
@@ -528,6 +547,7 @@ void register_instance_api(lua_State* L) {
     lua_newtable(L);  // class name -> method table
     add_methods(L, "Instance", kInstanceMethods);
     add_methods(L, "DataModel", kDataModelMethods);
+    add_methods(L, "ParticleEmitter", kParticleEmitterMethods);
     lua_setfield(L, LUA_REGISTRYINDEX, kMethods);
     lua_newtable(L);
     lua_setfield(L, LUA_REGISTRYINDEX, kCallbacks);

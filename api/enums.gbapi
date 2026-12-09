@@ -246,3 +246,39 @@ enum FinishRecordingOperation
   Cancel = 0
   Commit = 1
   Append = 2
+
+# ParticleEmitter settings. Values from the Studio enum probe
+# (studio-probes/results/02-enums.json, 2026-12-09).
+enum ParticleEmitterShape
+  Box = 0
+  Sphere = 1
+  Cylinder = 2
+  Disc = 3
+
+enum ParticleEmitterShapeInOut
+  Outward = 0
+  Inward = 1
+  InAndOut = 2
+
+enum ParticleEmitterShapeStyle
+  Volume = 0
+  Surface = 1
+
+enum ParticleOrientation
+  FacingCamera = 0
+  FacingCameraWorldUp = 1
+  VelocityParallel = 2
+  VelocityPerpendicular = 3
+
+enum ParticleFlipbookLayout
+  None = 0
+  Grid2x2 = 1
+  Grid4x4 = 2
+  Grid8x8 = 3
+  Custom = 4
+
+enum ParticleFlipbookMode
+  Loop = 0
+  OneShot = 1
+  PingPong = 2
+  Random = 3

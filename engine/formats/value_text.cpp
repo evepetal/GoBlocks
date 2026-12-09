@@ -113,7 +113,18 @@ std::string value_text(const Value& v) {
                 if (!x) return "default";
                 return join({x->density, x->friction, x->elasticity, x->friction_weight, x->elasticity_weight});
             } else if constexpr (std::is_same_v<X, EnumValue>) return enum_text(x);
-            else return "";  // Nil and InstanceRef are written by the caller
+            else if constexpr (std::is_same_v<X, NumberRange>) return join({x.min, x.max});
+            else if constexpr (std::is_same_v<X, NumberSequence>) {
+                std::string out;
+                for (const auto& k : x.keys) out += (out.empty() ? "" : " ") + join({k.time, k.value, k.envelope});
+                return out;
+            } else if constexpr (std::is_same_v<X, ColorSequence>) {
+                // Five numbers a keypoint, the last always 0, as Roblox files write it.
+                std::string out;
+                for (const auto& k : x.keys)
+                    out += (out.empty() ? "" : " ") + join({k.time, k.value.r, k.value.g, k.value.b, 0.f});
+                return out;
+            } else return "";  // Nil and InstanceRef are written by the caller
         },
         v);
 }
@@ -194,6 +205,15 @@ std::optional<Value> parse_as(T type, std::string_view s) {
             if (!f) return std::nullopt;
             return Value{std::optional<PhysicalProperties>{PhysicalProperties{(*f)[0], (*f)[1], (*f)[2], (*f)[3], (*f)[4]}}};
         }
+        case T::NumberRange:
+            if (auto q = parse_number_range(s)) return Value{*q};
+            return std::nullopt;
+        case T::NumberSequence:
+            if (auto q = parse_number_sequence(s)) return Value{*q};
+            return std::nullopt;
+        case T::ColorSequence:
+            if (auto q = parse_color_sequence(s)) return Value{*q};
+            return std::nullopt;
         case T::Ref:
         case T::Enum: return std::nullopt;
     }
@@ -232,7 +252,49 @@ bool tag_fits(std::string_view tag, T type) {
     }
 }
 
+// Keypoints are untrusted file data: the renderer relies on at least two,
+// in time order, from 0 to 1 (the rule scripts are held to as well).
+template <class Key>
+bool keys_valid_impl(const std::vector<Key>& keys) {
+    if (keys.size() < 2 || keys.front().time != 0 || keys.back().time != 1) return false;
+    for (size_t i = 1; i < keys.size(); ++i)
+        if (!(keys[i].time >= keys[i - 1].time)) return false;
+    return true;
+}
+
+std::optional<std::vector<float>> float_list(std::string_view s, size_t group) {
+    auto w = words(s);
+    if (w.size() % group != 0) return std::nullopt;
+    return floats(s, w.size());
+}
+
 }  // namespace
+
+bool keypoints_valid(const NumberSequence& q) { return keys_valid_impl(q.keys); }
+bool keypoints_valid(const ColorSequence& q) { return keys_valid_impl(q.keys); }
+
+std::optional<NumberRange> parse_number_range(std::string_view text) {
+    if (auto f = floats(text, 2)) return NumberRange{(*f)[0], (*f)[1]};
+    return std::nullopt;
+}
+
+std::optional<NumberSequence> parse_number_sequence(std::string_view text) {
+    auto f = float_list(text, 3);
+    if (!f) return std::nullopt;
+    NumberSequence q;
+    for (size_t i = 0; i < f->size(); i += 3) q.keys.push_back({(*f)[i], (*f)[i + 1], (*f)[i + 2]});
+    if (!keypoints_valid(q)) return std::nullopt;
+    return q;
+}
+
+std::optional<ColorSequence> parse_color_sequence(std::string_view text) {
+    auto f = float_list(text, 5);
+    if (!f) return std::nullopt;
+    ColorSequence q;
+    for (size_t i = 0; i < f->size(); i += 5) q.keys.push_back({(*f)[i], {(*f)[i + 1], (*f)[i + 2], (*f)[i + 3]}});
+    if (!keypoints_valid(q)) return std::nullopt;
+    return q;
+}
 
 std::string format_number(double v) { return format_float(v); }
 std::string format_number(float v) { return format_float(v); }
@@ -281,11 +343,14 @@ const char* type_tag(T type) {
         case T::BrickColor: return "BrickColor";
         case T::CFrame: return "CFrame";
         case T::Color3: return "Color3";
+        case T::ColorSequence: return "ColorSequence";
         case T::Content: return "Content";
         case T::Double: return "double";
         case T::Faces: return "Faces";
         case T::Float: return "float";
         case T::Int: return "int";
+        case T::NumberRange: return "NumberRange";
+        case T::NumberSequence: return "NumberSequence";
         case T::PhysicalProperties: return "PhysicalProperties";
         case T::Rect: return "Rect";
         case T::Source: return "Source";

@@ -502,4 +502,63 @@ bool bounding_sphere(const std::vector<const Instance*>& parts, Vec3* centre, fl
     return true;
 }
 
+bool read_emitter(const Instance& c, EmitterDraw* out) {
+    const Instance* parent = c.parent();
+    if (!c.is_a("ParticleEmitter") || !parent) return false;
+    EmitterDraw& e = *out;
+    e = EmitterDraw{};
+    e.source = &c;
+    if (parent->is_a("BasePart")) {
+        const CFrame cf = get_or<CFrame>(*parent, "CFrame", CFrame{});
+        e.position = to_vec(cf.pos);
+        e.rotation = cf.rot;
+        e.half_size = to_vec(get_or<goblocks::Vector3>(*parent, "Size", {4, 1, 2})) * 0.5f;
+    } else if (parent->is_a("Attachment")) {
+        // The attachment's CFrame is relative to its part; a loose one is in the world.
+        const CFrame a = get_or<CFrame>(*parent, "CFrame", CFrame{});
+        CFrame p;
+        if (const Instance* part = parent->parent(); part && part->is_a("BasePart"))
+            p = get_or<CFrame>(*part, "CFrame", CFrame{});
+        const auto& r = p.rot;
+        e.position = to_vec(p.pos) + Vec3{r[0] * a.pos.x + r[1] * a.pos.y + r[2] * a.pos.z,
+                                          r[3] * a.pos.x + r[4] * a.pos.y + r[5] * a.pos.z,
+                                          r[6] * a.pos.x + r[7] * a.pos.y + r[8] * a.pos.z};
+        for (int row = 0; row < 3; ++row)
+            for (int col = 0; col < 3; ++col)
+                e.rotation[row * 3 + col] = r[row * 3] * a.rot[col] + r[row * 3 + 1] * a.rot[3 + col] +
+                                            r[row * 3 + 2] * a.rot[6 + col];
+    } else {
+        return false;
+    }
+    auto enum_of = [&](const char* name, int32_t fallback) {
+        return get_or<EnumValue>(c, name, EnumValue{nullptr, fallback}).value;
+    };
+    e.enabled = get_or<bool>(c, "Enabled", true);
+    e.rate = number(c, "Rate", 20);
+    e.lifetime = get_or<NumberRange>(c, "Lifetime", e.lifetime);
+    e.speed = get_or<NumberRange>(c, "Speed", e.speed);
+    e.rotation_range = get_or<NumberRange>(c, "Rotation", e.rotation_range);
+    e.rot_speed = get_or<NumberRange>(c, "RotSpeed", e.rot_speed);
+    const goblocks::Vector2 spread = get_or<goblocks::Vector2>(c, "SpreadAngle", {});
+    e.spread_x = spread.x;
+    e.spread_y = spread.y;
+    e.emission_direction = enum_of("EmissionDirection", 1);
+    e.shape = enum_of("Shape", 0);
+    e.shape_in_out = enum_of("ShapeInOut", 0);
+    e.shape_style = enum_of("ShapeStyle", 0);
+    e.shape_partial = number(c, "ShapePartial", 1);
+    e.acceleration = to_vec(get_or<goblocks::Vector3>(c, "Acceleration", {}));
+    e.drag = number(c, "Drag", 0);
+    e.locked_to_part = get_or<bool>(c, "LockedToPart", false);
+    e.time_scale = number(c, "TimeScale", 1);
+    e.size = get_or<NumberSequence>(c, "Size", e.size);
+    e.transparency = get_or<NumberSequence>(c, "Transparency", e.transparency);
+    e.color = get_or<ColorSequence>(c, "Color", e.color);
+    e.brightness = number(c, "Brightness", 1);
+    e.light_emission = number(c, "LightEmission", 0);
+    e.z_offset = number(c, "ZOffset", 0);
+    e.orientation = enum_of("Orientation", 0);
+    return true;
+}
+
 }  // namespace goblocks::render

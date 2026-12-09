@@ -43,6 +43,10 @@ struct FrameInput {
     const SceneParts* casters = nullptr;
     ShadowView shadow;
 
+    // ParticleEmitter particles (particles.hpp), back to front, drawn after
+    // the transparent parts. Null draws none.
+    const std::vector<ParticleQuad>* particles = nullptr;
+
     // The on-screen interface (engine/gui), drawn over everything in list
     // order. Its rectangles are in GUI pixels; gui_scale is how many
     // output pixels one GUI pixel covers (the display's pixel density).
@@ -88,6 +92,7 @@ private:
     bool ensure_instance_capacity(size_t count);
     bool ensure_bone_capacity(size_t count);
     bool ensure_gui_capacity(size_t count);
+    bool ensure_particle_capacity(size_t count);
     bool upload_mesh_buffers(SDL_GPUCopyPass* copy, const void* vertices, Uint32 vertex_bytes,
                              const uint32_t* indices, Uint32 index_bytes, SDL_GPUBuffer** vertex_buffer,
                              SDL_GPUBuffer** index_buffer);
@@ -115,6 +120,7 @@ private:
     SDL_GPUGraphicsPipeline* skin_blend_pipeline_ = nullptr;
     SDL_GPUGraphicsPipeline* skin_shadow_pipeline_ = nullptr;
     SDL_GPUGraphicsPipeline* gui_pipeline_ = nullptr;  // the interface, blended over the 3D view
+    SDL_GPUGraphicsPipeline* particle_pipeline_ = nullptr;  // premultiplied blend, depth tested only
 
     SDL_GPUTexture* shadow_map_ = nullptr;  // kShadowMapSize square, depth
     SDL_GPUTextureFormat shadow_format_ = SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
@@ -167,6 +173,11 @@ private:
     // One RGBA texture per interface image, by ImageCache id. Images never
     // change, so each is uploaded once and kept while the renderer lives.
     std::map<uint32_t, SDL_GPUTexture*> gui_images_;
+
+    // This frame's particle quads (ParticleQuad).
+    SDL_GPUBuffer* particle_instances_ = nullptr;
+    SDL_GPUTransferBuffer* particle_upload_ = nullptr;
+    size_t particle_capacity_ = 0;
 
     SDL_GPUBuffer* instances_ = nullptr;
     SDL_GPUTransferBuffer* instance_upload_ = nullptr;

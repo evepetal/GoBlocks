@@ -218,6 +218,19 @@ std::optional<Value> convert(const XmlNode& e, const api::PropInfo& prop, const 
             if (!m32 || *m32 < 0 || *m32 > 63) return std::nullopt;
             return Value{Faces{static_cast<uint8_t>(*m32)}};
         }
+        case T::NumberRange: {
+            if (tag != "NumberRange") return std::nullopt;
+            if (auto q = parse_number_range(e.text)) return Value{*q};
+            return std::nullopt;
+        }
+        case T::NumberSequence:
+            if (tag != "NumberSequence") return std::nullopt;
+            if (auto q = parse_number_sequence(e.text)) return Value{*q};
+            return std::nullopt;
+        case T::ColorSequence:
+            if (tag != "ColorSequence") return std::nullopt;
+            if (auto q = parse_color_sequence(e.text)) return Value{*q};
+            return std::nullopt;
         case T::PhysicalProperties: {
             if (tag != "PhysicalProperties") return std::nullopt;
             const XmlNode* custom = e.child_nocase("CustomPhysics");

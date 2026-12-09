@@ -17,6 +17,8 @@
 #include "shaders/gui.frag.h"
 #include "shaders/gui.vert.h"
 #include "shaders/part.frag.h"
+#include "shaders/particle.frag.h"
+#include "shaders/particle.vert.h"
 #include "shaders/part.vert.h"
 #include "shaders/shadow.frag.h"
 #include "shaders/shadow.vert.h"
@@ -81,6 +83,7 @@ struct PartInstance {
     float extra[4];                   // specular, emissive, reflectance, first bone (skinned parts)
 };
 static_assert(sizeof(PartInstance) == 7 * 16, "part.vert expects seven vec4 attributes");
+static_assert(sizeof(ParticleQuad) == 4 * 16, "particle.vert expects four vec4 attributes");
 
 // first_bone: where a skinned part's bone moves start in this frame's bone
 // buffer (in bones, not bytes); 0 for every other part. A float holds it
@@ -206,8 +209,12 @@ bool Renderer::init(SDL_GPUDevice* device, std::string* error) {
         shader(bytes(kSkinned_shadowVert), sizeof kSkinned_shadowVert, SDL_GPU_SHADERSTAGE_VERTEX, 1, 0, error, 1);
     SDL_GPUShader* gui_vs = shader(bytes(kGuiVert), sizeof kGuiVert, SDL_GPU_SHADERSTAGE_VERTEX, 1, 0, error);
     SDL_GPUShader* gui_fs = shader(bytes(kGuiFrag), sizeof kGuiFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 1, error);
+    SDL_GPUShader* particle_vs =
+        shader(bytes(kParticleVert), sizeof kParticleVert, SDL_GPU_SHADERSTAGE_VERTEX, 1, 0, error);
+    SDL_GPUShader* particle_fs =
+        shader(bytes(kParticleFrag), sizeof kParticleFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 0, error);
     const bool shaders_ok = sky_vs && sky_fs && part_vs && part_fs && grid_vs && grid_fs && shadow_vs && shadow_fs &&
-                            skin_vs && skin_shadow_vs && gui_vs && gui_fs;
+                            skin_vs && skin_shadow_vs && gui_vs && gui_fs && particle_vs && particle_fs;
 
     // The shadow map must be both a depth target and sampled.
     shadow_format_ = SDL_GPUTextureSupportsFormat(device, SDL_GPU_TEXTUREFORMAT_D32_FLOAT, SDL_GPU_TEXTURETYPE_2D,
@@ -360,13 +367,35 @@ bool Renderer::init(SDL_GPUDevice* device, std::string* error) {
         gui.vertex_input_state.vertex_attributes = gui_attrs;
         gui.vertex_input_state.num_vertex_attributes = 5;
         gui_pipeline_ = SDL_CreateGPUGraphicsPipeline(device, &gui);
+
+        // Particles: one ParticleQuad per instance, no mesh (particle.vert
+        // makes the corners). Premultiplied blending (particle.frag says
+        // why); tested against depth like transparent parts, never written.
+        SDL_GPUColorTargetDescription premultiplied = blend_target;
+        premultiplied.blend_state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+        SDL_GPUVertexBufferDescription particle_buffer{};
+        particle_buffer.slot = 0;
+        particle_buffer.pitch = sizeof(ParticleQuad);
+        particle_buffer.input_rate = SDL_GPU_VERTEXINPUTRATE_INSTANCE;
+        SDL_GPUVertexAttribute particle_attrs[4]{};
+        for (Uint32 i = 0; i < 4; ++i) particle_attrs[i] = {i, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, i * 16};
+        SDL_GPUGraphicsPipelineCreateInfo particle = base_info(particle_vs, particle_fs, &premultiplied);
+        particle.vertex_input_state.vertex_buffer_descriptions = &particle_buffer;
+        particle.vertex_input_state.num_vertex_buffers = 1;
+        particle.vertex_input_state.vertex_attributes = particle_attrs;
+        particle.vertex_input_state.num_vertex_attributes = 4;
+        particle.depth_stencil_state.enable_depth_test = true;
+        particle.depth_stencil_state.enable_depth_write = false;
+        particle.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_GREATER;  // reversed depth
+        particle_pipeline_ = SDL_CreateGPUGraphicsPipeline(device, &particle);
     }
     for (SDL_GPUShader* s :
          {sky_vs, sky_fs, part_vs, part_fs, grid_vs, grid_fs, shadow_vs, shadow_fs, skin_vs, skin_shadow_vs, gui_vs,
-          gui_fs})
+          gui_fs, particle_vs, particle_fs})
         if (s) SDL_ReleaseGPUShader(device, s);
     if (!sky_pipeline_ || !part_pipeline_ || !part_blend_pipeline_ || !grid_pipeline_ || !shadow_pipeline_ ||
-        !skin_pipeline_ || !skin_blend_pipeline_ || !skin_shadow_pipeline_ || !gui_pipeline_) {
+        !skin_pipeline_ || !skin_blend_pipeline_ || !skin_shadow_pipeline_ || !gui_pipeline_ ||
+        !particle_pipeline_) {
         if (error && error->empty()) *error = std::string("could not create the 3D pipelines: ") + SDL_GetError();
         release();
         return false;
@@ -571,7 +600,7 @@ void Renderer::release() {
     skin_meshes_.clear();
     for (SDL_GPUGraphicsPipeline** p : {&sky_pipeline_, &part_pipeline_, &part_blend_pipeline_, &grid_pipeline_,
                                         &shadow_pipeline_, &skin_pipeline_, &skin_blend_pipeline_,
-                                        &skin_shadow_pipeline_, &gui_pipeline_})
+                                        &skin_shadow_pipeline_, &gui_pipeline_, &particle_pipeline_})
         if (*p) SDL_ReleaseGPUGraphicsPipeline(device_, *p), *p = nullptr;
     if (shadow_map_) SDL_ReleaseGPUTexture(device_, shadow_map_), shadow_map_ = nullptr;
     if (shadow_sampler_) SDL_ReleaseGPUSampler(device_, shadow_sampler_), shadow_sampler_ = nullptr;
@@ -580,10 +609,13 @@ void Renderer::release() {
     for (auto& [id, t] : gui_images_) SDL_ReleaseGPUTexture(device_, t);
     gui_images_.clear();
     glyph_version_ = 0;
-    for (SDL_GPUBuffer** b : {&mesh_vertices_, &mesh_indices_, &instances_, &bones_, &gui_instances_})
+    for (SDL_GPUBuffer** b :
+         {&mesh_vertices_, &mesh_indices_, &instances_, &bones_, &gui_instances_, &particle_instances_})
         if (*b) SDL_ReleaseGPUBuffer(device_, *b), *b = nullptr;
     if (gui_upload_) SDL_ReleaseGPUTransferBuffer(device_, gui_upload_), gui_upload_ = nullptr;
     gui_capacity_ = 0;
+    if (particle_upload_) SDL_ReleaseGPUTransferBuffer(device_, particle_upload_), particle_upload_ = nullptr;
+    particle_capacity_ = 0;
     if (instance_upload_) SDL_ReleaseGPUTransferBuffer(device_, instance_upload_), instance_upload_ = nullptr;
     if (bone_upload_) SDL_ReleaseGPUTransferBuffer(device_, bone_upload_), bone_upload_ = nullptr;
     bone_capacity_ = 0;
@@ -726,6 +758,27 @@ bool Renderer::ensure_gui_capacity(size_t count) {
         return false;
     }
     gui_capacity_ = cap;
+    return true;
+}
+
+bool Renderer::ensure_particle_capacity(size_t count) {
+    if (count <= particle_capacity_) return true;
+    size_t cap = std::max<size_t>(1024, particle_capacity_);
+    while (cap < count) cap *= 2;
+    if (particle_instances_) SDL_ReleaseGPUBuffer(device_, particle_instances_);
+    if (particle_upload_) SDL_ReleaseGPUTransferBuffer(device_, particle_upload_);
+    const Uint32 bytes = Uint32(cap * sizeof(ParticleQuad));
+    SDL_GPUBufferCreateInfo b{SDL_GPU_BUFFERUSAGE_VERTEX, bytes, 0};
+    SDL_GPUTransferBufferCreateInfo t{SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, bytes, 0};
+    particle_instances_ = SDL_CreateGPUBuffer(device_, &b);
+    particle_upload_ = SDL_CreateGPUTransferBuffer(device_, &t);
+    if (!particle_instances_ || !particle_upload_) {
+        if (particle_instances_) SDL_ReleaseGPUBuffer(device_, particle_instances_), particle_instances_ = nullptr;
+        if (particle_upload_) SDL_ReleaseGPUTransferBuffer(device_, particle_upload_), particle_upload_ = nullptr;
+        particle_capacity_ = 0;
+        return false;
+    }
+    particle_capacity_ = cap;
     return true;
 }
 
@@ -932,6 +985,26 @@ SDL_GPUTexture* Renderer::render(SDL_GPUCommandBuffer* cmd, int width, int heigh
         }
     }
 
+    // The particle quads, uploaded the same way. If the upload fails the
+    // frame is drawn without particles.
+    size_t particle_count = frame.particles ? frame.particles->size() : 0;
+    if (particle_count > 0) {
+        auto* pdst = ensure_particle_capacity(particle_count)
+                         ? static_cast<ParticleQuad*>(SDL_MapGPUTransferBuffer(device_, particle_upload_, true))
+                         : nullptr;
+        if (!pdst) {
+            particle_count = 0;
+        } else {
+            std::memcpy(pdst, frame.particles->data(), particle_count * sizeof(ParticleQuad));
+            SDL_UnmapGPUTransferBuffer(device_, particle_upload_);
+            SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
+            SDL_GPUTransferBufferLocation src{particle_upload_, 0};
+            SDL_GPUBufferRegion region{particle_instances_, 0, Uint32(particle_count * sizeof(ParticleQuad))};
+            SDL_UploadToGPUBuffer(copy, &src, &region, true);
+            SDL_EndGPUCopyPass(copy);
+        }
+    }
+
     SDL_GPUBufferBinding vbufs[2] = {{mesh_vertices_, 0}, {instances_, 0}};
     SDL_GPUBufferBinding ibuf{mesh_indices_, 0};
 
@@ -1058,6 +1131,15 @@ SDL_GPUTexture* Renderer::render(SDL_GPUCommandBuffer* cmd, int width, int heigh
             const ShapeRange& s = shapes_[int(d.shape)];
             SDL_DrawGPUIndexedPrimitives(pass, s.index_count, 1, s.first_index, s.vertex_offset, instance);
         }
+    }
+    // Particles after the transparent parts, already sorted among
+    // themselves (design note 0017 says why not with the parts).
+    if (particle_count > 0) {
+        SDL_BindGPUGraphicsPipeline(pass, particle_pipeline_);
+        SDL_PushGPUVertexUniformData(cmd, 0, &view_projection, sizeof view_projection);
+        SDL_GPUBufferBinding pb{particle_instances_, 0};
+        SDL_BindGPUVertexBuffers(pass, 0, &pb, 1);
+        SDL_DrawGPUPrimitives(pass, 6, Uint32(particle_count), 0, 0);
     }
     // The interface goes over everything, in its own order (engine/gui
     // already sorted it back to front).
