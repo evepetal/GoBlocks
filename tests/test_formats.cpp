@@ -2,6 +2,7 @@
 // .gbmx format, and Roblox XML import. Plain asserts, like the other tests.
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -10,6 +11,10 @@
 #include "../engine/formats/base64.hpp"
 #include "../engine/formats/files.hpp"
 #include "../engine/formats/format_error.hpp"
+#include "../engine/formats/native_binary.hpp"
+#include "../engine/formats/roblox_binary.hpp"
+#include "../engine/formats/binary_io.hpp"
+#include "../engine/formats/compression.hpp"
 #include "../engine/formats/native_xml.hpp"
 #include "../engine/formats/roblox_xml.hpp"
 #include "../engine/formats/xml.hpp"
@@ -424,6 +429,409 @@ static void test_damaged_and_extreme_input() {
     CHECK(dup.warnings.size() == 1 && contains(dup.warnings[0], "more than one Workspace"));
 }
 
+static std::string xml_of(const LoadResult& r) {
+    std::vector<Instance*> roots;
+    for (const auto& root : r.roots) roots.push_back(root.get());
+    return write_native_xml(roots, r.kind);
+}
+
+static std::string binary_of(const LoadResult& r, Codec codec = Codec::Zstd) {
+    std::vector<Instance*> roots;
+    for (const auto& root : r.roots) roots.push_back(root.get());
+    return write_native_binary(roots, r.kind, nullptr, codec);
+}
+
+static void test_native_binary() {
+    auto game = sample_place();
+    Instance* roots[] = {game.get()};
+    std::vector<std::string> warnings;
+    std::string bin = write_native_binary(roots, FileKind::Place, &warnings);
+    CHECK(looks_like_native_binary(bin));
+    CHECK(warnings.size() == 1 && contains(warnings[0], "Pointer.Value"));
+
+    LoadResult loaded = read_native_binary(bin);
+    CHECK(loaded.kind == FileKind::Place && loaded.warnings.empty());
+    Instance* g = loaded.roots[0].get();
+    Instance* part = find(g, "Base");
+    Instance* model = find(g, "Tower");
+    CHECK(part && model && g->id() == game->id());
+    if (!part || !model) return;
+    CHECK(std::get<InstanceRef>(model->get("PrimaryPart")).get() == part);
+    CHECK(std::get<Vector3>(part->get("Size")).z == 1e-7f);
+    CHECK(std::get<EnumValue>(part->get_attribute("Kind")).value == 512);
+    CHECK(std::get<std::string>(part->get_attribute("Binary")) == std::string("\x01\x02 bytes", 8));
+    CHECK(find(g, "Temp") == nullptr);
+
+    // Lossless both ways: XML -> binary -> XML gives the same text, and
+    // binary -> XML -> binary gives the same bytes, for every codec.
+    std::string xml = write_native_xml(roots, FileKind::Place);
+    CHECK(xml_of(loaded) == xml);
+    CHECK(binary_of(read_native_xml(xml)) == bin);
+    CHECK(binary_of(loaded) == bin);  // resaving changes nothing
+    for (Codec c : {Codec::None, Codec::Lz4, Codec::Zstd}) {
+        std::string coded = write_native_binary(roots, FileKind::Place, nullptr, c);
+        CHECK(xml_of(read_native_binary(coded)) == xml);
+    }
+
+    // A model of loose instances.
+    Instance* loose[] = {find(game.get(), "Tower"), find(game.get(), "Script")};
+    LoadResult m = read_native_binary(write_native_binary(loose, FileKind::Model));
+    CHECK(m.kind == FileKind::Model && m.roots.size() == 2 && m.roots[1]->name() == "Script");
+}
+
+// Unknown classes, properties and values survive any number of saves and
+// reopens, in either form, and come back out where they started.
+static void test_unknown_data_survives() {
+    const char* future =
+        "<goblocks version=\"1\" kind=\"model\">\n"
+        "  <Item class=\"Part\" id=\"00000000000000000000000000000abc\">\n"
+        "    <Properties>\n"
+        "      <string name=\"Name\">P</string>\n"
+        "      <Hologram name=\"Glow\">1 2 3</Hologram>\n"
+        "      <bool name=\"Anchored\">maybe</bool>\n"
+        "    </Properties>\n"
+        "    <Attributes>\n"
+        "      <Sparkle name=\"Fizz\">lots</Sparkle>\n"
+        "    </Attributes>\n"
+        "    <Item class=\"Teleporter\" id=\"00000000000000000000000000000abd\">\n"
+        "      <Properties>\n"
+        "        <Ref name=\"Target\">00000000000000000000000000000abc</Ref>\n"
+        "        <float name=\"Range\">12.5</float>\n"
+        "      </Properties>\n"
+        "    </Item>\n"
+        "  </Item>\n"
+        "</goblocks>\n";
+    std::string xml = xml_of(read_native_xml(future));
+    LoadResult r = read_native_xml(xml);
+    for (int round = 0; round < 3; ++round) {
+        std::string bin = binary_of(r, round == 1 ? Codec::Lz4 : Codec::Zstd);
+        LoadResult back = read_native_binary(bin);
+        CHECK(back.warnings.empty());
+        CHECK(xml_of(back) == xml);
+        r = read_native_xml(xml_of(back));
+    }
+    Instance* p = r.roots[0].get();
+    CHECK(raw(p, "Glow") && raw(p, "Anchored") && raw(p, "Fizz"));
+    CHECK(p->children()[0]->preserved()->original_class == "Teleporter");
+
+    // A value a newer binary file holds that this build cannot read: a
+    // property record with an unknown type, and an attribute likewise.
+    auto part = Instance::create("Part", Access::Engine);
+    part->set("Name", std::string("Future"), Access::Engine);
+    part->preserved_data().properties.push_back({"Glow", "Hologram", "goblocks-binary", std::string("\x00\x01\xff", 3)});
+    part->preserved_data().properties.push_back({"Anchored", "bool", "goblocks-binary", std::string("\x07", 1)});
+    part->preserved_data().properties.push_back({"Fizz", "Sparkle", "goblocks-binary-attribute", "abc"});
+    Instance* one[] = {part.get()};
+    std::string bin = write_native_binary(one, FileKind::Model);
+    LoadResult back = read_native_binary(bin);
+    Instance* q = back.roots[0].get();
+    CHECK(q->name() == "Future" && !std::get<bool>(q->get("Anchored")));
+    CHECK(raw(q, "Glow") && raw(q, "Glow")->data == std::string("\x00\x01\xff", 3));
+    CHECK(raw(q, "Anchored") && raw(q, "Fizz") && raw(q, "Fizz")->origin == "goblocks-binary-attribute");
+    // Through XML and back to binary: the same bytes.
+    CHECK(binary_of(read_native_xml(xml_of(back))) == bin);
+    CHECK(binary_of(back) == bin);
+}
+
+static void test_damaged_binary() {
+    auto game = sample_place();
+    Instance* roots[] = {game.get()};
+    std::string bin = write_native_binary(roots, FileKind::Place, nullptr, Codec::None);
+
+    // Header: 8 magic, u16 version, u8 kind, u8 codec, u32 reserved.
+    std::string newer = bin;
+    newer[8] = 2;
+    CHECK(contains(format_error([&] { read_native_binary(newer); }), "newer GoBlocks"));
+
+    // Any flipped byte in the instance data fails the checksum.
+    std::string flipped = bin;
+    flipped[flipped.size() / 2] ^= 0x20;
+    CHECK(!format_error([&] { read_native_binary(flipped); }).empty());
+    std::string zbin = write_native_binary(roots, FileKind::Place);
+    for (size_t i = 16; i < zbin.size(); i += 7) {
+        std::string damaged = zbin;
+        damaged[i] ^= 0x5a;
+        CHECK(!format_error([&] { read_native_binary(damaged); }).empty());
+    }
+
+    // Every cut-short file is refused, never read out of bounds.
+    for (size_t n = 0; n < zbin.size(); n += 3)
+        CHECK(!format_error([&] { read_native_binary(zbin.substr(0, n)); }).empty());
+
+    // Chunk headers are 20 bytes: tag, codec, 3 zero, stored, raw, crc.
+    auto chunk = [](std::string_view tag, std::string_view body) {
+        std::string c(tag);
+        c += std::string(4, '\0');
+        auto u32 = [&](uint32_t v) { for (int i = 0; i < 4; ++i) c += static_cast<char>(v >> (8 * i)); };
+        u32(static_cast<uint32_t>(body.size()));
+        u32(static_cast<uint32_t>(body.size()));
+        u32(crc32(body));
+        c += body;
+        return c;
+    };
+    // An unknown optional chunk (lowercase tag) is skipped; an unknown
+    // required one (uppercase) is refused.
+    std::string with_optional = bin.substr(0, 16) + chunk("thmb", "picture") + bin.substr(16);
+    CHECK(read_native_binary(with_optional).roots.size() == 1);
+    std::string with_required = bin.substr(0, 16) + chunk("TERR", "voxels") + bin.substr(16);
+    CHECK(contains(format_error([&] { read_native_binary(with_required); }), "\"TERR\""));
+    std::string feat = std::string("\x01\0\0\0\x09\0\0\0holograms", 17);
+    std::string with_feature = bin.substr(0, 16) + chunk("FEAT", feat) + bin.substr(16);
+    CHECK(contains(format_error([&] { read_native_binary(with_feature); }), "\"holograms\""));
+    CHECK(!format_error([] { read_native_binary("<goblocks version=\"1\" kind=\"model\"/>"); }).empty());
+
+    // FEAT and TREE appear once each: a repeated TREE would add its
+    // instances a second time.
+    auto stored = [&](size_t at) {
+        uint32_t n = 0;
+        for (int i = 3; i >= 0; --i) n = (n << 8) | static_cast<uint8_t>(bin[at + 8 + static_cast<size_t>(i)]);
+        return static_cast<size_t>(n);
+    };
+    size_t tree_at = 16 + 20 + stored(16);  // after the header and the FEAT chunk
+    size_t tree_len = 20 + stored(tree_at);
+    std::string twice = bin.substr(0, tree_at) + bin.substr(tree_at, tree_len) + bin.substr(tree_at);
+    CHECK(contains(format_error([&] { read_native_binary(twice); }), "two TREE"));
+    std::string two_feat = bin.substr(0, 16) + chunk("FEAT", std::string(4, '\0')) + bin.substr(16);
+    CHECK(contains(format_error([&] { read_native_binary(two_feat); }), "two FEAT"));
+}
+
+// Builds Roblox binary files by hand, following the layout notes, so the
+// importer is tested without shipping files made by Roblox Studio. (It was
+// also checked against real Studio saves of both forms; see
+// docs/file-format.md.)
+class RobloxBinaryBuilder {
+public:
+    // A column of big-endian `width`-byte numbers, interleaved.
+    static std::string interleave(const std::vector<uint64_t>& values, int width) {
+        std::string out;
+        for (int b = width - 1; b >= 0; --b)
+            for (uint64_t v : values) out += static_cast<char>((v >> (8 * b)) & 0xFF);
+        return out;
+    }
+    static uint64_t zigzag(int64_t v) { return (static_cast<uint64_t>(v) << 1) ^ static_cast<uint64_t>(v >> 63); }
+    static std::string ints(const std::vector<int64_t>& v, int width = 4) {
+        std::vector<uint64_t> z;
+        for (int64_t x : v) z.push_back(zigzag(x) & (width == 4 ? 0xFFFFFFFFull : ~0ull));
+        return interleave(z, width);
+    }
+    static std::string referents(const std::vector<int32_t>& refs) {
+        std::vector<int64_t> deltas;
+        int32_t last = 0;
+        for (int32_t r : refs) { deltas.push_back(static_cast<int64_t>(r) - last); last = r; }
+        return ints(deltas);
+    }
+    static std::string floats(const std::vector<float>& v) {
+        std::vector<uint64_t> bits;
+        for (float f : v) {
+            uint32_t b;
+            std::memcpy(&b, &f, 4);
+            bits.push_back((b << 1) | (b >> 31));  // sign bit last
+        }
+        return interleave(bits, 4);
+    }
+    static std::string str(std::string_view s) {
+        ByteWriter w;
+        w.str(s);
+        return std::move(w.data());
+    }
+
+    void inst(uint32_t class_id, std::string_view name, const std::vector<int32_t>& refs, Codec codec = Codec::None) {
+        ByteWriter w;
+        w.u32(class_id);
+        w.str(name);
+        w.u8(0);
+        w.u32(static_cast<uint32_t>(refs.size()));
+        w.bytes(referents(refs));
+        chunk("INST", w.data(), codec);
+        ++classes_;
+        instances_ += refs.size();
+    }
+    void prop(uint32_t class_id, std::string_view name, uint8_t type, std::string_view values, Codec codec = Codec::None) {
+        ByteWriter w;
+        w.u32(class_id);
+        w.str(name);
+        w.u8(type);
+        w.bytes(values);
+        chunk("PROP", w.data(), codec);
+    }
+    void prnt(const std::vector<int32_t>& children, const std::vector<int32_t>& parents, Codec codec = Codec::None) {
+        ByteWriter w;
+        w.u8(0);
+        w.u32(static_cast<uint32_t>(children.size()));
+        w.bytes(referents(children));
+        w.bytes(referents(parents));
+        chunk("PRNT", w.data(), codec);
+    }
+    void raw_chunk(std::string_view tag, std::string_view data) { chunk(tag, std::string(data), Codec::None); }
+
+    std::string finish() {
+        chunk(std::string_view("END\0", 4), "</roblox>", Codec::None);
+        ByteWriter w;
+        w.bytes(std::string_view("<roblox!\x89\xff\r\n\x1a\n", 14));
+        w.u16(0);
+        w.u32(classes_);
+        w.u32(static_cast<uint32_t>(instances_));
+        w.u64(0);
+        w.bytes(body_);
+        return std::move(w.data());
+    }
+
+private:
+    void chunk(std::string_view tag, const std::string& data, Codec codec) {
+        ByteWriter w;
+        w.bytes(tag.substr(0, 4));
+        std::string stored = codec == Codec::None ? std::string() : compress(codec, data);
+        w.u32(static_cast<uint32_t>(stored.size()));
+        w.u32(static_cast<uint32_t>(data.size()));
+        w.u32(0);
+        w.bytes(codec == Codec::None ? data : stored);
+        body_ += w.data();
+    }
+    std::string body_;
+    uint32_t classes_ = 0;
+    size_t instances_ = 0;
+};
+
+static std::string sample_roblox_binary() {
+    using B = RobloxBinaryBuilder;
+    B b;
+    // Referents: Folder 7, parts 3 and 9, ObjectValue 4.
+    b.inst(0, "Folder", {7});
+    b.inst(1, "Part", {3, 9}, Codec::Lz4);
+    b.inst(2, "ObjectValue", {4}, Codec::Zstd);
+    b.inst(3, "Hoverboard", {5});  // a class GoBlocks lacks
+    b.prop(0, "Name", 0x01, B::str("Stuff"));
+    b.prop(1, "Name", 0x01, B::str("A") + B::str("B"), Codec::Lz4);
+    b.prop(1, "Anchored", 0x02, std::string("\x01\x00", 2), Codec::Zstd);
+    b.prop(1, "size", 0x0e, B::floats({4, 2}) + B::floats({1, 0.5f}) + B::floats({2, -0.1f}), Codec::Lz4);
+    // CFrames: part A unrotated (special code 02), part B a full matrix.
+    std::string cf = "\x02";
+    cf += '\0';
+    ByteWriter m;
+    for (float f : {0.f, -1.f, 0.f, 1.f, 0.f, 0.f, 0.f, 0.f, 1.f}) m.f32(f);
+    cf += m.data();
+    cf += B::floats({10, -20}) + B::floats({5, 6}) + B::floats({1e30f, 7});
+    b.prop(1, "CFrame", 0x10, cf, Codec::Zstd);
+    b.prop(1, "Color3uint8", 0x1a, std::string("\xff\x10" "\x80\x20" "\x00\x30", 6));
+    b.prop(1, "Material", 0x12, B::interleave({288, 256}, 4));
+    b.prop(1, "Transparency", 0x04, B::floats({0.25f, -0.f}));
+    b.prop(1, "Capabilities", 0x21, B::ints({0, 0xABCDEF00}, 8));  // kept raw
+    b.prop(1, "Shimmer", 0x7f, "????");                            // a type GoBlocks cannot read
+    b.prop(2, "Value", 0x13, B::referents({9}));
+    b.prop(2, "Name", 0x01, B::str("Pointer"));
+    b.prop(3, "Name", 0x01, B::str("Board"));
+    b.prop(3, "Speed", 0x05, std::string("\0\0\0\0\0\0\x24\x40", 8));
+    b.raw_chunk("META", std::string("\x01\0\0\0", 4) + B::str("ExplicitAutoJoints") + B::str("true"));
+    b.raw_chunk("SIGN", "x");
+    b.prnt({3, 9, 4, 5, 7}, {7, 7, 7, 3, -1}, Codec::Lz4);
+    return b.finish();
+}
+
+static void test_roblox_binary_import() {
+    std::string file = sample_roblox_binary();
+    CHECK(looks_like_roblox_binary(file));
+    LoadResult r = import_roblox_binary(file, FileKind::Model);
+    CHECK(r.kind == FileKind::Model && r.roots.size() == 1);
+    if (r.roots.size() != 1) return;
+    Instance* folder = r.roots[0].get();
+    CHECK(folder->class_name() == "Folder" && folder->name() == "Stuff");
+    CHECK(folder->children().size() == 3);
+    Instance* a = find(folder, "A");
+    Instance* b = find(folder, "B");
+    Instance* pointer = find(folder, "Pointer");
+    CHECK(a && b && pointer);
+    if (!a || !b || !pointer) return;
+    CHECK(folder->children()[0].get() == a && folder->children()[1].get() == b);  // file order kept
+    CHECK(std::get<bool>(a->get("Anchored")) && !std::get<bool>(b->get("Anchored")));
+    auto size = std::get<Vector3>(b->get("Size"));
+    CHECK(size.x == 2 && size.y == 0.5f && size.z == -0.1f);
+    auto ca = std::get<CFrame>(a->get("CFrame"));
+    CHECK(ca.pos.x == 10 && ca.pos.y == 5 && ca.pos.z == 1e30f && ca.rot[0] == 1 && ca.rot[4] == 1 && ca.rot[8] == 1);
+    auto cb = std::get<CFrame>(b->get("CFrame"));
+    CHECK(cb.pos.x == -20 && cb.rot[1] == -1 && cb.rot[3] == 1);
+    auto color = std::get<Color3>(a->get("Color"));
+    CHECK(color.r == 1 && color.g == 128 / 255.f && color.b == 0);
+    CHECK(std::get<EnumValue>(a->get("Material")).value == 288);
+    CHECK(std::get<double>(a->get("Transparency")) == 0.25);
+    CHECK(raw(b, "Capabilities") && contains(raw(b, "Capabilities")->data, "2882400000"));
+    CHECK(std::get<InstanceRef>(pointer->get("Value")).get() == b);
+    Instance* board = a->children().empty() ? nullptr : a->children()[0].get();
+    CHECK(board && board->preserved() && board->preserved()->original_class == "Hoverboard" && raw(board, "Speed"));
+    const ImportReport& rep = *r.import_report;
+    CHECK(rep.instance_count == 5);
+    CHECK(rep.unsupported_classes.count("Hoverboard"));
+    bool noted = false;
+    for (const auto& n : rep.notes) noted |= contains(n, "Part.Shimmer");
+    CHECK(noted);
+
+    // A native save keeps the raw values; reopening the save keeps them too.
+    Instance* roots[] = {folder};
+    LoadResult again = read_native_binary(write_native_binary(roots, FileKind::Model));
+    Instance* b2 = find(again.roots[0].get(), "B");
+    CHECK(b2 && raw(b2, "Capabilities"));
+
+    // Each special rotation code is a proper rotation: X and Y columns are
+    // axes and Z is their cross product. Code 03 is 90 degrees about X.
+    using B = RobloxBinaryBuilder;
+    auto rotated = [&](uint8_t code) {
+        B rb;
+        rb.inst(0, "Part", {0});
+        rb.prop(0, "CFrame", 0x10, std::string(1, static_cast<char>(code)) + B::floats({0}) + B::floats({0}) + B::floats({0}));
+        rb.prnt({0}, {-1});
+        return std::get<CFrame>(import_roblox_binary(rb.finish(), FileKind::Model).roots[0]->get("CFrame"));
+    };
+    CFrame x90 = rotated(0x03);
+    CHECK(x90.rot[0] == 1 && x90.rot[5] == -1 && x90.rot[7] == 1);
+    CFrame y180 = rotated(0x14);
+    CHECK(y180.rot[0] == -1 && y180.rot[4] == 1 && y180.rot[8] == -1);
+    CHECK(!format_error([&] { rotated(0x04); }).empty());  // X and Y on one axis: not a rotation
+}
+
+static void test_damaged_roblox_binary() {
+    std::string file = sample_roblox_binary();
+    // Cut short anywhere, or with any byte changed: an error or a result,
+    // never a crash (the sanitizer builds check the "never").
+    for (size_t n = 0; n < file.size(); n += 5)
+        CHECK(!format_error([&] { import_roblox_binary(file.substr(0, n), FileKind::Model); }).empty());
+    for (size_t i = 0; i < file.size(); ++i) {
+        std::string damaged = file;
+        damaged[i] = static_cast<char>(damaged[i] ^ 0xA5);
+        try {
+            import_roblox_binary(damaged, FileKind::Model);
+        } catch (const FormatError&) {
+        }
+    }
+    using B = RobloxBinaryBuilder;
+    B loop;
+    loop.inst(0, "Folder", {1, 2});
+    loop.prnt({1, 2}, {2, 1});
+    CHECK(contains(format_error([&] { import_roblox_binary(loop.finish(), FileKind::Model); }), "loop"));
+    B twice;
+    twice.inst(0, "Folder", {1});
+    twice.inst(1, "Part", {1});
+    CHECK(!format_error([&] { import_roblox_binary(twice.finish(), FileKind::Model); }).empty());
+    // A class claiming more instances than any file may hold is refused
+    // before anything is allocated for them.
+    ByteWriter huge;
+    huge.u32(0);
+    huge.str("Folder");
+    huge.u8(0);
+    huge.u32(kMaxFileInstances + 1);
+    B many;
+    many.raw_chunk("INST", huge.data());
+    CHECK(contains(format_error([&] { import_roblox_binary(many.finish(), FileKind::Model); }), "more than"));
+    // A chain deeper than GoBlocks opens is refused before it is built.
+    B deep;
+    std::vector<int32_t> refs, parents;
+    for (int i = 0; i < kMaxTreeDepth + 5; ++i) {
+        refs.push_back(i);
+        parents.push_back(i - 1);
+    }
+    deep.inst(0, "Folder", refs, Codec::Zstd);
+    deep.prnt(refs, parents, Codec::Zstd);
+    CHECK(contains(format_error([&] { import_roblox_binary(deep.finish(), FileKind::Model); }), "levels deep"));
+}
+
 static void test_files() {
     namespace fs = std::filesystem;
     fs::path dir = fs::temp_directory_path() / ("goblocks-test-" + InstanceId::generate().to_string());
@@ -432,9 +840,8 @@ static void test_files() {
     Instance* roots[] = {game.get()};
 
     CHECK(contains(format_error([&] { save_file(dir / "x.rbxlx", roots); }), "does not save Roblox"));
-    CHECK(contains(format_error([&] { save_file(dir / "x.gbp", roots); }), "not built yet"));
     CHECK(!format_error([&] { save_file(dir / "x.txt", roots); }).empty());
-    CHECK(contains(format_error([&] { open_file(dir / "x.rbxl"); }), "not supported yet"));
+    CHECK(!format_error([&] { open_file(dir / "missing.rbxl"); }).empty());
 
     save_file(dir / "place.gbpx", roots);
     CHECK(!fs::exists(dir / "place.gbpx.saving"));
@@ -446,6 +853,20 @@ static void test_files() {
     save_file(dir / "tower.GBMX", model);
     LoadResult m = open_file(dir / "tower.GBMX");
     CHECK(m.kind == FileKind::Model && m.roots.size() == 1 && m.roots[0]->name() == "Tower");
+
+    // Binary is the default save; a renamed file opens by its contents.
+    save_file(dir / "place.gbp", roots);
+    LoadResult b = open_file(dir / "place.gbp");
+    CHECK(b.kind == FileKind::Place && find(b.roots[0].get(), "Base"));
+    fs::rename(dir / "place.gbp", dir / "renamed.gbpx");
+    CHECK(open_file(dir / "renamed.gbpx").roots.size() == 1);
+
+    // Roblox binary opens under its own extension, and also when it hides
+    // behind an XML one (Studio users rename files).
+    std::ofstream(dir / "board.rbxm", std::ios::binary) << sample_roblox_binary();
+    CHECK(open_file(dir / "board.rbxm").roots.size() == 1);
+    std::ofstream(dir / "board.rbxmx", std::ios::binary) << sample_roblox_binary();
+    CHECK(open_file(dir / "board.rbxmx").roots.size() == 1);
 
     LoadResult imported = open_file(std::string(GOBLOCKS_TEST_DATA) + "/roblox/sample.rbxlx");
     CHECK(imported.import_report && imported.import_report->unsupported_classes.size() == 1);
@@ -460,6 +881,11 @@ int main() {
         test_native_refusals_and_unknowns();
         test_roblox_import();
         test_damaged_and_extreme_input();
+        test_native_binary();
+        test_unknown_data_survives();
+        test_damaged_binary();
+        test_roblox_binary_import();
+        test_damaged_roblox_binary();
         test_files();
     } catch (const FormatError& e) {
         std::fprintf(stderr, "FAIL: unexpected FormatError: %s\n", e.message.c_str());

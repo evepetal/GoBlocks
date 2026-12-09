@@ -80,7 +80,7 @@ README there for when one is needed), reviewed before the code.
 | `engine/script/` | Luau scripting: the sandboxed VM, the task scheduler, and everything scripts can see (Instance, Enum, data types, globals). | `script_vm.hpp` |
 | `engine/physics/` | Rigid-body physics on Jolt (`PhysicsWorld`): assemblies, mass, Anchored, CanCollide, welds, the simulation step. Jolt stays inside this folder. | `physics_world.hpp` |
 | `engine/history/` | Undo and redo for one place (`History`): records property, attribute and parent changes, groups them into steps with waypoints or recordings. | `history.hpp` |
-| `engine/formats/` | Place and model files: the native XML format, Roblox XML import and the import report. Specified in `docs/file-format.md`. | `files.hpp` |
+| `engine/formats/` | Place and model files: the native binary and XML formats, Roblox binary and XML import, and the import report. Specified in `docs/file-format.md`. | `files.hpp` |
 | `docs/` | Specifications: `file-format.md` (every format GoBlocks reads or writes). `design/`: one-page design notes for big features, and the template. `ci-runner.md`: the CI machine. | `design/README.md` |
 | `editor/tools/` | The Move, Scale and Rotate tools: handle layout and hit testing, drags with snapping, undo recordings. Plain C++, tested without a window. | `tool_controller.hpp` |
 | `engine/plugins/` | Local plugins and the Studio services they use: `plugin_host.*` (find, load, reload, disable plugins), `plugin.*` (the `plugin` global, toolbars, buttons, actions), `settings.*` (GetSetting/SetSetting and their JSON files), `selection.*` (the Selection service), `change_history.*` (ChangeHistoryService per plugin). | `plugin_host.hpp` |
@@ -88,7 +88,7 @@ README there for when one is needed), reviewed before the code.
 | `app/` | `main.cpp`, the `goblocks` executable. | |
 | `tests/` | Tests run by CTest. `tests/luau/*.luau` are script tests, one fresh VM each. | `test_script.cpp` header |
 | `assets/` | Data shipped with the app: `icons/icons.map` (editor action → Lucide icon) and the vendored Lucide SVGs. | |
-| `cmake/` | `Dependencies.cmake`: the pinned libraries the editor needs; `Manifold.cmake`: the mesh boolean library the engine needs. `Shaders.cmake`: compiles GLSL to SPIR-V headers at build time. `BuildSpeed.cmake`: optional unity builds, precompiled headers and the mold linker, all off by default. | |
+| `cmake/` | `Dependencies.cmake`: the pinned libraries the editor needs; `Manifold.cmake`: the mesh boolean library the engine needs. `FormatDependencies.cmake`: LZ4 and Zstandard for the file formats. `Shaders.cmake`: compiles GLSL to SPIR-V headers at build time. `BuildSpeed.cmake`: optional unity builds, precompiled headers and the mold linker, all off by default. | |
 | `packaging/` | Desktop file, app icon, metainfo and the Flatpak manifest. | |
 | `.github/workflows/` | CI: build and test with sanitizers, build the Flatpak, publish releases. Linux jobs run on a self-hosted runner (see `docs/ci-runner.md`). | `build.yml` |
 
@@ -230,14 +230,22 @@ object model and nothing in `engine/core` depends on it.
 
 | File | Job |
 | --- | --- |
-| `files.hpp/.cpp` | The entry point: `open_file` and `save_file` pick the format from the extension. Saves go through a temporary file and a rename. Roblox extensions can be opened, never saved. |
+| `files.hpp/.cpp` | The entry point: `open_file` and `save_file` pick the format from the extension (and, when opening, from the first bytes). Saves go through a temporary file and a rename. Roblox extensions can be opened, never saved. |
 | `document.hpp` | `LoadResult` (what opening gives back: kind, roots, warnings) and `ImportReport`. |
 | `native_xml.*` | Writes and reads `.gbpx` / `.gbmx`: header, version and feature checks, IDs, references, attributes, kept values. |
+| `native_binary.*` | Writes and reads `.gbp` / `.gbm`: the same data in checksummed, compressed chunks. Converting between the two native forms loses nothing. |
+| `native_common.hpp` | What both native forms share: feature names, kept-value origins, which instances are saved. |
+| `compression.*` | LZ4 and Zstandard behind one `compress` / `decompress` pair, and CRC-32. The only code that touches those libraries. |
+| `binary_io.hpp` | Bounds-checked little-endian reading and writing; a short read throws `FormatError`. |
+| `roblox_binary.*` | Imports `.rbxl` / `.rbxm`: decodes the column chunks into the elements a Roblox XML file would hold, then hands them to the XML importer, so both Roblox forms share one set of rules. |
 | `value_text.*` | The text form of each value type in native XML. Change an encoding here and in the spec together. |
-| `roblox_xml.*` | Imports `.rbxlx` / `.rbxmx`: the property-name table (`kAliases`), value conversion, the import report. `apply_roblox_property` is also used when a native file holds values kept from an import. |
+| `roblox_xml.*` | Imports `.rbxlx` / `.rbxmx`: the property-name table (`kAliases`), value conversion, the import report. `import_roblox_document` is also the second half of the binary import, and `apply_roblox_property` runs when a native file holds values kept from an import. |
 | `roblox_attributes.*` | Decodes the attribute blob in Roblox files. |
 | `xml.*` | A small XML reader and writer (no third-party library), with exact control over layout. |
 | `base64.*` | Base64 for bytes inside XML. |
+
+LZ4 and Zstandard are compiled from pinned sources by
+`cmake/FormatDependencies.cmake`.
 
 How unknown data survives: an unknown class becomes an
 `UnsupportedInstance` (a GoBlocks-only class in `classes.gbapi`) that

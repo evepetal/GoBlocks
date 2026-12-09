@@ -43,6 +43,8 @@ library luau      lua.h lualib.h luacode.h luaconf.h Luau/
 library jolt      Jolt/
 library manifold  manifold/
 library nanosvg   nanosvg.h nanosvgrast.h
+library lz4       lz4.h lz4hc.h
+library zstd      zstd.h
 
 module engine/core
   about The object model: values, reflection, instances, signals, attributes.
@@ -68,6 +70,7 @@ module engine/modeling
 module engine/formats
   about Reading and writing place and model files.
   uses engine/core
+  libraries lz4 zstd
   tests formats
 
 module engine/script

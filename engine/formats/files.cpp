@@ -12,7 +12,9 @@
 #else
 #include <unistd.h>
 #endif
+#include "native_binary.hpp"
 #include "native_xml.hpp"
+#include "roblox_binary.hpp"
 #include "roblox_xml.hpp"
 
 namespace goblocks::formats {
@@ -60,9 +62,6 @@ std::optional<FileType> file_type(const std::filesystem::path& path) {
 LoadResult open_file(const std::filesystem::path& path) {
     auto type = file_type(path);
     if (!type) throw FormatError{"GoBlocks cannot open " + path.filename().string() + ": unknown file type."};
-    if (type->encoding == Encoding::NativeBinary || type->encoding == Encoding::RobloxBinary)
-        throw FormatError{"Binary files (" + path.extension().string() +
-                          ") are not supported yet. Save the file as XML, or wait for a later GoBlocks."};
 
     std::ifstream in(path, std::ios::binary);
     if (!in) throw FormatError{"Could not open " + path.string() + "."};
@@ -70,13 +69,16 @@ LoadResult open_file(const std::filesystem::path& path) {
     buf << in.rdbuf();
     std::string text = buf.str();
 
-    if (type->encoding == Encoding::NativeXml) {
-        LoadResult r = read_native_xml(text);
+    if (type->encoding == Encoding::NativeXml || type->encoding == Encoding::NativeBinary) {
+        // Trust the contents over the extension: a renamed file still opens.
+        LoadResult r = looks_like_native_binary(text) ? read_native_binary(text) : read_native_xml(text);
         if (r.kind != type->kind)
             r.warnings.push_back("The file is a " + std::string(r.kind == FileKind::Place ? "place" : "model") +
                                  " but its extension says otherwise.");
         return r;
     }
+    // Roblox writes either form under either extension, so look inside.
+    if (looks_like_roblox_binary(text)) return import_roblox_binary(text, type->kind);
     return import_roblox_xml(text, type->kind);
 }
 
@@ -84,12 +86,10 @@ void save_file(const std::filesystem::path& path, std::span<Instance* const> roo
     auto type = file_type(path);
     if (!type) throw FormatError{"GoBlocks cannot save " + path.filename().string() + ": unknown file type."};
     if (type->encoding == Encoding::RobloxXml || type->encoding == Encoding::RobloxBinary)
-        throw FormatError{"GoBlocks does not save Roblox files. Save as .gbpx (place) or .gbmx (model)."};
-    if (type->encoding == Encoding::NativeBinary)
-        throw FormatError{"Binary saving (" + path.extension().string() + ") is not built yet. Save as " +
-                          (type->kind == FileKind::Place ? ".gbpx" : ".gbmx") + " for now."};
+        throw FormatError{"GoBlocks does not save Roblox files. Save as .gbp (place) or .gbm (model)."};
 
-    std::string text = write_native_xml(roots, type->kind, warnings);
+    std::string text = type->encoding == Encoding::NativeBinary ? write_native_binary(roots, type->kind, warnings)
+                                                                : write_native_xml(roots, type->kind, warnings);
 
     std::filesystem::path tmp = path;
     tmp += ".saving";

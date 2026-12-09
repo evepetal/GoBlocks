@@ -22,7 +22,7 @@ using namespace goblocks;
 static void usage() {
     std::puts("Usage: goblocks [FILE | --help | --version | --classes | --class NAME | --globals | --self-test | --editor-test]\n"
               "       goblocks --check FILE           open a place or model and report what it holds\n"
-              "       goblocks --convert FILE OUTPUT  open any supported file, save it as .gbpx or .gbmx");
+              "       goblocks --convert FILE OUTPUT  open any supported file, save it as .gbp, .gbm, .gbpx or .gbmx");
 }
 
 static int list_classes() {

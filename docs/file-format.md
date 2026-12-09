@@ -6,16 +6,16 @@ two in step.
 
 | Extension | Holds | Encoding | GoBlocks can |
 | --- | --- | --- | --- |
-| `.gbp` | Place: a whole world with its services | Native binary | (M4) open and save; File > Save default |
-| `.gbm` | Model: loose instances, no services | Native binary | (M4) open and save |
+| `.gbp` | Place: a whole world with its services | Native binary | open and save; File > Save default |
+| `.gbm` | Model: loose instances, no services | Native binary | open and save |
 | `.gbpx` | Place | Native XML | open and save (Save As) |
 | `.gbmx` | Model | Native XML | open and save (Save As) |
 | `.rbxlx`, `.rbxmx` | Roblox place, model | Roblox XML | import only |
-| `.rbxl`, `.rbxm` | Roblox place, model | Roblox binary | (M4) import only |
+| `.rbxl`, `.rbxm` | Roblox place, model | Roblox binary | import only |
 
-GoBlocks never writes a Roblox format. Until the binary forms land in M4,
-saving to `.gbp` or `.gbm` is refused with a message pointing to the XML
-forms.
+GoBlocks never writes a Roblox format. When opening, GoBlocks looks at the
+first bytes rather than trusting the extension, so a binary file renamed
+to an XML extension (or the reverse) still opens.
 
 ## One data model, two encodings
 
@@ -55,6 +55,8 @@ Features defined in version 1:
 | --- | --- |
 | `attributes` | Instances may have an `<Attributes>` block. |
 | `roblox-raw` | Properties may include `<Raw origin="roblox-xml">` values kept from a Roblox import. |
+
+Both encodings use the same version number and feature names.
 
 ## Stable instance IDs
 
@@ -181,19 +183,106 @@ know how to convert it:
 <Raw origin="roblox-xml"><BinaryString name="Tags">SGVsbG8AV29ybGQ=</BinaryString></Raw>
 ```
 
-Kept values from other origins (later binary imports) use
+Kept values from other origins (such as a property a newer GoBlocks wrote
+into a binary file, origin `goblocks-binary`) use
 `<Raw origin="…" name="…" type="…" encoding="base64">bytes</Raw>`. That
 form is also the fallback: a kept value that claims an XML origin but is
 not exactly one well-formed element (a hand edit, a damaged file) is read
 with a warning and kept as bytes under origin `unknown`, so one damaged
 value can never make a place unsaveable.
 
-## Native binary (`.gbp`, `.gbm`) — M4
+## Native binary (`.gbp`, `.gbm`)
 
-Not built yet. Agreed so far: a header with a magic marker, the same
-format version and feature list, and the compression codec (LZ4 or
-Zstandard); then a sequence of chunks, each with its own checksum so a
-damaged file is detected on open. It carries exactly the data model above.
+The same data model as the XML form, in compressed chunks that each carry
+a checksum, so a damaged file is caught on open instead of loading wrong.
+Every number is little-endian. A **string** is a `u32` byte count and the
+bytes.
+
+**Header** (16 bytes):
+
+| Bytes | Field |
+| --- | --- |
+| 8 | Magic `89 47 42 4B 0D 0A 1A 0A` (`\x89GBK\r\n\x1a\n`). The high byte and the line endings catch files mangled by text-mode transfers. |
+| `u16` | Format version (1). Newer versions are refused, as in XML. |
+| `u8` | Kind: 0 place, 1 model. |
+| `u8` | Codec the writer preferred (0 none, 1 LZ4, 2 Zstandard). Informational: each chunk names its own. |
+| `u32` | Reserved, 0. A reader refuses anything else. |
+
+**Chunks** follow, each with a 20-byte header:
+
+| Bytes | Field |
+| --- | --- |
+| 4 | Tag, such as `TREE`. |
+| `u8` | Codec of the body: 0 stored as is, 1 LZ4 block, 2 Zstandard frame. |
+| 3 | Zero. |
+| `u32` | Stored size (the body's bytes in the file). |
+| `u32` | Raw size (after decompressing). |
+| `u32` | CRC-32 (the zlib polynomial) of the raw bytes. |
+
+A writer stores a chunk uncompressed when compression would not make it
+smaller. A reader decompresses to exactly the raw size, then checks the
+CRC; any mismatch refuses the file. An unknown chunk whose tag starts with
+a lowercase letter is optional and skipped; an unknown chunk starting with
+an uppercase letter holds data the reader would lose, so the file is
+refused, with the tag in the message.
+
+| Chunk | Holds |
+| --- | --- |
+| `FEAT` | `u32` count, then that many feature names (strings). Unknown features are refused, as in XML. |
+| `TREE` | The instances (below). |
+| `END\0` | Empty, codec 0, CRC 0. Must be last; nothing may follow it. |
+
+`FEAT` and `TREE` appear at most once each; a second copy of either is
+refused. `TREE` is required. A file may hold at most 2,000,000 instances
+(`kMaxFileInstances`), so a tiny, highly compressed file cannot claim
+enough of them to use up memory; Roblox binary import applies the same
+cap. A save whose instance data exceeds the 1 GiB chunk limit is refused
+with a message suggesting XML, rather than writing a file that would not
+open.
+
+**`TREE`** is a `u32` instance count, then each instance in pre-order
+(parents before children, siblings in order):
+
+- `u32` index of the parent in this list, or `FFFFFFFF` for a top-level
+  instance;
+- 16 bytes of ID (the high half then the low half, each big-endian, so the
+  bytes read like the hex form);
+- class name (string);
+- properties: `u32` count, then for each its name, type tag and value bytes
+  (three strings);
+- attributes: `u32` count, then name, type tag and value bytes likewise;
+- kept values: `u32` count, then name, type, origin and data (four
+  strings), exactly as they were kept.
+
+Type tags are the XML element names (`bool`, `Vector3`, `Enum`, …). Value
+bytes:
+
+| Type | Bytes |
+| --- | --- |
+| `bool` | `u8` 0 or 1 |
+| `int` | `i64` |
+| `float`, `double` | `f64` (a float property's value is kept at full precision) |
+| `string`, `Source`, `Content` | the raw bytes (the string's own length is the count) |
+| `Color3`, `Vector2`, `Vector3`, `Rect` | `f32` per component, in the XML order |
+| `UDim` | `f32` scale, `i32` offset |
+| `UDim2` | X then Y, each as `UDim` |
+| `BrickColor` | `i32` number |
+| `Faces` | `u8` mask |
+| `CFrame` | position as 3 `f32`, then the 9 rotation `f32`s, row by row |
+| `PhysicalProperties` | `u8` 0 for default, or 1 followed by 5 `f32`: density, friction, elasticity, friction weight, elasticity weight |
+| `Enum` | enum name (string), then `i32` value |
+| `Ref` | the target's 16-byte ID; an empty reference is not written |
+
+A property whose tag or bytes do not fit what this build expects is kept
+with origin `goblocks-binary` (attributes: `goblocks-binary-attribute`) and
+written back as the same record. Kept values from XML or a Roblox import
+keep their own origin, so converting XML → binary → XML gives back the
+same text, and binary → XML → binary gives back the same bytes. Saving an
+unchanged file gives the same bytes again.
+
+GoBlocks writes the tree chunk with Zstandard at level 6. LZ4 is read and
+can be written (it is faster but larger); both are needed anyway for
+Roblox files.
 
 ## Importing Roblox XML (`.rbxlx`, `.rbxmx`)
 
@@ -216,6 +305,45 @@ the project files); nothing is copied from Roblox.
   report** (`ImportReport`), meant for the Output panel, which
   `goblocks --check FILE` prints.
 
+## Importing Roblox binary (`.rbxl`, `.rbxm`)
+
+Follows the community notes on the binary layout (header, `META`, `SSTR`,
+`INST`, `PROP`, `PRNT`, `END` chunks; interleaved, zigzag-coded columns;
+Roblox's float layout with the sign bit last). The importer decodes each
+property column into the same elements a Roblox XML file would hold and
+then runs the XML importer on them, so names, conversions, kept values and
+the report follow one set of rules.
+
+- Compressed chunks are LZ4 blocks unless the body starts with the
+  Zstandard magic `28 B5 2F FD`. Real Studio saves use both (often in one
+  file), plus uncompressed chunks, so all three are read.
+- Each instance gets a new permanent ID (binary referents are small
+  numbers that change on every save).
+- Strings are kept as `string` when they are valid XML text, and as Base64
+  `BinaryString` for blobs (`AttributesSerialize`, `Tags`, terrain data…)
+  and anything else.
+- CFrames saved as one of the 24 axis-aligned rotation codes are expanded
+  to the full matrix: the code minus one gives the X column's axis
+  (divided by 6) and the Y column's axis (remainder), over +X +Y +Z -X -Y
+  -Z; Z is X × Y.
+- 32-bit floats are passed on as the exact double they equal, so the
+  value GoBlocks stores is the one in the file.
+- A column whose type GoBlocks cannot decode is left out and named in the
+  report's notes; it cannot be kept, because without knowing its layout
+  the values cannot be told apart.
+- `UniqueId` and `SecurityCapabilities` are kept (as Roblox XML would write
+  them) but not used. `SIGN` and `META` chunks are ignored.
+- Damaged files are refused: unknown rotation codes, parent loops, an
+  instance with two parents, columns that do not fill their chunk, shared
+  string indices out of range, trees deeper than the XML limit.
+
+Checked against the binary and XML twins in the MIT-licensed
+`rbx-test-files` collection (59 Studio files): every binary file opens, and
+apart from content the two Studio saves genuinely differ in (Studio writes
+some services to only one form), the binary import matches the XML import
+value for value. That check is not part of CI because those files are
+Studio output.
+
 ## Open items
 
 - **Unions.** The geometry and source parts of `UnionOperation` and
@@ -230,6 +358,12 @@ the project files); nothing is copied from Roblox.
   against a real Studio file.
 - **Undo.** Undo history does not record ID changes or kept data; that is
   intended, since neither is something a user edits.
+- **Tiny numbers.** A double below about 2.2e-308 (subnormal) is read
+  back from XML as 0, because the parser treats it as out of range. Binary
+  files keep it exactly.
+- **Bundled terrain.** A Roblox `AssetContentMap` that only names an
+  uploaded bundle keeps no data (GoBlocks has no online services); the
+  report says so.
 - **ID cost.** Every new instance draws a random ID. If scripts creating
   many short-lived instances show this in a profile, generate it on first use.
 
@@ -237,5 +371,5 @@ the project files); nothing is copied from Roblox.
 
 ```
 goblocks --check FILE           open a place or model and report what it holds
-goblocks --convert FILE OUTPUT  open any supported file, save it as .gbpx or .gbmx
+goblocks --convert FILE OUTPUT  open any supported file, save it as .gbp, .gbm, .gbpx or .gbmx
 ```

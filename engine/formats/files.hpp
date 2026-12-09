@@ -2,9 +2,9 @@
 // command line need. Picks the format from the file extension.
 //
 //   .gbpx .gbmx    native XML place / model           open and save
-//   .gbp  .gbm     native binary place / model        coming in M4
+//   .gbp  .gbm     native binary place / model        open and save (default)
 //   .rbxlx .rbxmx  Roblox XML place / model           open (import) only
-//   .rbxl .rbxm    Roblox binary place / model        import coming in M4
+//   .rbxl .rbxm    Roblox binary place / model        open (import) only
 //
 // Roblox formats are never written: GoBlocks saves only its own formats.
 #pragma once
@@ -34,8 +34,7 @@ LoadResult open_file(const std::filesystem::path& path);
 
 // Saves to a native format chosen by the extension. Writes to a temporary
 // file beside the target and renames it over, so a crash mid-save never
-// leaves a half-written place. Throws FormatError for Roblox extensions
-// and for formats not built yet.
+// leaves a half-written place. Throws FormatError for Roblox extensions.
 void save_file(const std::filesystem::path& path, std::span<Instance* const> roots,
                std::vector<std::string>* warnings = nullptr);
 

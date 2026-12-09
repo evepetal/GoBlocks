@@ -132,7 +132,9 @@ std::optional<Value> convert(const XmlNode& e, const api::PropInfo& prop, const 
             return std::nullopt;
         case T::Content:
             if (tag == "string") return Value{e.text};
-            if (tag != "Content") return std::nullopt;
+            // "ContentId" is the same element under the name Roblox uses
+            // since it renamed the old Content type.
+            if (tag != "Content" && tag != "ContentId") return std::nullopt;
             // One child: <url> (older files) or <uri> holding the text, or
             // <null/> for no content. A <Ref> child (an in-file object) has
             // no GoBlocks equivalent yet.
@@ -267,8 +269,7 @@ class Importer {
 public:
     Importer(FileKind kind) { result_.kind = kind; result_.import_report.emplace(); }
 
-    LoadResult run(std::string_view text) {
-        XmlNode root = parse_xml(text);
+    LoadResult run(const XmlNode& root) {
         if (root.name != "roblox") throw FormatError{"This is not a Roblox XML file (it does not start with <roblox>)."};
         const std::string* version = root.attribute("version");
         if (!version || *version != "4")
@@ -372,9 +373,10 @@ private:
             const std::string* name_attr = e.attribute("name");
             std::string name = name_attr ? *name_attr : std::string();
 
-            // A SharedString names an entry in the file's table, which a
-            // native save does not keep: carry the bytes inline instead.
-            if (e.name == "SharedString") {
+            // A SharedString (or NetAssetRef, which uses the same table)
+            // names an entry in the file's table, which a native save does
+            // not keep: carry the bytes inline instead.
+            if (e.name == "SharedString" || e.name == "NetAssetRef") {
                 auto it = shared_.find(e.text);
                 if (it != shared_.end()) {
                     e.text = base64_encode(it->second);
@@ -486,7 +488,9 @@ bool apply_roblox_property(Instance& instance, const XmlNode& element, const Ref
     }
 }
 
-LoadResult import_roblox_xml(std::string_view text, FileKind kind) { return Importer(kind).run(text); }
+LoadResult import_roblox_xml(std::string_view text, FileKind kind) { return Importer(kind).run(parse_xml(text)); }
+
+LoadResult import_roblox_document(const XmlNode& root, FileKind kind) { return Importer(kind).run(root); }
 
 std::string ImportReport::to_text() const {
     std::string out = "Imported " + std::to_string(instance_count) + " instance" + (instance_count == 1 ? "" : "s") + ".\n";

@@ -60,7 +60,7 @@ private:
     // Files (files.cpp).
     void set_place(std::shared_ptr<Instance> place, std::filesystem::path path);
     bool open_path(const std::filesystem::path& path);  // a place replaces, a model inserts
-    bool save_place(std::filesystem::path path);         // .gbp falls back to .gbpx until M4
+    bool save_place(std::filesystem::path path);         // no extension means .gbp
     void save();                                         // to place_path_, or ask for one
     void open_dialog();
     void save_dialog();

@@ -119,8 +119,12 @@ add_library(goblocks_formats STATIC
     engine/formats/roblox_xml.cpp
     engine/formats/roblox_attributes.cpp
     engine/formats/files.cpp
-    engine/formats/document.cpp)
-target_link_libraries(goblocks_formats PUBLIC goblocks_core)
+    engine/formats/document.cpp
+    engine/formats/compression.cpp
+    engine/formats/native_binary.cpp
+    engine/formats/roblox_binary.cpp)
+include(cmake/FormatDependencies.cmake)
+target_link_libraries(goblocks_formats PUBLIC goblocks_core PRIVATE goblocks_lz4 goblocks_zstd)
 if(MSVC)
     target_compile_options(goblocks_formats PRIVATE /W4)
 else()

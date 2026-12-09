@@ -29,12 +29,13 @@ void on_dialog(void* save, const char* const* files, int /*filter*/) {
 }
 
 const SDL_DialogFileFilter kOpenFilters[] = {
-    {"Places and models", "gbpx;gbmx;rbxlx;rbxmx"},
-    {"GoBlocks place", "gbpx"},
-    {"GoBlocks model", "gbmx"},
-    {"Roblox XML place or model (import)", "rbxlx;rbxmx"},
+    {"Places and models", "gbp;gbm;gbpx;gbmx;rbxl;rbxm;rbxlx;rbxmx"},
+    {"GoBlocks place", "gbp;gbpx"},
+    {"GoBlocks model", "gbm;gbmx"},
+    {"Roblox place or model (import)", "rbxl;rbxm;rbxlx;rbxmx"},
 };
-const SDL_DialogFileFilter kSaveFilters[] = {{"GoBlocks place", "gbpx"}};
+// Binary first: it is the default. XML is there for version control.
+const SDL_DialogFileFilter kSaveFilters[] = {{"GoBlocks place", "gbp"}, {"GoBlocks place (XML)", "gbpx"}};
 
 }  // namespace
 
@@ -145,13 +146,8 @@ bool Editor::open_path(const std::filesystem::path& path) {
 }
 
 bool Editor::save_place(std::filesystem::path path) {
-    // .gbp (binary) is the default place format, but it is built in M4.
-    // Until then a place is saved as .gbpx (XML), which opens just the same.
-    const std::string ext = path.extension().string();
-    if (ext.empty() || ext == ".gbp") {
-        if (ext == ".gbp") log(LogLine::Info, "Binary places (.gbp) arrive in M4; saving as .gbpx.");
-        path.replace_extension(".gbpx");
-    }
+    // A name without an extension gets the default, binary .gbp.
+    if (path.extension().empty()) path.replace_extension(".gbp");
     std::vector<std::string> warnings;
     try {
         Instance* roots[] = {game_.get()};

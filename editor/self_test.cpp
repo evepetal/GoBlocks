@@ -143,12 +143,13 @@ int Editor::run_self_test() {
     namespace fs = std::filesystem;
     const fs::path dir = fs::temp_directory_path() / ("goblocks-editor-test-" + std::to_string(SDL_GetTicksNS()));
     fs::create_directories(dir);
-    check(save_place(dir / "place.gbp"), "save (.gbp falls back to .gbpx)");
-    check(fs::exists(dir / "place.gbpx") && place_path_ == dir / "place.gbpx", "saved as place.gbpx");
+    check(save_place(dir / "place.gbp"), "save as binary .gbp");
+    check(fs::exists(dir / "place.gbp") && place_path_ == dir / "place.gbp", "saved as place.gbp");
+    check(save_place(dir / "place.gbpx"), "save as XML .gbpx");
     const int saved_parts = count_parts(service("Workspace"));
     build_place();
     check(place_path_.empty(), "new place has no file");
-    check(open_path(dir / "place.gbpx"), "open saved place");
+    check(open_path(dir / "place.gbp"), "open saved place");
     frame();
     ws = service("Workspace");
     check(ws && count_parts(ws) == saved_parts, "parts come back after reopening");

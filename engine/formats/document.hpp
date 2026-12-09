@@ -1,6 +1,7 @@
 // What reading a file produces, whichever format it was in.
 #pragma once
 
+#include <cstdint>
 #include <map>
 #include <memory>
 #include <optional>
@@ -14,6 +15,13 @@ namespace goblocks::formats {
 // Every reader and writer here uses goblocks::kMaxTreeDepth (instance.hpp)
 // as its depth limit, the same limit set_parent enforces, so GoBlocks never
 // saves a file it would refuse to open.
+
+// The most instances a binary file may hold. Binary files compress well, so
+// without a cap a file of a few hundred bytes can claim hundreds of millions
+// of instances and use up all memory before anything looks wrong. Real
+// places stay far below this (a large Roblox place has a few hundred
+// thousand); raise it if one ever needs more.
+inline constexpr uint32_t kMaxFileInstances = 2'000'000;
 
 // A place holds a whole world: one DataModel root with the services under
 // it. A model holds any number of loose instances.

@@ -24,6 +24,10 @@ inline constexpr const char* kRobloxXmlOrigin = "roblox-xml";
 // is not a Roblox XML file at all; anything less is kept and reported.
 LoadResult import_roblox_xml(std::string_view text, FileKind kind);
 
+// The same, for a document already in memory. The binary importer
+// (roblox_binary.hpp) builds one, so both Roblox forms share every rule.
+LoadResult import_roblox_document(const XmlNode& root, FileKind kind);
+
 // Turns a referent written in a Roblox file into the instance it names,
 // or nullptr if there is none. Returns nothing when the referent is unknown.
 using RefResolver = std::function<std::optional<Instance*>(std::string_view referent)>;

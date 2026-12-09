@@ -7,32 +7,23 @@
 
 #include "base64.hpp"
 #include "format_error.hpp"
+#include "native_common.hpp"
 #include "roblox_xml.hpp"
 #include "value_text.hpp"
 
 namespace goblocks::formats {
 namespace {
 
-// Optional parts of the format. A file lists the ones it uses; a reader
-// refuses a file naming one it does not know, because it could not keep
-// that data safe.
-constexpr const char* kAttributes = "attributes";  // <Attributes> blocks
-constexpr const char* kRobloxRaw = "roblox-raw";   // <Raw origin="roblox-xml"> property values
-constexpr const char* kKnownFeatures[] = {kAttributes, kRobloxRaw};
-
-constexpr const char* kNativeOrigin = "goblocks-xml";
-// Attributes this build could not read, kept for the next save.
-constexpr const char* kNativeAttributeOrigin = "goblocks-xml-attribute";
-
-bool is_unsupported_stand_in(const Instance& inst) {
-    return inst.preserved() && !inst.preserved()->original_class.empty();
-}
+constexpr const char* kAttributes = kFeatureAttributes;
+constexpr const char* kRobloxRaw = kFeatureRobloxRaw;
+constexpr const char* kNativeOrigin = kOriginNativeXml;
+constexpr const char* kNativeAttributeOrigin = kOriginNativeXmlAttribute;
 
 // ---------------------------------------------------------------- writing
 
-class Writer {
+class NativeXmlWriter {
 public:
-    Writer(FileKind kind, std::vector<std::string>* warnings) : kind_(kind), warnings_(warnings) {}
+    NativeXmlWriter(FileKind kind, std::vector<std::string>* warnings) : kind_(kind), warnings_(warnings) {}
 
     std::string run(std::span<Instance* const> roots) {
         if (kind_ == FileKind::Place && (roots.size() != 1 || !roots[0]->is_a("DataModel")))
@@ -55,12 +46,7 @@ public:
     }
 
 private:
-    // Archivable off means "do not save", as scripts expect.
-    static bool saved(const Instance& inst) {
-        auto v = inst.get("Archivable", Access::Engine);
-        auto* b = std::get_if<bool>(&v);
-        return !b || *b;
-    }
+    static bool saved(const Instance& inst) { return is_saved(inst); }
 
     // Gives every saved instance a file-unique ID, in tree order. Walks
     // with an explicit stack (as do the other tree walks in this module)
@@ -118,8 +104,7 @@ private:
     XmlNode item(Instance& inst) {
         XmlNode node;
         node.name = "Item";
-        node.set_attribute("class", is_unsupported_stand_in(inst) ? inst.preserved()->original_class
-                                                                  : std::string(inst.class_name()));
+        node.set_attribute("class", saved_class_name(inst));
         node.set_attribute("id", inst.id().to_string());
 
         XmlNode& props = node.add_child("Properties");
@@ -221,7 +206,7 @@ private:
 
 // ---------------------------------------------------------------- reading
 
-class Reader {
+class NativeXmlReader {
 public:
     LoadResult run(std::string_view text) {
         XmlNode doc = parse_xml(text);
@@ -262,9 +247,7 @@ private:
                 std::string f = features->substr(i, end - i);
                 i = end + 1;
                 if (f.empty()) continue;
-                bool known = std::any_of(std::begin(kKnownFeatures), std::end(kKnownFeatures),
-                                         [&](const char* k) { return f == k; });
-                if (!known)
+                if (!is_known_feature(f))
                     throw FormatError{"This file uses \"" + f + "\", which this version of GoBlocks does not support. "
                                       "Open it with a newer GoBlocks."};
             }
@@ -445,9 +428,9 @@ private:
 }  // namespace
 
 std::string write_native_xml(std::span<Instance* const> roots, FileKind kind, std::vector<std::string>* warnings) {
-    return Writer(kind, warnings).run(roots);
+    return NativeXmlWriter(kind, warnings).run(roots);
 }
 
-LoadResult read_native_xml(std::string_view text) { return Reader().run(text); }
+LoadResult read_native_xml(std::string_view text) { return NativeXmlReader().run(text); }
 
 }  // namespace goblocks::formats
