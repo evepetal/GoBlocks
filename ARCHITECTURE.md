@@ -17,7 +17,7 @@ layers, and each layer only uses the layers below it:
   │
  editor              the window: panels, ribbon, Move/Scale/Rotate tools, 3D view
   │
-  ├── engine/input       UserInputService and ContextActionService in Play
+  ├── engine/input       UserInputService, ContextActionService, input actions
   │        │  uses script
   ├── engine/plugins     Studio plugins: plugin global, toolbars, Selection, ChangeHistoryService
   │        │  uses history and script
@@ -742,11 +742,13 @@ mouse over the 3D view, and SDL gamepads, into `Enum.KeyCode` and
 `Enum.UserInputType` numbers and reports them to the client world's
 `InputHost`. The host keeps what is held, updates one reused `InputObject`
 per key, button or stick, calls the ContextActionService actions bound to
-that input (highest priority first, until one does not pass), then fires
-UserInputService's InputBegan, InputChanged or InputEnded. The server
+that input (highest priority first, until one does not pass), recomputes
+the Input Action System's InputActions under each enabled InputContext,
+then fires UserInputService's InputBegan, InputChanged or InputEnded. The server
 world has a host too, never fed, so its scripts can call the methods.
 Keys reach scripts only while the 3D view has focus and no text field is
-being typed in. Design: `docs/design/0016-player-input.md`.
+being typed in. Design: `docs/design/0016-player-input.md` and
+`docs/design/0017-input-action-system.md`.
 
 ## Where to make common changes
 

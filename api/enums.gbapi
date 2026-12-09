@@ -591,6 +591,18 @@ enum ContextActionPriority
   Medium = 2000
   High = 3000
 
+enum InputActionType
+  Bool = 0
+  Direction1D = 1
+  Direction2D = 2
+  Direction3D = 3
+  ViewportPosition = 4
+  CFrame = 5
+
+enum InputBindingType
+  Automatic = 0
+  Scriptable = 1
+
 enum MouseBehavior
   Default = 0
   LockCenter = 1

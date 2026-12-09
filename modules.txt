@@ -126,11 +126,11 @@ module engine/script
   tests script
 
 module engine/input
-  about Player input in Play: UserInputService, ContextActionService and InputObject.
+  about Player input in Play: UserInputService, ContextActionService, InputObject and the Input Action System.
   uses engine/core engine/script
   libraries luau
   public input.hpp
-  tests input
+  tests input input_actions
 
 module engine/physics
   about Jolt physics for unanchored parts during Play.

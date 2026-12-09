@@ -544,6 +544,52 @@ class InputObject : Instance nocreate
   Position Vector3 = 0,0,0 !nosave
   Delta Vector3 = 0,0,0 !nosave
 
+# The Input Action System (engine/input/input_actions.cpp): an InputContext
+# holds InputActions, each InputAction holds the InputBindings that drive it.
+class InputContext : Instance
+  @Behavior
+  Enabled bool = true
+  Priority int = 1000
+  Sink bool = false
+
+class InputAction : Instance
+  @Data
+  DisplayName string = ""
+  @Behavior
+  Enabled bool = true
+  Type Enum.InputActionType = Bool
+  PreferredBinding Ref<InputBinding> = nil !ro !nosave
+
+# Deadzone (a NumberRange, which GoBlocks values cannot hold yet) is left
+# out: analog inputs use the default 0.1 to 1. UIButton and UIModifier are
+# kept for files but not acted on yet.
+class InputBinding : Instance
+  @Data
+  DisplayName string = ""
+  DisplayImage Content = ""
+  @Behavior
+  Type Enum.InputBindingType = Automatic
+  KeyCode Enum.KeyCode = None
+  Up Enum.KeyCode = None
+  Down Enum.KeyCode = None
+  Left Enum.KeyCode = None
+  Right Enum.KeyCode = None
+  Forward Enum.KeyCode = None
+  Backward Enum.KeyCode = None
+  PrimaryModifier Enum.KeyCode = None
+  SecondaryModifier Enum.KeyCode = None
+  UIButton Ref<GuiButton> = nil
+  UIModifier Ref<GuiButton> = nil
+  PointerIndex int = 0
+  @Tuning
+  PressedThreshold float = 0.5
+  ReleasedThreshold float = 0.2
+  ResponseCurve float = 1
+  Scale float = 1
+  Vector2Scale Vector2 = 1,1
+  Vector3Scale Vector3 = 1,1,1
+  ClampMagnitudeToOne bool = true
+
 # ---------------------------------------------------------------- sound
 
 # Studio services for plugins (engine/plugins). They hold no saved data:
