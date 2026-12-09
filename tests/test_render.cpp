@@ -485,6 +485,8 @@ int main() {
                 std::fclose(f);
             }
         }
+    }
+
     // A particle: one green quad 10 studs in front of the camera, facing it.
     {
         const Vec3 p{0, 14, 20};
