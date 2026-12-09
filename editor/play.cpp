@@ -30,6 +30,7 @@ void Editor::start_play() {
         log(LogLine::Error, "Cannot play: the place has no Workspace.");
         return;
     }
+    command_vm_.reset();  // it points at the edit place; the command bar uses the play copy now
     edit_game_ = game_;
     game_ = copy;
     // History watches the edit place, which nothing changes while playing;
@@ -74,6 +75,10 @@ void Editor::stop_play() {
 }
 
 void Editor::step_play(double dt) {
+    if (command_vm_) {  // edit-mode command bar: let wait() and task.delay run
+        command_clock_ += dt;
+        command_vm_->step(command_clock_);
+    }
     if (!playing() || play_paused_) return;
     // A long stall (a breakpoint, a dragged window) must not turn into one
     // huge physics step; PhysicsWorld also caps steps per frame.

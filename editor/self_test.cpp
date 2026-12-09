@@ -128,6 +128,24 @@ int Editor::run_self_test() {
         frame();
     }
 
+    // The command bar runs Luau on the open place, as one undo step, and
+    // print output reaches the Output panel.
+    {
+        run_command("local p = Instance.new('Part') p.Name = 'CommandPart' p.Parent = workspace print('command ran')");
+        check(ws->find_first_child("CommandPart") != nullptr, "command bar edits the place");
+        bool printed = false;
+        for (const LogLine& l : log_) printed |= l.text == "command ran";
+        check(printed, "command bar print reaches the Output");
+        undo();
+        check(ws->find_first_child("CommandPart") == nullptr, "a command is one undo step");
+        run_command("error('boom')");
+        bool errored = false;
+        for (const LogLine& l : log_) errored |= l.level == LogLine::Error && l.text.find("boom") != std::string::npos;
+        check(errored, "command errors are logged");
+        // The test's last check fails on any error line, so drop the one made on purpose.
+        std::erase_if(log_, [](const LogLine& l) { return l.level == LogLine::Error && l.text.find("boom") != std::string::npos; });
+    }
+
     // Solid modelling: two overlapping parts become one union, which
     // separates back into two parts; each is one undo step.
     {

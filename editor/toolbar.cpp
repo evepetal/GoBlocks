@@ -281,6 +281,28 @@ void Editor::draw_ribbon() {
     ImGui::PopStyleColor();
 }
 
+void Editor::run_command(const std::string& source) {
+    auto sink = [this](script::OutputKind kind, std::string_view text) {
+        const LogLine::Level level = kind == script::OutputKind::Warning ? LogLine::Warning
+                                     : kind == script::OutputKind::Error ? LogLine::Error
+                                                                         : LogLine::Info;
+        log(level, std::string(text));
+    };
+    if (playing()) {
+        scripts_->vm().run_source(source);  // errors reach the Output through the runner's sink
+        return;
+    }
+    if (!command_vm_) {
+        command_vm_ = std::make_unique<script::ScriptVM>(game_, sink);
+        command_clock_ = 0;
+    }
+    command_vm_->run_source(source);
+    // What the command changed is one undo step, and may have removed
+    // something that was selected.
+    checkpoint("Run command");
+    prune_selection();
+}
+
 void Editor::draw_command_bar() {
     ImGui::PushStyleColor(ImGuiCol_WindowBg, kBarBg);
     if (ImGui::BeginViewportSideBar("##CommandBar", ImGui::GetMainViewport(), ImGuiDir_Down,
@@ -299,7 +321,7 @@ void Editor::draw_command_bar() {
             }
             return 0;
         };
-        bool run = ImGui::InputTextWithHint("##cmd", "Run a command (Luau arrives in M3); Up and Down for history",
+        bool run = ImGui::InputTextWithHint("##cmd", "Run Luau on the place; Up and Down for history",
                                             command_, sizeof command_, f, cb, this);
         ImGui::SameLine();
         run |= ImGui::Button("Run");
@@ -307,7 +329,7 @@ void Editor::draw_command_bar() {
             command_history_.emplace_back(command_);
             hist = -1;
             log(LogLine::Input, std::string("> ") + command_);
-            later("Running Luau from the command bar", "M3");
+            run_command(command_);
             command_[0] = 0;
             ImGui::SetKeyboardFocusHere(-1);
         }

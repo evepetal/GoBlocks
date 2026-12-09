@@ -47,6 +47,7 @@ void Editor::set_place(std::shared_ptr<Instance> place, std::filesystem::path pa
     stop_play();  // a new or opened place replaces the one being played
     tools_.cancel();  // a drag in progress belongs to the old place's history
     selection_.clear();
+    command_vm_.reset();  // it holds the old place
     detach_plugins_from_place();  // before the History plugins point at goes
     history_.reset();
     game_ = std::move(place);

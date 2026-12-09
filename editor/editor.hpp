@@ -208,6 +208,9 @@ private:
     void start_play();   // Play, or resume when paused
     void pause_play();   // toggles pause
     void stop_play();
+    // Runs a line from the command bar: in the playing copy during Play,
+    // otherwise on the open place (toolbar.cpp).
+    void run_command(const std::string& source);
     void step_play(double dt);  // once per frame, before the bars are drawn
     bool playing() const { return physics_ != nullptr; }
     // Outlines every part whose assembly is awake, when View > Awake Parts
@@ -216,6 +219,11 @@ private:
     std::shared_ptr<Instance> edit_game_;
     std::unique_ptr<physics::PhysicsWorld> physics_;  // only while playing
     std::unique_ptr<script::ScriptRunner> scripts_;   // only while playing
+    // While editing, the command bar runs Luau on the open place in this VM,
+    // made on the first command and dropped when the place changes or Play
+    // starts. command_clock_ is its script clock (seconds since it was made).
+    std::unique_ptr<script::ScriptVM> command_vm_;
+    double command_clock_ = 0;
     bool play_paused_ = false;
     bool play_edit_noted_ = false;  // said once per session that play edits are thrown away
 
