@@ -14,6 +14,7 @@ task scheduler, the instance API, the globals and the data types
 | `types/` | One file per data type (`vector3.cpp`, `cframe.cpp`, ...), registered by `types/register.cpp`. A new file goes on the `GOBLOCKS_SCRIPT_TYPE_SOURCES` list in the root CMakeLists.txt, which also keeps these files out of unity batches. |
 | `pack.hpp/.cpp` | Luau values in and out of `codec::Packed`, with the rules for remote arguments and data stores. |
 | `remotes.hpp/.cpp` | RemoteEvent, UnreliableRemoteEvent and RemoteFunction: Fire and Invoke calls go to the VM's remote sink, and `deliver_remote` fires OnServerEvent or OnClientEvent, runs OnServerInvoke or OnClientInvoke and sends the reply, or resumes the thread that invoked. Events and invokes that arrive before a handler or callback exists wait for it. InvokeClient fails after `kInvokeClientTimeout` seconds. |
+| `run_service.hpp/.cpp` | RunService: the frame events (PreRender/RenderStepped, PreAnimation, PreSimulation/Stepped, PostSimulation/Heartbeat), BindToRenderStep, and IsClient/IsServer/IsEdit/IsRunning, which follow the VM's side and whether it is playing. The script runner fires the events. |
 | `datastore_api.cpp` | `DataStoreService` and `DataStore` methods, saving through `engine/datastore`. |
 | `lighting_api.cpp` | Lighting's methods: minutes after midnight and the sun and moon directions (maths in `engine/core/lighting.hpp`). |
 | `luau_util.hpp/.cpp` | Helpers every binding uses: typed userdata, metatables, turning C++ errors into Luau errors. |

@@ -35,7 +35,9 @@ struct TextStyle {
     int32_t x_align = 2;      // Enum.TextXAlignment: 0 Left, 1 Right, 2 Center
     int32_t y_align = 1;      // Enum.TextYAlignment: 0 Top, 1 Center, 2 Bottom
     bool wrapped = false;     // TextWrapped
-    bool scaled = false;      // TextScaled: the largest size (up to 100) that fits the box
+    bool scaled = false;      // TextScaled: the largest size (up to max_scaled) that fits the box
+    float min_scaled = 1;     // TextScaled stays within these (UITextSizeConstraint)
+    float max_scaled = 100;
     int32_t truncate = 0;     // Enum.TextTruncate: 0 None, else cut with an ellipsis
     float line_height = 1;    // LineHeight, a multiple of the size
 };

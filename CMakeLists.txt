@@ -94,6 +94,7 @@ add_library(goblocks_script STATIC
     engine/script/datastore_api.cpp
     engine/script/lighting_api.cpp
     engine/script/remotes.cpp
+    engine/script/run_service.cpp
     ${GOBLOCKS_SCRIPT_TYPE_SOURCES})
 target_link_libraries(goblocks_script PUBLIC goblocks_core goblocks_codec goblocks_datastore Luau.VM Luau.Compiler PRIVATE goblocks_profile)
 target_compile_definitions(goblocks_script PRIVATE GOBLOCKS_VERSION="${PROJECT_VERSION}")

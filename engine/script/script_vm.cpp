@@ -189,6 +189,7 @@ void ScriptVM::install_globals() {
     register_datastore_api(L_);
     register_remote_api(L_);
     register_lighting_api(L_);
+    register_run_service(L_);
     register_globals(L_);
 }
 
