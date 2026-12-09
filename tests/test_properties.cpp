@@ -200,6 +200,93 @@ int main() {
         CHECK((fired == std::vector<std::string>{"CFrame", "Position", "Orientation"}));
     }
 
+    // Orientation at and near X = +-90 degrees (gimbal lock). There Y and Z
+    // turn about the same axis, so the angles must be read differently or
+    // they describe another rotation. Every case is checked by building
+    // the rotation again from the angles and comparing matrices.
+    {
+        using Rot = std::array<float, 9>;
+        auto times = [](const Rot& a, const Rot& b) {
+            Rot r{};
+            for (int i = 0; i < 3; ++i)
+                for (int j = 0; j < 3; ++j)
+                    r[i * 3 + j] = a[i * 3] * b[j] + a[i * 3 + 1] * b[3 + j] + a[i * 3 + 2] * b[6 + j];
+            return r;
+        };
+        auto transpose = [](const Rot& m) { return Rot{m[0], m[3], m[6], m[1], m[4], m[7], m[2], m[5], m[8]}; };
+        // Ry(y) * Rx(x) * Rz(z) worked out in double, angles in radians.
+        auto rotation = [](double x, double y, double z) {
+            double cx = std::cos(x), sx = std::sin(x), cy = std::cos(y), sy = std::sin(y);
+            double cz = std::cos(z), sz = std::sin(z);
+            return Rot{float(cy * cz + sy * sx * sz), float(-cy * sz + sy * sx * cz), float(sy * cx),
+                       float(cx * sz),                float(cx * cz),                 float(-sx),
+                       float(-sy * cz + cy * sx * sz), float(sy * sz + cy * sx * cz), float(cy * cx)};
+        };
+        auto orientation_of = [](const Rot& rot) {
+            auto p = Instance::create("Part");
+            p->set("CFrame", CFrame{{0, 0, 0}, rot});
+            return std::get<Vector3>(p->get("Orientation"));
+        };
+        // How far the rotation rebuilt from a part's Orientation is from
+        // the rotation it was given (largest difference of any entry).
+        auto rebuild_error = [&](const Rot& rot) {
+            auto p = Instance::create("Part");
+            p->set("Orientation", orientation_of(rot));
+            Rot back = std::get<CFrame>(p->get("CFrame")).rot;
+            float worst = 0;
+            for (int i = 0; i < 9; ++i) worst = std::fmax(worst, std::fabs(back[i] - rot[i]));
+            return worst;
+        };
+        const double pi = 3.14159265358979323846;
+
+        // Known cases with exact matrices, as a place file's axis-aligned
+        // rotations are. A quarter turn about X, then about Y as well.
+        const Rot quarter_x{1, 0, 0, 0, 0, -1, 0, 1, 0};
+        const Rot quarter_y{0, 0, 1, 0, 1, 0, -1, 0, 0};
+        Vector3 o = orientation_of(quarter_x);
+        CHECK(std::fabs(o.x - 90) < 1e-4f && std::fabs(o.y) < 1e-4f && std::fabs(o.z) < 1e-4f);
+        o = orientation_of(times(quarter_y, quarter_x));
+        CHECK(std::fabs(o.x - 90) < 1e-4f && std::fabs(o.y - 90) < 1e-4f && std::fabs(o.z) < 1e-4f);
+        o = orientation_of(times(quarter_y, transpose(quarter_x)));
+        CHECK(std::fabs(o.x + 90) < 1e-4f && std::fabs(o.y - 90) < 1e-4f && std::fabs(o.z) < 1e-4f);
+        // At the lock Z is reported as 0 and Y carries the whole turn:
+        // (90, 45, 30) is the same rotation as (90, 15, 0).
+        o = orientation_of(rotation(pi / 2, pi / 4, pi / 6));
+        CHECK(std::fabs(o.x - 90) < 1e-3f && std::fabs(o.y - 15) < 1e-3f && std::fabs(o.z) < 1e-3f);
+        o = orientation_of(rotation(-pi / 2, pi / 4, pi / 6));
+        CHECK(std::fabs(o.x + 90) < 1e-3f && std::fabs(o.y - 75) < 1e-3f && std::fabs(o.z) < 1e-3f);
+        // Just off the lock the angle is kept, not rounded to 90.
+        o = orientation_of(rotation(89.99 * pi / 180, 0.5, 0));
+        CHECK(std::fabs(o.x - 89.99f) < 1e-3f);
+        // Away from the lock nothing changes: angles come back as given.
+        o = orientation_of(rotation(30 * pi / 180, 45 * pi / 180, 60 * pi / 180));
+        CHECK(std::fabs(o.x - 30) < 1e-3f && std::fabs(o.y - 45) < 1e-3f && std::fabs(o.z - 60) < 1e-3f);
+
+        // Numerical sweep: random yaw and roll at many distances from the
+        // lock, on both sides. Half the matrices are the product of two
+        // unrelated rotations, so every entry carries float rounding
+        // error, as a rotation built up by a tool or a script does.
+        unsigned seed = 2024;
+        auto random01 = [&] {
+            seed = seed * 1664525u + 1013904223u;
+            return (seed >> 8) / double(1 << 24);
+        };
+        float worst = 0;
+        for (double gap : {0.0, 1e-7, 1e-6, 1e-5, 3e-5, 1e-4, 1e-3, 5e-3, 1e-2, 2e-2, 0.1, 0.7, 1.5}) {
+            for (int i = 0; i < 400; ++i) {
+                double x = (i % 2 ? 1 : -1) * (pi / 2 - gap);
+                double y = random01() * 2 * pi - pi, z = random01() * 2 * pi - pi;
+                Rot rot = rotation(x, y, z);
+                if (i % 4 < 2) {
+                    Rot other = rotation(random01() * 3 - 1.5, random01() * 6 - 3, random01() * 6 - 3);
+                    rot = times(other, times(transpose(other), rot));
+                }
+                worst = std::fmax(worst, rebuild_error(rot));
+            }
+        }
+        CHECK(worst < 1e-4f);
+    }
+
     // BrickColor and Color stay in step on parts.
     {
         auto brick = Instance::create("Part");

@@ -19,7 +19,10 @@ tested on its own.
 Linked properties: `BrickColor` and `Color` mirror each other, and on
 parts and attachments `CFrame`, `Position` and `Orientation` are three
 views of one transform (`Instance::update_pose_links`), so a plugin that
-sets `part.Position` really moves the part and undo records it.
+sets `part.Position` really moves the part and undo records it. When X is
+90 or -90 degrees, Y and Z turn about the same axis, so `Orientation`
+reports Z as 0 and puts the whole turn in Y (`orientation_of` in
+`instance.cpp` explains the maths).
 
 ## Where the class tables come from
 

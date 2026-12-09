@@ -265,13 +265,48 @@ constexpr float kDegrees = 57.29577951308232f;
 
 // Orientation is the part's rotation as Y, X, Z angles in degrees, applied
 // as R = Ry * Rx * Rz (the same order CFrame.fromOrientation uses). The
-// matrix is row-major: rot[3 * row + column].
+// matrix is row-major: rot[3 * row + column]. With c and s for the cosine
+// and sine of each angle, R is
+//
+//      cy cz + sy sx sz    -cy sz + sy sx cz     sy cx
+//      cx sz                cx cz               -sx
+//     -sy cz + cy sx sz     sy sz + cy sx cz     cy cx
+//
+// Away from X = +-90 the angles read straight off the last column and the
+// middle row. At X = +-90 (gimbal lock) cx is 0, so those four entries
+// vanish: Y and Z then turn about the same axis and the matrix only holds
+// their combination, Y - Z at +90 and Y + Z at -90, in its corners
+// (rot[0] is its cosine and -rot[6] its sine). Reading Y and Z from the
+// vanished entries there gave angles for a different rotation.
+//
+// So within kNearLock of +-90, Y comes from the corners instead. Z still
+// comes from the middle row while that is above rounding error, and is 0
+// below kLock, which is the usual way to split the two at the lock. The
+// thresholds were chosen by measurement (tests/test_properties.cpp sweeps
+// them): rebuilding the rotation from the angles stays within 1e-4 of the
+// matrix everywhere. engine/script/types/math.cpp holds the same maths in
+// radians for CFrame:ToOrientation; keep the two in step.
+constexpr double kNearLock = 1e-2;  // cos X below this: within about 0.6 degrees of +-90
+constexpr double kLock = 1e-5;      // cos X below this: Z is lost in rounding error
+
 Vector3 orientation_of(const CFrame& cf) {
     const auto& m = cf.rot;
-    float x = std::asin(std::fmax(-1.f, std::fmin(1.f, -m[5])));
-    float y = std::atan2(m[2], m[8]);
-    float z = std::atan2(m[3], m[4]);
-    return {x * kDegrees, y * kDegrees, z * kDegrees};
+    // cos X from the last column rather than asin of the sine: the sine is
+    // flat near +-90, so asin alone turned 89.99 degrees into 90.
+    double cos_x = std::hypot(double(m[2]), double(m[8]));
+    double x = std::atan2(-double(m[5]), cos_x);
+    double y, z;
+    if (cos_x > kNearLock) {
+        y = std::atan2(double(m[2]), double(m[8]));
+        z = std::atan2(double(m[3]), double(m[4]));
+    } else {
+        z = cos_x > kLock ? std::atan2(double(m[3]), double(m[4])) : 0.0;
+        double sign = m[5] < 0 ? 1.0 : -1.0;  // +1 at X = +90, -1 at X = -90
+        double y_minus_signed_z = std::atan2(-double(m[6]), double(m[0]));
+        // remainder brings the sum back into -180..180 degrees.
+        y = std::remainder(y_minus_signed_z + sign * z, 2 * 3.14159265358979323846);
+    }
+    return {float(x * kDegrees), float(y * kDegrees), float(z * kDegrees)};
 }
 
 std::array<float, 9> rotation_from_orientation(const Vector3& deg) {
