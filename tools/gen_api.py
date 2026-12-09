@@ -276,7 +276,9 @@ def check_default(p: Prop, where: str, classes, enums, errors: list[str]) -> Non
         return
     if t in ARITY:
         parts = d.split(",")
-        if len(parts) != ARITY[t] or not all(re.fullmatch(r"-?\d+(\.\d+)?", x) for x in parts):
+        # "inf" is allowed for limits with no bound (UISizeConstraint.MaxSize);
+        # strtof in engine/core/reflection.cpp reads it.
+        if len(parts) != ARITY[t] or not all(re.fullmatch(r"-?(\d+(\.\d+)?|inf)", x) for x in parts):
             errors.append(f"{where}: {t} default needs {ARITY[t]} numbers")
         elif t == "Color3" and not all(0 <= float(x) <= 255 for x in parts):
             errors.append(f"{where}: Color3 components must be 0..255")

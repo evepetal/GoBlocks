@@ -685,7 +685,9 @@ Files do not store skins yet. Design: `docs/design/0005-rig-presets.md`.
 `StarterGui` or `PlayerGui` into a `GuiDrawList`: filled rectangles in GUI
 pixels, back to front, each with the clip rectangle it must stay inside.
 It places each `GuiObject` from `Position`, `Size`, `AnchorPoint` and
-`SizeConstraint`, applies `UIPadding`, `ClipsDescendants` and
+`SizeConstraint`, then `UISizeConstraint` and `UIAspectRatioConstraint`;
+a `UIListLayout` or `UIGridLayout` then moves its siblings into a list or
+grid. It applies `UIPadding`, `ClipsDescendants` and
 `ScrollingFrame` canvases and bars, and orders by `ZIndexBehavior`. It
 reads instances and writes nothing. The renderer draws the list last, in
 one instanced draw (`shaders/gui.*`, clipping in the fragment shader); the
@@ -696,9 +698,10 @@ Images (`images.hpp`) load once from local files with stb_image and are
 uploaded once as their own textures. `UICorner` and `UIStroke` are drawn
 by the shader from a radius and band width on each quad. While playing,
 `write_absolute` fills in the read-only `Absolute*`, `TextBounds` and
-`TextFits` properties, and the mouse wheel scrolls ScrollingFrames
-(`scroll_at`). Button and text input come next. Design:
-`docs/design/0009-gui-objects.md`.
+`TextFits` properties (and each layout's `AbsoluteContentSize`), and the
+mouse wheel scrolls ScrollingFrames (`scroll_at`). Button and text input
+come next. Design: `docs/design/0009-gui-objects.md`, layouts
+`docs/design/0014-gui-layouts.md`.
 
 ## Where to make common changes
 

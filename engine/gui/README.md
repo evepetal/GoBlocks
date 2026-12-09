@@ -9,24 +9,29 @@ player's `PlayerGui` in Play).
 | File | What it holds |
 | --- | --- |
 | `gui_layout.hpp` | `GuiQuad`, `GuiDrawList`, `build_gui`, and the small rules (`resolve`, `place`, `intersect`). Start here. |
-| `gui_layout.cpp` | The layout pass: placing each object, clipping, `UIPadding`, `ScrollingFrame` canvases and bars, `ZIndex` order, backgrounds and borders, and handing each label's text to the text engine. |
+| `gui_layout.cpp` | The layout pass: placing each object, size constraints, list and grid layouts, clipping, `UIPadding`, `ScrollingFrame` canvases and bars, `ZIndex` order, backgrounds and borders, and handing each label's text to the text engine. |
 | `text.hpp/.cpp` | `TextEngine`: measuring, wrapping, scaling, truncating and placing text, and the `GlyphAtlas` its letters are rasterised into (stb_truetype). `decode_utf8`. |
 | `images.hpp/.cpp` | `ImageCache`: loads the file an `Image` names, once (stb_image); `local_path` says which ids are local files. |
 | `gui_font_data.cpp` (build folder) | The built-in font as a byte array, made by `cmake/GuiDependencies.cmake`. |
 
 How it works and why it is built this way:
-`docs/design/0009-gui-objects.md`. In short:
+`docs/design/0009-gui-objects.md`, and for layouts and constraints
+`docs/design/0014-gui-layouts.md`. In short:
 
 - A `GuiObject` is placed in its parent's content box:
   `Size.Scale * parent + Size.Offset`, `Position` likewise, then moved back
   by `AnchorPoint * size`. `UIPadding` shrinks the content box.
+- `UISizeConstraint` clamps that size and `UIAspectRatioConstraint` fixes
+  its shape, keeping the anchor point in place. A `UIListLayout` or
+  `UIGridLayout` in the parent then sets every sibling's position (and a
+  grid its size), ignoring `Position` and `AnchorPoint`.
 - `ZIndexBehavior` Sibling draws a parent, then its children by `ZIndex`;
   Global orders the whole `ScreenGui` by `ZIndex`. Ties keep tree order.
 - Clipping is a rectangle carried on each quad; the renderer discards
   pixels outside it. `UICorner` and `UIStroke` set a corner radius and a
   band width on a quad, which the shader cuts with a rounded-box distance.
 - While playing, the editor calls `write_absolute` (Absolute*,
-  `TextBounds`, `TextFits`, only when changed) and gives the mouse wheel
+  `TextBounds`, `TextFits`, layout content sizes, only when changed) and gives the mouse wheel
   to `scroll_at` before the camera.
 
 ## Rules
@@ -45,6 +50,7 @@ How it works and why it is built this way:
 ## Not done yet
 
 - Online and `rbxasset://` images, `Font`/`FontFace`, `RichText`,
-  `TextStrokeColor3`, `Rotation`, layouts (`UIListLayout` and friends),
-  `AutomaticSize`, button and text input, rounded corners on Fit, Crop,
+  `TextStrokeColor3`, `Rotation`, `AutomaticSize`, `UIScale`,
+  `UITextSizeConstraint`, `Wraps` and flex layouts, `UIPageLayout`,
+  `UITableLayout`, button and text input, rounded corners on Fit, Crop,
   Tile and Slice images.

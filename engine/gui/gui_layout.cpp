@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <numeric>
 #include <string>
 #include <variant>
 
@@ -25,6 +26,11 @@ constexpr int32_t kScaleSlice = 1, kScaleTile = 2, kScaleFit = 3, kScaleCrop = 4
 constexpr int kMaxTiles = 4096;  // a tiny TileSize must not flood the draw list
 constexpr int32_t kStrokeBorder = 1;
 constexpr int32_t kJoinRound = 0;
+constexpr int32_t kFillHorizontal = 0, kFillVertical = 1;
+constexpr int32_t kSortName = 0, kSortLayoutOrder = 2;
+constexpr int32_t kAlignStart = 1;  // HorizontalAlignment Left, VerticalAlignment Top
+constexpr int32_t kAspectScaleWithParent = 1;
+constexpr int32_t kDominantHeight = 1;
 // GUI pixels one wheel notch scrolls. A guess: the reference docs give no
 // number.
 constexpr float kWheelStep = 40;
@@ -113,6 +119,155 @@ const Instance* stroke_of(const Instance& o) {
     return s && get_or<bool>(*s, "Enabled", true) ? s : nullptr;
 }
 
+// Where a child goes inside `content`: place() from its own properties,
+// then its UISizeConstraint and UIAspectRatioConstraint change the size,
+// keeping the AnchorPoint where Position put it.
+Box sized(const Instance& c, const Box& content) {
+    const Vector2 anchor = get_or<Vector2>(c, "AnchorPoint", {});
+    Box b = place(get_or<UDim2>(c, "Position", {}), get_or<UDim2>(c, "Size", {}), anchor,
+                  enum_value(c, "SizeConstraint", 0), content);
+    float w = b.w, h = b.h;
+    if (const Instance* sc = child_of_class(c, "UISizeConstraint")) {
+        const Vector2 lo = get_or<Vector2>(*sc, "MinSize", {});
+        const Vector2 hi = get_or<Vector2>(*sc, "MaxSize", {INFINITY, INFINITY});
+        // MinSize wins when the two cross (guess: the docs do not say).
+        w = std::max(std::min(w, hi.x), lo.x);
+        h = std::max(std::min(h, hi.y), lo.y);
+    }
+    if (const Instance* ar = child_of_class(c, "UIAspectRatioConstraint")) {
+        const float ratio = number(*ar, "AspectRatio", 1);  // width / height
+        if (ratio > 0) {
+            if (enum_value(*ar, "AspectType", 0) == kAspectScaleWithParent) {
+                // The DominantAxis side keeps its size and the other follows
+                // (guess: the docs only say it scales with the parent).
+                if (enum_value(*ar, "DominantAxis", 0) == kDominantHeight)
+                    w = h * ratio;
+                else
+                    h = w / ratio;
+            } else if (h > 0 && w / h > ratio) {  // FitWithinMaxSize: shrink one side to fit
+                w = h * ratio;
+            } else {
+                h = w / ratio;
+            }
+        }
+    }
+    b.x += anchor.x * (b.w - w);
+    b.y += anchor.y * (b.h - h);
+    b.w = w;
+    b.h = h;
+    return b;
+}
+
+// The parent's first UIListLayout or UIGridLayout, or nullptr.
+Instance* layout_of(const Instance& parent) {
+    for (const auto& c : parent.children())
+        if (c->is_a("UIListLayout") || c->is_a("UIGridLayout")) return c.get();
+    return nullptr;
+}
+
+// Where something `free` pixels smaller than its room starts, for a
+// HorizontalAlignment or VerticalAlignment value (both are 0 Center,
+// 1 Left/Top, 2 Right/Bottom).
+float aligned(int32_t alignment, float free) {
+    return alignment == 0 ? free / 2 : alignment == kAlignStart ? 0 : free;
+}
+
+// The order a layout puts children in, by its SortOrder: Name or
+// LayoutOrder, ties in tree order (a guess); Custom is tree order.
+std::vector<size_t> layout_order(const Instance& layout, const std::vector<Instance*>& kids) {
+    std::vector<size_t> order(kids.size());
+    std::iota(order.begin(), order.end(), size_t(0));
+    const int32_t sort = enum_value(layout, "SortOrder", kSortName);
+    if (sort == kSortName) {
+        std::vector<std::string> names;
+        for (Instance* k : kids) names.push_back(get_or<std::string>(*k, "Name", ""));
+        std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) { return names[a] < names[b]; });
+    } else if (sort == kSortLayoutOrder) {
+        std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) {
+            return number(*kids[a], "LayoutOrder", 0) < number(*kids[b], "LayoutOrder", 0);
+        });
+    }
+    return order;
+}
+
+// UIListLayout: children one after another along FillDirection, Padding
+// apart. The run is aligned as a whole along the fill axis and each child
+// on its own across it. Sizes are kept; Position and AnchorPoint ignored.
+GuiLayoutResult arrange_list(const Instance& layout, const Box& content, const std::vector<Instance*>& kids,
+                             std::vector<Box>& rects) {
+    const bool vertical = enum_value(layout, "FillDirection", kFillVertical) == kFillVertical;
+    const int32_t h_align = enum_value(layout, "HorizontalAlignment", kAlignStart);
+    const int32_t v_align = enum_value(layout, "VerticalAlignment", kAlignStart);
+    const float pad = resolve(get_or<UDim>(layout, "Padding", {}), vertical ? content.h : content.w);
+    float total = 0, across = 0;
+    for (const Box& r : rects) {
+        total += vertical ? r.h : r.w;
+        across = std::max(across, vertical ? r.w : r.h);
+    }
+    if (!rects.empty()) total += pad * float(rects.size() - 1);
+    float at = aligned(vertical ? v_align : h_align, (vertical ? content.h : content.w) - total);
+    for (size_t i : layout_order(layout, kids)) {
+        Box& r = rects[i];
+        if (vertical) {
+            r.x = content.x + aligned(h_align, content.w - r.w);
+            r.y = content.y + at;
+            at += r.h + pad;
+        } else {
+            r.x = content.x + at;
+            r.y = content.y + aligned(v_align, content.h - r.h);
+            at += r.w + pad;
+        }
+    }
+    GuiLayoutResult res;
+    res.content_size = vertical ? Vector2{across, total} : Vector2{total, across};
+    return res;
+}
+
+// UIGridLayout: every child gets CellSize. Cells fill along FillDirection
+// as many as fit (at most FillDirectionMaxCells when above 0), then start
+// a new line. The block of cells is aligned in the content box and
+// StartCorner mirrors it.
+GuiLayoutResult arrange_grid(const Instance& layout, const Box& content, const std::vector<Instance*>& kids,
+                             std::vector<Box>& rects) {
+    const bool rows = enum_value(layout, "FillDirection", kFillHorizontal) == kFillHorizontal;
+    const UDim2 cell_u = get_or<UDim2>(layout, "CellSize", UDim2{{0, 100}, {0, 100}});
+    const UDim2 pad_u = get_or<UDim2>(layout, "CellPadding", UDim2{{0, 5}, {0, 5}});
+    const Vector2 cell{resolve(cell_u.x, content.w), resolve(cell_u.y, content.h)};
+    const Vector2 pad{resolve(pad_u.x, content.w), resolve(pad_u.y, content.h)};
+    const size_t n = kids.size();
+    const float step = rows ? cell.x + pad.x : cell.y + pad.y;
+    const float room = (rows ? content.w : content.h) + (rows ? pad.x : pad.y);
+    // How many cells one line holds; the small extra keeps a line that fits
+    // exactly from losing a cell to rounding.
+    size_t per_line = step > 0 ? std::max<size_t>(1, size_t(std::max(0.0f, room / step + 1e-4f)))
+                               : std::max<size_t>(1, n);
+    const int64_t max_cells = int64_t(number(layout, "FillDirectionMaxCells", 0));
+    if (max_cells > 0) per_line = std::min(per_line, size_t(max_cells));
+    const size_t lines = (n + per_line - 1) / per_line;
+    const size_t along = std::min(n, per_line);
+    const size_t cols = rows ? along : lines, row_count = rows ? lines : along;
+    const Vector2 block{float(cols) * cell.x + float(cols > 0 ? cols - 1 : 0) * pad.x,
+                        float(row_count) * cell.y + float(row_count > 0 ? row_count - 1 : 0) * pad.y};
+    const float ox = content.x + aligned(enum_value(layout, "HorizontalAlignment", kAlignStart), content.w - block.x);
+    const float oy = content.y + aligned(enum_value(layout, "VerticalAlignment", kAlignStart), content.h - block.y);
+    const int32_t corner = enum_value(layout, "StartCorner", 0);  // TopLeft, TopRight, BottomLeft, BottomRight
+    const bool flip_x = corner == 1 || corner == 3, flip_y = corner >= 2;
+    size_t k = 0;
+    for (size_t i : layout_order(layout, kids)) {
+        const size_t a = k % per_line, b = k / per_line;
+        ++k;
+        size_t col = rows ? a : b, row = rows ? b : a;
+        if (flip_x) col = cols - 1 - col;
+        if (flip_y) row = row_count - 1 - row;
+        rects[i] = {ox + float(col) * (cell.x + pad.x), oy + float(row) * (cell.y + pad.y), cell.x, cell.y};
+    }
+    GuiLayoutResult res;
+    res.content_size = block;
+    res.cell_size = cell;
+    res.cell_count = {float(cols), float(row_count)};
+    return res;
+}
+
 bool is_text_object(const Instance& o) { return o.is_a("TextLabel") || o.is_a("TextButton") || o.is_a("TextBox"); }
 
 // One laid-out GuiObject: where it is, what clips it, and the order keys.
@@ -147,14 +302,28 @@ public:
 private:
     // Lays out the GuiObject children of `parent` inside `content`, clipped
     // by `clip`, and recurses into each.
+    // First every child is sized (sized()), then a UIListLayout or
+    // UIGridLayout in `parent` may move them, then each is recorded and
+    // recursed into.
     void place_children(const Instance& parent, const Box& content, const Box& clip, size_t parent_index) {
+        std::vector<Instance*> kids;
+        std::vector<Box> rects;
         for (const auto& child : parent.children()) {
-            Instance& c = *child;
-            if (!c.is_a("GuiObject") || !get_or<bool>(c, "Visible", true)) continue;
+            if (!child->is_a("GuiObject") || !get_or<bool>(*child, "Visible", true)) continue;
+            kids.push_back(child.get());
+            rects.push_back(sized(*child, content));
+        }
+        if (Instance* layout = layout_of(parent)) {
+            GuiLayoutResult res = layout->is_a("UIGridLayout") ? arrange_grid(*layout, content, kids, rects)
+                                                               : arrange_list(*layout, content, kids, rects);
+            res.layout = layout;
+            out_.layouts.push_back(res);
+        }
+        for (size_t k = 0; k < kids.size(); ++k) {
+            Instance& c = *kids[k];
             Placed p;
             p.object = &c;
-            p.rect = place(get_or<UDim2>(c, "Position", {}), get_or<UDim2>(c, "Size", {}),
-                           get_or<Vector2>(c, "AnchorPoint", {}), enum_value(c, "SizeConstraint", 0), content);
+            p.rect = rects[k];
             p.clip = clip;
             p.z = int32_t(number(c, "ZIndex", 1));
             p.layout = out_.objects.size();
@@ -515,6 +684,13 @@ void write_absolute(const GuiDrawList& list) {
         if (l.has_text) {
             set_if_changed(o, "TextBounds", l.text_bounds);
             if (get_or<bool>(o, "TextFits", !l.text_fits) != l.text_fits) o.set("TextFits", l.text_fits, Access::Engine);
+        }
+    }
+    for (const GuiLayoutResult& l : list.layouts) {
+        set_if_changed(*l.layout, "AbsoluteContentSize", l.content_size);
+        if (l.layout->is_a("UIGridLayout")) {
+            set_if_changed(*l.layout, "AbsoluteCellSize", l.cell_size);
+            set_if_changed(*l.layout, "AbsoluteCellCount", l.cell_count);
         }
     }
 }

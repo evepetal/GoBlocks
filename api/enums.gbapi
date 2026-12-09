@@ -184,6 +184,20 @@ enum VerticalAlignment
   Top = 1
   Bottom = 2
 
+enum StartCorner
+  TopLeft = 0
+  TopRight = 1
+  BottomLeft = 2
+  BottomRight = 3
+
+enum AspectType
+  FitWithinMaxSize = 0
+  ScaleWithParentSize = 1
+
+enum DominantAxis
+  Width = 0
+  Height = 1
+
 enum SortOrder
   Name = 0
   Custom = 1

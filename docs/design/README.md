@@ -42,3 +42,4 @@ write a new note and set the old one's status to `Replaced by NNNN`.
 | [0006 Explorer selection and drag](0006-explorer-selection-and-drag.md) | Done |
 | [0011: Picking uses each part's real shape](0011-picking-real-shapes.md) | Done |
 | [0012: Reversed depth for the camera](0012-reversed-depth.md) | Done |
+| [0014: GUI layouts and size constraints](0014-gui-layouts.md) | Accepted |

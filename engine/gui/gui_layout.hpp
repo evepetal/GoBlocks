@@ -67,11 +67,20 @@ struct GuiObjectLayout {
     bool text_fits = true;    // TextFits
 };
 
+// What one UIListLayout or UIGridLayout arranged, for write_absolute.
+struct GuiLayoutResult {
+    Instance* layout = nullptr;
+    Vector2 content_size;  // AbsoluteContentSize
+    Vector2 cell_size;     // UIGridLayout: AbsoluteCellSize
+    Vector2 cell_count;    // UIGridLayout: AbsoluteCellCount (columns, rows)
+};
+
 // Everything to draw, back to front, and where each object went (in tree
 // order, ScreenGuis by DisplayOrder).
 struct GuiDrawList {
     std::vector<GuiQuad> quads;
     std::vector<GuiObjectLayout> objects;
+    std::vector<GuiLayoutResult> layouts;
 };
 
 // Scale * parent + Offset on one axis.
@@ -95,7 +104,8 @@ GuiDrawList build_gui(const Instance& root, Vector2 screen_size, TextEngine* tex
                       ImageCache* images = nullptr);
 
 // Sets AbsolutePosition, AbsoluteSize, AbsoluteCanvasSize,
-// AbsoluteWindowSize, TextBounds and TextFits from the layout, each only
+// AbsoluteWindowSize, TextBounds and TextFits, and the layouts'
+// AbsoluteContentSize, AbsoluteCellSize and AbsoluteCellCount, each only
 // when it changed, so their Changed events fire once per real change. Call
 // only while playing: in edit mode these writes would reach undo and the
 // Properties panel every frame.

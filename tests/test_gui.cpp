@@ -1,7 +1,7 @@
 // Tests for engine/gui: placing GuiObjects (UDim2, AnchorPoint,
 // SizeConstraint, UIPadding), what is drawn and in which order
 // (Visible, Enabled, DisplayOrder, ZIndexBehavior), clipping, borders and
-// ScrollingFrame canvases and bars.
+// ScrollingFrame canvases and bars, layouts and size constraints.
 #include <algorithm>
 #include <cstdio>
 #include <filesystem>
@@ -474,6 +474,123 @@ void test_corner_and_stroke() {
     CHECK(letters(bordered) == 2);
 }
 
+// A UI component (layout or constraint) under parent.
+Instance* component(Instance* parent, const char* cls) {
+    auto c = Instance::create(cls, Access::Engine);
+    c->set_parent(parent);
+    return c.get();
+}
+
+EnumValue en(const char* name, int32_t v) { return EnumValue{name, v}; }
+
+// UIListLayout stacks its siblings along FillDirection, Padding apart,
+// sorted by SortOrder, ignoring their Position; alignment moves the run
+// and each child across it.
+void test_list_layout() {
+    Place p;
+    Instance* box = frame(p.gui, px(100, 100), px(200, 300), 0.1f);
+    Instance* b = frame(box, px(50, 50), px(40, 20), 0.3f);  // Position ignored
+    b->set("Name", std::string("B"), Access::Engine);
+    Instance* a = frame(box, px(0, 0), px(60, 30), 0.2f);
+    a->set("Name", std::string("A"), Access::Engine);
+    Instance* list = component(box, "UIListLayout");
+    list->set("Padding", UDim{0, 10}, Access::Engine);
+    GuiDrawList out = build_gui(*p.starter, kScreen);
+    // Sorted by Name: A, then B.
+    CHECK(same(quad_of(out, 0.2f)->rect, {100, 100, 60, 30}));
+    CHECK(same(quad_of(out, 0.3f)->rect, {100, 140, 40, 20}));
+    CHECK(out.layouts.size() == 1 && out.layouts[0].content_size.x == 60 && out.layouts[0].content_size.y == 60);
+
+    // LayoutOrder puts B first; Center/Bottom alignment.
+    list->set("SortOrder", en("SortOrder", 2), Access::Engine);
+    b->set("LayoutOrder", int64_t(-1), Access::Engine);
+    list->set("HorizontalAlignment", en("HorizontalAlignment", 0), Access::Engine);
+    list->set("VerticalAlignment", en("VerticalAlignment", 2), Access::Engine);
+    out = build_gui(*p.starter, kScreen);
+    // Run of 20 + 10 + 30 = 60 at the bottom of 300; each centred in 200.
+    CHECK(same(quad_of(out, 0.3f)->rect, {100 + 80, 100 + 240, 40, 20}));
+    CHECK(same(quad_of(out, 0.2f)->rect, {100 + 70, 100 + 270, 60, 30}));
+
+    // Horizontal, padding as a share of the width.
+    list->set("FillDirection", en("FillDirection", 0), Access::Engine);
+    list->set("Padding", UDim{0.1f, 0}, Access::Engine);  // 20 px
+    list->set("HorizontalAlignment", en("HorizontalAlignment", 1), Access::Engine);
+    list->set("VerticalAlignment", en("VerticalAlignment", 1), Access::Engine);
+    out = build_gui(*p.starter, kScreen);
+    CHECK(same(quad_of(out, 0.3f)->rect, {100, 100, 40, 20}));
+    CHECK(same(quad_of(out, 0.2f)->rect, {160, 100, 60, 30}));
+    CHECK(out.layouts[0].content_size.x == 120 && out.layouts[0].content_size.y == 30);
+
+    // Written back only in Play, like the other read-only sizes.
+    write_absolute(out);
+    const Vector2 got = std::get<Vector2>(list->get("AbsoluteContentSize", Access::Engine));
+    CHECK(got.x == 120 && got.y == 30);
+}
+
+// UIGridLayout gives every child CellSize and fills lines as far as they
+// fit; FillDirectionMaxCells caps a line; StartCorner mirrors the grid.
+void test_grid_layout() {
+    Place p;
+    Instance* box = frame(p.gui, px(0, 0), px(230, 400), 0.1f);
+    for (int i = 0; i < 5; ++i) {
+        Instance* c = frame(box, px(0, 0), px(1, 1), 0.2f + 0.1f * float(i));
+        c->set("Name", std::string(1, char('A' + i)), Access::Engine);
+    }
+    Instance* grid = component(box, "UIGridLayout");  // 100x100 cells, 5 px apart, rows first
+    GuiDrawList out = build_gui(*p.starter, kScreen);
+    // 230 holds two cells (100 + 5 + 100), so three rows.
+    CHECK(same(quad_of(out, 0.2f)->rect, {0, 0, 100, 100}));
+    CHECK(same(quad_of(out, 0.3f)->rect, {105, 0, 100, 100}));
+    CHECK(same(quad_of(out, 0.4f)->rect, {0, 105, 100, 100}));
+    CHECK(same(quad_of(out, 0.6f)->rect, {0, 210, 100, 100}));
+    CHECK(out.layouts[0].cell_count.x == 2 && out.layouts[0].cell_count.y == 3);
+    CHECK(out.layouts[0].content_size.x == 205 && out.layouts[0].content_size.y == 310);
+
+    // At most one cell per line, starting at the bottom right.
+    grid->set("FillDirectionMaxCells", int64_t(1), Access::Engine);
+    grid->set("StartCorner", en("StartCorner", 3), Access::Engine);
+    out = build_gui(*p.starter, kScreen);
+    CHECK(out.layouts[0].cell_count.x == 1 && out.layouts[0].cell_count.y == 5);
+    CHECK(same(quad_of(out, 0.2f)->rect, {0, 420, 100, 100}));  // first cell last row: block is 520 tall
+    CHECK(same(quad_of(out, 0.6f)->rect, {0, 0, 100, 100}));
+
+    // Columns first, cells as a share of the box.
+    grid->set("FillDirectionMaxCells", int64_t(0), Access::Engine);
+    grid->set("StartCorner", en("StartCorner", 0), Access::Engine);
+    grid->set("FillDirection", en("FillDirection", 1), Access::Engine);
+    grid->set("CellSize", UDim2{{0.5f, -5}, {0.25f, 0}}, Access::Engine);  // 110 x 100
+    grid->set("CellPadding", UDim2{{0, 10}, {0, 0}}, Access::Engine);
+    out = build_gui(*p.starter, kScreen);
+    CHECK(same(quad_of(out, 0.5f)->rect, {0, 300, 110, 100}));  // 4 per column
+    CHECK(same(quad_of(out, 0.6f)->rect, {120, 0, 110, 100}));
+    write_absolute(out);
+    const Vector2 cells = std::get<Vector2>(grid->get("AbsoluteCellCount", Access::Engine));
+    CHECK(cells.x == 2 && cells.y == 4);
+}
+
+// UISizeConstraint clamps a size; UIAspectRatioConstraint fixes its shape;
+// the AnchorPoint stays put.
+void test_size_constraints() {
+    Place p;
+    Instance* f = frame(p.gui, px(400, 300), {{0.5f, 0}, {0, 100}}, 0.1f);  // 400 x 100
+    f->set("AnchorPoint", Vector2{0.5f, 0.5f}, Access::Engine);
+    Instance* sc = component(f, "UISizeConstraint");
+    CHECK(std::isinf(std::get<Vector2>(sc->get("MaxSize", Access::Engine)).x));
+    sc->set("MaxSize", Vector2{300, 1000}, Access::Engine);
+    sc->set("MinSize", Vector2{0, 150}, Access::Engine);
+    CHECK(same(quad_of(build_gui(*p.starter, kScreen), 0.1f)->rect, {250, 225, 300, 150}));
+
+    sc->set_parent(nullptr);
+    Instance* ar = component(f, "UIAspectRatioConstraint");
+    ar->set("AspectRatio", 2.0, Access::Engine);
+    // FitWithinMaxSize: 400 x 100 is too wide for 2:1, so the width shrinks.
+    CHECK(same(quad_of(build_gui(*p.starter, kScreen), 0.1f)->rect, {300, 250, 200, 100}));
+    ar->set("AspectType", en("AspectType", 1), Access::Engine);  // ScaleWithParentSize, Width dominant
+    CHECK(same(quad_of(build_gui(*p.starter, kScreen), 0.1f)->rect, {200, 200, 400, 200}));
+    ar->set("DominantAxis", en("DominantAxis", 1), Access::Engine);
+    CHECK(same(quad_of(build_gui(*p.starter, kScreen), 0.1f)->rect, {300, 250, 200, 100}));
+}
+
 int main() {
     test_image_cache();
     test_image_scale_types();
@@ -491,6 +608,9 @@ int main() {
     test_write_absolute();
     test_scroll_at();
     test_corner_and_stroke();
+    test_list_layout();
+    test_grid_layout();
+    test_size_constraints();
     if (failures) std::fprintf(stderr, "%d failure(s)\n", failures);
     return failures ? 1 : 0;
 }
