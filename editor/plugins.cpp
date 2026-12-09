@@ -19,16 +19,29 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <random>
 
 #include "paths.hpp"
 #include "style.hpp"
 
 namespace goblocks::editor {
 
+// Random, but the same for the whole process: every caller gets one folder.
+std::filesystem::path Editor::test_scratch_dir() {
+    static const std::filesystem::path dir = [] {
+        std::random_device rd;
+        const std::filesystem::path d =
+            std::filesystem::temp_directory_path() / ("goblocks-editor-test-" + std::to_string(rd()) + std::to_string(rd()));
+        std::filesystem::create_directories(d);
+        return d;
+    }();
+    return dir;
+}
+
 void Editor::start_plugins() {
     // Test mode never runs the user's plugins.
     const std::filesystem::path base =
-        test_mode_ ? std::filesystem::temp_directory_path() / "goblocks-editor-test-plugins" : config_dir();
+        test_mode_ ? test_scratch_dir() / "plugins-root" : config_dir();
     // The runner gives each plugin its own sandboxed Luau VM; its print()
     // and errors go to Output. It must outlive the host (see stop_plugins).
     plugin_runner_ = std::make_unique<LuauPluginRunner>([this](script::OutputKind kind, std::string_view text) {

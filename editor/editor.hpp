@@ -280,6 +280,9 @@ private:
     char command_[512] = "";
     std::vector<std::string> command_history_;  // command bar, Up/Down
     int toolbox_tab_ = 0;
+    // A folder of its own for each test run, so two runs at once (ctest -j,
+    // two CI runners on one machine) never share plugin files or models.
+    static std::filesystem::path test_scratch_dir();
     std::filesystem::path models_dir_override_;        // tests point this at a temp folder
     std::vector<std::filesystem::path> model_files_;   // My Models listing, newest refresh
     bool models_stale_ = true;                         // re-scan the folder before drawing

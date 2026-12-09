@@ -424,7 +424,7 @@ int Editor::run_self_test() {
     // Save, start a new place, open the saved one: the part inserted above
     // and the GUI come back.
     namespace fs = std::filesystem;
-    const fs::path dir = fs::temp_directory_path() / ("goblocks-editor-test-" + std::to_string(SDL_GetTicksNS()));
+    const fs::path dir = test_scratch_dir() / "files";
     fs::create_directories(dir);
     check(save_place(dir / "place.gbp"), "save as binary .gbp");
     check(fs::exists(dir / "place.gbp") && place_path_ == dir / "place.gbp", "saved as place.gbp");
@@ -482,7 +482,7 @@ int Editor::run_self_test() {
     check(ws && is_current_camera(ws->find_first_child("Camera")), "reopened place has a current camera");
     check(history_ && !history_->can_undo(), "opening a place is not undoable");
     check(!open_path(dir / "missing.gbpx"), "opening a missing file fails cleanly");
-    fs::remove_all(dir);
+    fs::remove_all(test_scratch_dir());  // files and the plugin folder of this run
 
 #ifdef GOBLOCKS_SOURCE_DIR
     // Importing a Roblox XML place: it opens, and saving asks for a new name.
