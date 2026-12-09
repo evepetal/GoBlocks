@@ -1,6 +1,7 @@
 #include "instance.hpp"
 
 #include "brickcolor.hpp"
+#include "lighting.hpp"
 
 #include <algorithm>
 #include <array>
@@ -8,6 +9,7 @@
 #include <utility>
 
 namespace goblocks {
+
 std::shared_ptr<Instance> Instance::create(std::string_view class_name, Access access) {
     const Reflection& r = Reflection::get();
     if (r.is_excluded(class_name))
@@ -258,6 +260,14 @@ void Instance::normalize(const api::PropInfo& p, Value& value) const {
         }
     } else if (name == "Color" && is_a("BasePart")) {
         if (auto* c = std::get_if<Color3>(&value)) *c = quantize_part_color(*c);
+    } else if (name == "ClockTime" && is_a("Lighting")) {
+        auto& h = std::get<double>(value);
+        h = normalize_clock_time(h);
+    } else if (name == "TimeOfDay" && is_a("Lighting")) {
+        auto& s = std::get<std::string>(value);
+        const auto h = parse_time_of_day(s);
+        if (!h) throw PropertyError{"TimeOfDay must be a time such as \"14:30:00\", not \"" + s + "\""};
+        s = format_time_of_day(*h);
     }
 }
 
@@ -267,6 +277,19 @@ const char* Instance::update_linked_property(std::string_view prop) {
     // BrickColor to the nearest named colour.
     // Name first: set is a hot path (cameras and physics write CFrame every
     // frame) and the class walk in is_a costs more than a string compare.
+    // Lighting's ClockTime (hours) and TimeOfDay ("HH:MM:SS") are two views
+    // of one clock; ClockTime is the one saved.
+    if ((prop == "ClockTime" || prop == "TimeOfDay") && is_a("Lighting")) {
+        const bool from_clock = prop == "ClockTime";
+        const char* other = from_clock ? "TimeOfDay" : "ClockTime";
+        Value v = from_clock ? Value{format_time_of_day(std::get<double>(values_.at("ClockTime")))}
+                             : Value{*parse_time_of_day(std::get<std::string>(values_.at("TimeOfDay")))};
+        const api::PropInfo& p = require_prop(other);
+        Value& slot = values_[p.name];
+        if (values_equal(slot, v)) return nullptr;
+        slot = std::move(v);
+        return p.name;
+    }
     if (prop != "BrickColor" && prop != "Color") return nullptr;
     if (!is_a("BasePart")) return nullptr;
     const char* other = nullptr;

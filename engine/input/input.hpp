@@ -32,6 +32,8 @@ class ScriptVM;
 
 namespace goblocks::input {
 
+class ActionSystem;  // input_actions.hpp: InputContext, InputAction, InputBinding
+
 // Enum.UserInputType numbers the host uses.
 namespace input_type {
 constexpr int32_t MouseButton1 = 0;
@@ -129,6 +131,9 @@ public:
     // Cancels whatever the action has held, as UnbindAction does.
     void cancel_action(const Action& a);
 
+    // ---- the Input Action System (input_actions.cpp) ----
+    ActionSystem& action_system() { return *action_system_; }
+
 private:
     explicit InputHost(script::ScriptVM& vm);
     struct Pad {
@@ -142,6 +147,8 @@ private:
     // priority first) and fires the UserInputService event.
     void fire(const std::shared_ptr<Instance>& obj, int32_t state);
     bool matches(const Action& a, const Instance& obj) const;
+    // Hands the input to the Input Action System and updates its actions.
+    void feed_action_system(const Instance& obj, int32_t state);
 
     script::ScriptVM* vm_;
     std::weak_ptr<int> vm_alive_;
@@ -154,6 +161,7 @@ private:
     std::map<std::pair<int32_t, int32_t>, std::shared_ptr<Instance>> objects_;
     std::vector<Action> actions_;
     uint64_t order_ = 0;
+    std::unique_ptr<ActionSystem> action_system_;
 };
 
 }  // namespace goblocks::input

@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<goblocks version="1" kind="model">
+  <Item class="KeyframeSequence" id="6861126636498b80f47d4f7ebf51b599">
+    <Properties/>
+    <Item class="Keyframe" id="6f69cb885be15ed3a5845cfcff8f2287">
+      <Properties/>
+      <Item class="Pose" id="d690f471f3b5aaaea53303dd9e0782a9">
+        <Properties>
+          <string name="Name">Arm</string>
+        </Properties>
+      </Item>
+    </Item>
+    <Item class="Keyframe" id="edd1340feb7f382d09fd52522d876b2c">
+      <Properties>
+        <float name="Time">1</float>
+      </Properties>
+      <Item class="Pose" id="a919a519b15cc25c4e80fff3978347d8">
+        <Properties>
+          <string name="Name">Arm</string>
+          <CFrame name="CFrame">0 2 0 1 0 0 0 1 0 0 0 1</CFrame>
+        </Properties>
+      </Item>
+      <Item class="KeyframeMarker" id="2215ee4f04ffc4e8497045a8ee1ccabb">
+        <Properties>
+          <string name="Name">Hit</string>
+          <string name="Value">bonk</string>
+        </Properties>
+      </Item>
+    </Item>
+  </Item>
+</goblocks>

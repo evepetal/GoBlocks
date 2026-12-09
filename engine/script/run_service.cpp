@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 
+#include "animation_api.hpp"
 #include "bindings.hpp"
 #include "luau_util.hpp"
 #include "script_vm.hpp"
@@ -135,6 +136,7 @@ void fire_pre_render(ScriptVM& vm, double dt) {
 void fire_pre_simulation(ScriptVM& vm, double time, double dt) {
     RunServiceState& s = state(vm);
     s.pre_animation.fire(dt);
+    step_animators(vm, dt);  // between PreAnimation and PreSimulation, as the frame order has it
     s.pre_simulation.fire(dt);
     s.stepped.fire(time, dt);
 }

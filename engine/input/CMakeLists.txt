@@ -3,7 +3,8 @@
 
 add_library(goblocks_input STATIC
     input_host.cpp
-    context_actions.cpp)
+    context_actions.cpp
+    input_actions.cpp)
 target_link_libraries(goblocks_input PUBLIC goblocks_core goblocks_script)
 if(MSVC)
     target_compile_options(goblocks_input PRIVATE /W4)

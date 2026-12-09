@@ -8,6 +8,7 @@
 
 #include "engine/characters/body_skin.hpp"
 #include "engine/core/instance.hpp"
+#include "engine/core/lighting.hpp"
 #include "engine/geometry/mesh_file.hpp"
 #include "engine/modeling/operation_data.hpp"
 #include "engine/modeling/solid_modeling.hpp"
@@ -397,22 +398,90 @@ GridPlane find_grid_plane(const Instance& workspace) {
     return g;
 }
 
+namespace {
+
+Vec3 rgb(const Instance& inst, const char* prop, Vec3 fallback) {
+    const Color3 c = get_or<Color3>(inst, prop, Color3{fallback.x, fallback.y, fallback.z});
+    return {c.r, c.g, c.b};
+}
+
+float clamped(const Instance& inst, const char* prop, float fallback, float lo, float hi) {
+    const float v = number(inst, prop, fallback);
+    return v >= lo ? (v <= hi ? v : hi) : lo;  // NaN becomes lo
+}
+
+const Instance* child_of_class(const Instance& parent, const char* class_name) {
+    for (const auto& c : parent.children())
+        if (c->is_a(class_name)) return c.get();
+    return nullptr;
+}
+
+float smooth(float edge0, float edge1, float x) {
+    const float t = std::clamp((x - edge0) / (edge1 - edge0), 0.0f, 1.0f);
+    return t * t * (3 - 2 * t);
+}
+
+}  // namespace
+
 SceneLighting read_lighting(const Instance* lighting) {
     SceneLighting l;
     if (!lighting) return l;
-    const Color3 a = get_or<Color3>(*lighting, "Ambient", Color3{0.27f, 0.27f, 0.27f});
-    const Color3 o = get_or<Color3>(*lighting, "OutdoorAmbient", Color3{0.27f, 0.27f, 0.27f});
-    l.ambient = {a.r, a.g, a.b};
-    l.outdoor_ambient = {o.r, o.g, o.b};
+    l.ambient = rgb(*lighting, "Ambient", l.ambient);
+    l.outdoor_ambient = rgb(*lighting, "OutdoorAmbient", l.outdoor_ambient);
+    l.color_shift_top = rgb(*lighting, "ColorShift_Top", l.color_shift_top);
+    l.color_shift_bottom = rgb(*lighting, "ColorShift_Bottom", l.color_shift_bottom);
     l.brightness = number(*lighting, "Brightness", 3);
+    l.exposure = std::exp2(clamped(*lighting, "ExposureCompensation", 0, -5, 5));
+    l.shadow_softness = clamped(*lighting, "ShadowSoftness", 0.2f, 0, 1);
     l.global_shadows = get_or<bool>(*lighting, "GlobalShadows", true);
-    // ClockTime 6 is sunrise in the east (+X), 12 is noon, 18 sunset in the
-    // west. The sun's path leans toward +Z so noon light is not straight down.
+
     const float clock = number(*lighting, "ClockTime", 14);
-    const float t = (clock - 6) / 12 * kPi;
-    Vec3 sun{std::cos(t), std::sin(t), 0.45f};
-    if (sun.y < 0.05f) sun.y = 0.05f;  // keep some light at night until the moon lands
-    l.sun_direction = normalize(sun);
+    const float latitude = number(*lighting, "GeographicLatitude", 0);
+    const goblocks::Vector3 sun = sun_direction(clock, latitude), moon = moon_direction(clock, latitude);
+    l.sun = {sun.x, sun.y, sun.z};
+    l.moon = {moon.x, moon.y, moon.z};
+    // Daylight fades in while the sun climbs from just below the horizon
+    // to just above it. The part light follows the sun by day and the moon
+    // by night, dimming to nothing at the swap so the shadows never jump.
+    l.day = smooth(-0.1f, 0.1f, l.sun.y);
+    if (l.day >= 0.5f) {
+        // Noon and sunrise colours, linear (sRGB 255,248,230 and 255,158,97).
+        const Vec3 white{1.0f, 0.935f, 0.79f}, low{1.0f, 0.35f, 0.12f};
+        const float high = smooth(0.0f, 0.4f, l.sun.y);
+        l.sun_direction = l.sun;
+        l.light_color = (low + (white - low) * high) * ((l.day - 0.5f) * 2);
+    } else {
+        l.sun_direction = l.moon;
+        // Pale blue moonlight, about a third as strong as the sun.
+        l.light_color = Vec3{0.27f, 0.35f, 0.69f} * (0.35f * (0.5f - l.day) * 2);
+    }
+    if (l.sun_direction.y < 0.05f) {  // a light below the ground (polar night): keep it just above
+        l.sun_direction.y = 0.05f;
+        l.sun_direction = normalize(l.sun_direction);
+    }
+
+    if (const Instance* sky = child_of_class(*lighting, "Sky")) {
+        l.celestial_bodies = get_or<bool>(*sky, "CelestialBodiesShown", true);
+        l.sun_angular_size = clamped(*sky, "SunAngularSize", 21, 0, 60);
+        l.moon_angular_size = clamped(*sky, "MoonAngularSize", 11, 0, 60);
+        l.star_count = int(clamped(*sky, "StarCount", 3000, 0, 5000));
+    }
+    if (const Instance* air = child_of_class(*lighting, "Atmosphere")) {
+        l.has_atmosphere = true;
+        SceneAtmosphere& a = l.atmosphere;
+        a.density = clamped(*air, "Density", 0.395f, 0, 1);
+        a.offset = clamped(*air, "Offset", 0, 0, 1);
+        a.haze = clamped(*air, "Haze", 0, 0, 10);
+        a.glare = clamped(*air, "Glare", 0, 0, 10);
+        a.start_distance = clamped(*air, "StartDistance", 0, 0, 1e9f);
+        a.color = rgb(*air, "Color", a.color);
+        a.decay = rgb(*air, "Decay", a.decay);
+    } else {
+        l.fog_color = rgb(*lighting, "FogColor", l.fog_color);
+        l.fog_start = number(*lighting, "FogStart", 0);
+        l.fog_end = number(*lighting, "FogEnd", 100000);
+        l.fog = l.fog_end < 100000 && l.fog_end > l.fog_start;  // the default end means no fog
+    }
     return l;
 }
 

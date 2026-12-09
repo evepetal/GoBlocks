@@ -210,6 +210,23 @@ class Model : PVInstance
   @Transform
   Scale float = 1 !nosave !noscript
 
+# Things a player carries (engine/backpack). A Tool lives in the player's
+# Backpack; equipping moves it into the character and welds its Handle to the
+# right hand (Humanoid:EquipTool).
+class BackpackItem : Model abstract
+  @Data
+  TextureId Content = ""
+
+class Tool : BackpackItem
+  @Behavior
+  CanBeDropped bool = true
+  Enabled bool = true
+  ManualActivationOnly bool = false
+  RequiresHandle bool = true
+  ToolTip string = ""
+  @Data
+  Grip CFrame = identity
+
 # ---------------------------------------------------------------- world
 
 class Workspace : Model service nocreate
@@ -275,15 +292,54 @@ class Sky : Instance
   SkyboxUp Content = ""
   SunTextureId Content = ""
   MoonTextureId Content = ""
+  SkyboxOrientation Vector3 = 0,0,0
 
+# Air between the camera and the sky. Defaults as measured in Studio
+# (research/studio-observations.md §3); ranges are applied where drawn.
 class Atmosphere : Instance
   @Appearance
   Density float = 0.395
   Offset float = 0
-  Color Color3 = 199,170,107
-  Decay Color3 = 92,60,13
+  Color Color3 = 200,170,108
+  Decay Color3 = 92,60,14
   Glare float = 0
   Haze float = 0
+  StartDistance float = 0
+
+# Post effects: children of Lighting (or of the current Camera) that change
+# the finished 3D image. Drawn by engine/render; defaults measured in Studio.
+class PostEffect : Instance abstract
+  @Behavior
+  Enabled bool = true
+
+class BloomEffect : PostEffect
+  @Appearance
+  Intensity float = 0.4
+  Size float = 24
+  Threshold float = 0.95
+
+class BlurEffect : PostEffect
+  @Appearance
+  Size float = 24
+
+class ColorCorrectionEffect : PostEffect
+  @Appearance
+  Brightness float = 0
+  Contrast float = 0
+  Saturation float = 0
+  TintColor Color3 = 255,255,255
+
+class DepthOfFieldEffect : PostEffect
+  @Appearance
+  FarIntensity float = 0.75
+  FocusDistance float = 0.05
+  InFocusRadius float = 10
+  NearIntensity float = 0.75
+
+class SunRaysEffect : PostEffect
+  @Appearance
+  Intensity float = 0.25
+  Spread float = 1
 
 class Light : Instance abstract
   @Appearance
@@ -475,6 +531,65 @@ class Humanoid : Instance
 
 # Finds instances by tag (engine/script/collection_service.cpp).
 class CollectionService : Instance service nocreate
+# ---------------------------------------------------------------- animation (engine/animation)
+# Defaults follow the Studio probe (studio-probes/results/class-defaults.md).
+
+# Points at a clip. AnimationId is a local file path (or file:// URL) of a
+# model file holding a KeyframeSequence; asset ids need Roblox's servers and
+# load nothing.
+class Animation : Instance
+  @Data
+  AnimationId Content = ""
+
+# Plays AnimationTracks on the rig it sits in: a Humanoid's or an
+# AnimationController's child, inside the character Model.
+class Animator : Instance
+
+# Stands in for a Humanoid on rigs that only animate.
+class AnimationController : Instance
+
+class AnimationClip : Instance abstract
+  @Behavior
+  Loop bool = true
+  Priority Enum.AnimationPriority = Action
+
+# A clip made of Keyframes; the Animation Editor saves these.
+class KeyframeSequence : AnimationClip
+
+class Keyframe : Instance
+  @Data
+  Time float = 0
+
+class PoseBase : Instance abstract
+  @Data
+  EasingDirection Enum.PoseEasingDirection = In
+  EasingStyle Enum.PoseEasingStyle = Linear
+  Weight float = 1
+
+# One joint's pose in a Keyframe. Named after the joint's Part1; nested
+# Poses follow the rig's part tree.
+class Pose : PoseBase
+  @Data
+  CFrame CFrame = identity
+
+# A named event on a Keyframe (AnimationTrack:GetMarkerReachedSignal).
+class KeyframeMarker : Instance
+  @Data
+  Value string = ""
+
+# Made by Animator:LoadAnimation; never saved. engine/animation keeps the
+# read-only values current while it plays.
+class AnimationTrack : Instance nocreate
+  @Data
+  Animation Ref<Animation> !ro !nosave
+  IsPlaying bool = false !ro !nosave
+  Length float = 0 !ro !nosave
+  Looped bool = false !nosave
+  Priority Enum.AnimationPriority = Action !nosave
+  Speed float = 1 !ro !nosave
+  TimePosition float = 0 !nosave
+  WeightCurrent float = 0 !ro !nosave
+  WeightTarget float = 1 !ro !nosave
 
 # Frame events and the context scripts run in (engine/script/run_service.cpp).
 class RunService : Instance service nocreate
@@ -574,6 +689,52 @@ class InputObject : Instance nocreate
   UserInputState Enum.UserInputState = None !nosave
   Position Vector3 = 0,0,0 !nosave
   Delta Vector3 = 0,0,0 !nosave
+
+# The Input Action System (engine/input/input_actions.cpp): an InputContext
+# holds InputActions, each InputAction holds the InputBindings that drive it.
+class InputContext : Instance
+  @Behavior
+  Enabled bool = true
+  Priority int = 1000
+  Sink bool = false
+
+class InputAction : Instance
+  @Data
+  DisplayName string = ""
+  @Behavior
+  Enabled bool = true
+  Type Enum.InputActionType = Bool
+  PreferredBinding Ref<InputBinding> = nil !ro !nosave
+
+# Deadzone (a NumberRange, which GoBlocks values cannot hold yet) is left
+# out: analog inputs use the default 0.1 to 1. UIButton and UIModifier are
+# kept for files but not acted on yet.
+class InputBinding : Instance
+  @Data
+  DisplayName string = ""
+  DisplayImage Content = ""
+  @Behavior
+  Type Enum.InputBindingType = Automatic
+  KeyCode Enum.KeyCode = None
+  Up Enum.KeyCode = None
+  Down Enum.KeyCode = None
+  Left Enum.KeyCode = None
+  Right Enum.KeyCode = None
+  Forward Enum.KeyCode = None
+  Backward Enum.KeyCode = None
+  PrimaryModifier Enum.KeyCode = None
+  SecondaryModifier Enum.KeyCode = None
+  UIButton Ref<GuiButton> = nil
+  UIModifier Ref<GuiButton> = nil
+  PointerIndex int = 0
+  @Tuning
+  PressedThreshold float = 0.5
+  ReleasedThreshold float = 0.2
+  ResponseCurve float = 1
+  Scale float = 1
+  Vector2Scale Vector2 = 1,1
+  Vector3Scale Vector3 = 1,1,1
+  ClampMagnitudeToOne bool = true
 
 # ---------------------------------------------------------------- sound
 
