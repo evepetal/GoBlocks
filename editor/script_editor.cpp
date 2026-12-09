@@ -10,10 +10,13 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <fstream>
 #include <memory>
+#include <sstream>
 
 #include "code_view.hpp"
 #include "editor.hpp"
+#include "paths.hpp"
 #include "style.hpp"
 
 namespace goblocks::editor {
@@ -37,10 +40,25 @@ void Editor::open_script(Instance* script) {
             t->just_opened = true;  // already open: bring it to the front
             return;
         }
+    if (!script_types_tried_) {
+        script_types_tried_ = true;
+        const std::filesystem::path file = data_dir() / "luau" / "members.d.luau";
+        std::ifstream in(file);
+        if (!in) {
+            log(LogLine::Warning, "Script type checking is off: " + file.string() + " is missing.");
+        } else {
+            std::stringstream text;
+            text << in.rdbuf();
+            script_types_ = std::make_unique<codeedit::ScriptAnalysis>(text.str());
+            for (const std::string& e : script_types_->load_errors())
+                log(LogLine::Warning, "Script type definitions: " + e);
+        }
+    }
     auto tab = std::make_unique<ScriptTab>();
     tab->script = script->shared_from_this();
     tab->source = source_of(*script);
     tab->view.buffer.reset(tab->source);
+    tab->view.types = script_types_.get();
     tab->view.focused = true;  // ready to type, as after a double-click in Studio
     script_tabs_.push_back(std::move(tab));
 }

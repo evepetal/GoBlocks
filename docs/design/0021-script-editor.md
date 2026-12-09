@@ -1,6 +1,6 @@
 # 0021: Script editor
 
-- **Status:** Accepted (step 1 in this pull request; step 2 below)
+- **Status:** Accepted (step 1 in PR 121; step 2 in the PR that adds its section)
 - **Module:** `engine/codeedit` (new) and `editor/` (script tabs)
 - **Pull request:** see the PR that adds this note
 
@@ -71,15 +71,43 @@ typing). The look and colours are GoBlocks' own.
 - **Re-analyse the whole text on each change.** Simple and fast enough for
   normal scripts; incremental lexing can come if profiling shows a need.
 
-## Step 2: types, hover and methods (next pull request)
+## Step 2: types, hover and methods
 
-Link `Luau.Analysis` (MIT, part of the same Luau release) and feed it a
-GoBlocks definitions file built from the class database at start-up. That
-gives type errors, hover types, and completions for methods and events
-(`part:` and `part.Touched`). The class database has no methods or events
-yet, so this needs a member list first: either new lines in
-`api/classes.gbapi` (engine/core, needs that module's owner), or a list
-read from the script bindings. Until then `:` offers nothing.
+`engine/codeedit/luau_types.cpp` links `Luau.Analysis` and `Luau.Config`
+(MIT, from the same Luau release as the runtime) and gives each tab type
+errors, lint warnings, hover types and completions that know types
+(`part:` lists Part's methods, `part.Touc` finds `Touched`).
+
+- **Definitions.** Luau needs a definitions file saying what scripts can
+  see. `ScriptAnalysis::build_definitions` makes it at start-up from two
+  places: the class database (every class, property, enum and service)
+  and `assets/luau/members.d.luau`, written by hand, for what the database
+  does not hold: data types (Vector3, CFrame...), global functions, and the
+  methods and events of classes. A class block in that file is merged into
+  the generated class. `game:GetService("X")` and `Instance.new("X")` get
+  one overload per class, so the result has the right type.
+- **The member list stays honest.** `editor_headless` runs every method
+  and event that `members.d.luau` lists in Play on both server and client,
+  and fails if one is missing, so suggestions never offer a call that
+  fails. Plugin-only classes (Selection, ChangeHistoryService) are left
+  out, as game scripts cannot use them.
+- **Nonstrict by default**, as in the reference engine; `--!strict` at the
+  top turns on strict mode. Some old-solver errors are dropped because
+  they reject working code:
+  - an unknown member of an Instance (`workspace.Baseplate` is a child,
+    known only at run time), unless strict;
+  - `==` between two different classes (`hit.Parent == workspace`): Luau
+    gives every declared class its own metatable and refuses the compare;
+  - "cannot be compared with" between remembered literal values, unless
+    strict (the old solver keeps a property's assigned value across calls).
+- **Paced.** Type checking is too slow for every key press (about 150 ms
+  for a 100-line script in a sanitizer debug build), so it runs once typing has
+  paused for 0.3 s, and the last results stay until then. Completions ask
+  Luau each time a word is typed, and add luau_assist's suggestions (real
+  children of the place) that Luau does not know.
+- **Loading** the definitions takes a moment, so it happens when the first
+  script opens. If `members.d.luau` is missing, tabs fall back to step 1's
+  checks and the Output says so.
 
 ## How it is tested
 
@@ -89,11 +117,18 @@ read from the script bindings. Until then `:` offers nothing.
   class-name strings, properties and real children.
 - `editor_headless` (`editor/self_test.cpp`): opens a script tab, edits it,
   checks the error and warning show, that the edit is one undo step that
-  the tab follows, and that deleting the script closes its tab.
+  the tab follows, and that deleting the script closes its tab. It also
+  checks every member in `members.d.luau` exists in Play.
+- `tests/test_codeedit.cpp` also loads the real definitions (no load
+  errors), checks sample scripts for type errors, and asks for method,
+  event and data-type completions and hover types.
 
 ## Open questions
 
-- Methods and events in completions, hover types and type errors (step 2).
+- `members.d.luau` is kept by hand: a new engine method needs a line there
+  (editor_headless only catches lines for methods that do not exist).
+- Data types' methods (Vector3, CFrame) are not checked against the
+  runtime yet.
 - Mouse picking in the completion list (keyboard only for now).
 - Ctrl+S and F5 do not work while a script tab has the keyboard, because
   the editor's shortcuts pause during text input; the shortcuts work owns

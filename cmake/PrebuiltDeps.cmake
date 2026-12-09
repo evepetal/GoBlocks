@@ -61,14 +61,17 @@ if(GOBLOCKS_DEPS_BUNDLE)
     goblocks_prebuilt_library(SDL3::SDL3-static libSDL3.a ${bundle}/include/sdl3)
     set_target_properties(SDL3::SDL3-static PROPERTIES INTERFACE_LINK_LIBRARIES m)
 
-    # Luau: five libraries, linked the way Luau's own CMakeLists links them
-    # (plus Bytecode -> Ast, see cmake/Luau.cmake).
-    foreach(part Common Ast Bytecode Compiler VM)
+    # Luau: seven libraries, linked the way Luau's own CMakeLists links them
+    # (plus Bytecode -> Ast, see cmake/Luau.cmake). Config and Analysis are
+    # the script editor's type checker (engine/codeedit).
+    foreach(part Common Ast Bytecode Compiler VM Config Analysis)
         goblocks_prebuilt_library(Luau.${part} libLuau.${part}.a ${bundle}/include/luau/${part})
     endforeach()
     set_target_properties(Luau.Ast Luau.VM PROPERTIES INTERFACE_LINK_LIBRARIES Luau.Common)
     set_target_properties(Luau.Bytecode PROPERTIES INTERFACE_LINK_LIBRARIES "Luau.Common;Luau.Ast")
     set_target_properties(Luau.Compiler PROPERTIES INTERFACE_LINK_LIBRARIES "Luau.Ast;Luau.Bytecode")
+    set_target_properties(Luau.Config PROPERTIES INTERFACE_LINK_LIBRARIES "Luau.Ast;Luau.Compiler;Luau.VM")
+    set_target_properties(Luau.Analysis PROPERTIES INTERFACE_LINK_LIBRARIES "Luau.Ast;Luau.Config;Luau.Compiler;Luau.VM")
 
     goblocks_prebuilt_library(Jolt libJolt.a ${bundle}/include/jolt)
     set_target_properties(Jolt PROPERTIES

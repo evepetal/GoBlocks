@@ -17,6 +17,7 @@
 #include <string>
 
 #include "code_view.hpp"
+#include "paths.hpp"
 #include "style.hpp"
 
 #include <SDL3/SDL.h>
@@ -28,6 +29,68 @@ int count_parts(Instance* root) {
     int n = root->is_a("BasePart");
     for (const auto& c : root->children()) n += count_parts(c.get());
     return n;
+}
+
+// A script that prints "missing <Class>.<member>" for each method and
+// event members.d.luau lists (it tells the script editor what classes
+// have) that a running script cannot find. Data types are not covered.
+std::string members_check_script(const std::filesystem::path& members_file, int& listed) {
+    std::ifstream in(members_file);
+    const Reflection& r = Reflection::get();
+    // An object of the class to look in: the service, a new one, or for a
+    // base class such as BasePart the first class made from it.
+    auto concrete = [&](const std::string& cls) -> std::string {
+        const api::ClassInfo* c = r.find_class(cls);
+        if (c && !(c->flags & (api::Abstract | api::NoCreate))) return cls;
+        for (const api::ClassInfo& k : r.classes())
+            if (!(k.flags & (api::Abstract | api::NoCreate)) && r.is_a(k, cls) && !r.is_excluded(k.name)) return k.name;
+        return cls;
+    };
+    std::string script = R"(
+        local function get(className)
+            if className == "DataModel" then return game end
+            -- Classes a script only gets from another object.
+            if className == "Player" then
+                local players = game:GetService("Players")
+                return players.LocalPlayer or players:GetPlayers()[1]
+            end
+            if className == "DataStore" or className == "GlobalDataStore" then
+                return game:GetService("DataStoreService"):GetDataStore("MembersCheck")
+            end
+            if className == "AnimationTrack" then
+                local animator = Instance.new("Animator")
+                animator.Parent = workspace  -- it loads only inside the game
+                return animator:LoadAnimation(Instance.new("Animation"))
+            end
+            local ok, service = pcall(game.GetService, game, className)
+            if ok and service then return service end
+            return Instance.new(className)
+        end
+        local function has(className, member)
+            local ok, value = pcall(function() return get(className)[member] end)
+            if not ok or value == nil then print("missing " .. className .. "." .. member) end
+        end
+    )";
+    std::string line, cls;
+    listed = 0;
+    while (std::getline(in, line)) {
+        const std::string head = "declare extern type ";
+        if (line.rfind(head, 0) == 0) {
+            const std::string name = line.substr(head.size(), line.find(' ', head.size()) - head.size());
+            cls = r.find_class(name) ? concrete(name) : "";
+            continue;
+        }
+        if (line == "end") cls.clear();
+        const size_t at = line.find_first_not_of(' ');
+        if (cls.empty() || at == std::string::npos || line.compare(at, 2, "--") == 0) continue;
+        std::string member;
+        if (line.compare(at, 9, "function ") == 0) member = line.substr(at + 9, line.find('(') - at - 9);
+        else if (line.find(": RBXScriptSignal") != std::string::npos) member = line.substr(at, line.find(':') - at);
+        if (member.empty() || member.rfind("__", 0) == 0) continue;
+        script += "has(\"" + cls + "\", \"" + member + "\")\n";
+        ++listed;
+    }
+    return script;
 }
 
 }  // namespace
@@ -412,10 +475,13 @@ int Editor::run_self_test() {
         check(script_tabs_.size() == 1 && script_typing(), "script tab has the keyboard");
         CodeView& view = script_tabs_[0]->view;
         view.buffer.select_all();
-        view.buffer.insert("print(1)\nif x then");  // unknown x, missing end: a warning and an error
+        view.buffer.insert("local unused = 1\nif x then");  // missing end: an error; unused local: a warning
         // Normally the key handler reports the change; set it as it would.
         script->set("Source", view.buffer.text(), Access::Engine);
         script_tabs_[0]->source = view.buffer.text();
+        frame();
+        check(view.types && view.typed_version != view.buffer.version(), "type checking waits for a pause in typing");
+        view.changed_at = -1;  // as if the pause has passed
         frame();
         bool error = false, warning = false;
         for (auto& d : view.diagnostics) (d.error ? error : warning) = true;
@@ -489,6 +555,30 @@ int Editor::run_self_test() {
             bool invoked = false;
             for (const LogLine& l : log_) invoked |= l.text == "remote function 42";
             check(invoked, "a RemoteFunction call returns the server's answer");
+        }
+        {
+            // What the script editor suggests is really there: each member
+            // members.d.luau lists exists on the server or the client.
+            int listed = 0;
+            const std::string script = members_check_script(data_dir() / "luau" / "members.d.luau", listed);
+            auto missing_on = [&](script::ScriptRunner& side) {
+                std::vector<std::string> out;
+                const size_t from = log_.size();
+                side.vm().run_source(script, "MembersCheck");
+                for (size_t i = from; i < log_.size(); ++i)
+                    if (log_[i].text.rfind("missing ", 0) == 0) out.push_back(log_[i].text);
+                log_.resize(from);  // keep the output panel clean
+                return out;
+            };
+            const std::vector<std::string> server = missing_on(*server_scripts_);
+            const std::vector<std::string> client = missing_on(*client_scripts_);
+            int both = 0;
+            for (const std::string& m : server)
+                if (std::find(client.begin(), client.end(), m) != client.end()) {
+                    std::fprintf(stderr, "members.d.luau: %s\n", m.c_str());
+                    ++both;
+                }
+            check(listed > 100 && both == 0, "every method and event the script editor suggests exists");
         }
         {
             // Player input reaches the client's scripts (engine/input).

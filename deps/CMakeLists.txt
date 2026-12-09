@@ -28,7 +28,7 @@ include(${GOBLOCKS_CMAKE}/FormatDependencies.cmake)
 
 set(BUNDLED_TARGETS
     SDL3-static
-    Luau.Common Luau.Ast Luau.Bytecode Luau.Compiler Luau.VM
+    Luau.Common Luau.Ast Luau.Bytecode Luau.Compiler Luau.VM Luau.Config Luau.Analysis
     Jolt manifold goblocks_lz4 goblocks_zstd)
 
 # Some of these are EXCLUDE_FROM_ALL; this makes a plain build build them.
@@ -43,7 +43,7 @@ endforeach()
 # Headers, one folder per library.
 install(DIRECTORY ${sdl3_SOURCE_DIR}/include/SDL3 ${sdl3_BINARY_DIR}/include-revision/SDL3
         DESTINATION include/sdl3)
-foreach(part Common Ast Bytecode Compiler VM)
+foreach(part Common Ast Bytecode Compiler VM Config Analysis)
     install(DIRECTORY ${luau_SOURCE_DIR}/${part}/include/ DESTINATION include/luau/${part})
 endforeach()
 install(DIRECTORY ${joltphysics_SOURCE_DIR}/Jolt DESTINATION include/jolt

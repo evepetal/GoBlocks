@@ -62,7 +62,7 @@ SOFTWARE.
 
 ## Luau
 
-Luau 0.749, https://github.com/luau-lang/luau, used under the MIT licence. It is compiled into the goblocks program.
+Luau 0.749, https://github.com/luau-lang/luau, used under the MIT licence. It is compiled into the goblocks program: the VM and compiler run scripts, and the Analysis library type-checks them in the script editor.
 
 ```
 MIT License

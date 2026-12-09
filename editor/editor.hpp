@@ -350,6 +350,11 @@ private:
     // still needs the history its recording belongs to.
     tools::ToolController tools_;
 
+    // The type checker for script tabs, made when the first script opens
+    // (loading its definitions takes a moment). Null if they are missing.
+    std::unique_ptr<codeedit::ScriptAnalysis> script_types_;
+    bool script_types_tried_ = false;
+    // After script_types_, so tabs (which point at it) go first.
     std::vector<std::unique_ptr<ScriptTab>> script_tabs_;
 
     std::vector<LogLine> log_;

@@ -103,14 +103,38 @@ void squiggle(ImDrawList* dl, float x0, float x1, float y, ImU32 colour) {
 void analyse(CodeView& v) {
     const std::string text = v.buffer.text();
     v.tokens = codeedit::colour_luau(text);
-    v.diagnostics = codeedit::check_luau(text);
+    if (!v.types) v.diagnostics = codeedit::check_luau(text);
+    v.changed_at = ImGui::GetTime();
+    v.hover_asked = false;
     v.widest_line = 0;
     for (const std::string& line : v.buffer.lines()) v.widest_line = std::max(v.widest_line, x_at(line, int(line.size())));
     v.analysed_version = v.buffer.version();
 }
 
+// Runs the type checker once typing has paused (or at once, the first time).
+void type_check(CodeView& v) {
+    constexpr double kPause = 0.3;  // seconds
+    if (!v.types || v.typed_version == v.buffer.version()) return;
+    if (v.typed_version >= 0 && ImGui::GetTime() - v.changed_at < kPause) return;
+    v.diagnostics = v.types->check(v.buffer.text());
+    v.typed_version = v.buffer.version();
+}
+
 void update_completions(CodeView& v, const Instance* script) {
     v.completions = codeedit::complete_luau(v.buffer.lines(), v.buffer.cursor(), script);
+    if (v.types) {
+        // Luau's suggestions know types (methods of a Part, fields of a
+        // Vector3); luau_assist's add the place's real children. Same word
+        // from both: keep Luau's, which shows the type.
+        codeedit::Completions typed = v.types->complete(v.buffer.text(), v.buffer.cursor());
+        for (codeedit::Completion& c : v.completions.items)
+            if (std::none_of(typed.items.begin(), typed.items.end(), [&](const codeedit::Completion& t) { return t.text == c.text; }))
+                typed.items.push_back(std::move(c));
+        typed.from = v.completions.from;  // the same word; luau_assist also knows where strings start
+        std::stable_sort(typed.items.begin(), typed.items.end(),
+                         [](const codeedit::Completion& a, const codeedit::Completion& b) { return a.text < b.text; });
+        v.completions = std::move(typed);
+    }
     v.completing = !v.completions.items.empty();
     v.pick = 0;
 }
@@ -201,6 +225,7 @@ bool handle_keys(CodeView& v, bool read_only, const Instance* script, int page_l
 bool draw_code_view(const char* id, CodeView& v, bool read_only, const Instance* script) {
     codeedit::TextBuffer& b = v.buffer;
     if (v.analysed_version != b.version()) analyse(v);
+    type_check(v);
 
     ImGui::PushStyleColor(ImGuiCol_ChildBg, rgb(26, 28, 33));
     ImGui::BeginChild(id, ImVec2(0, 0), ImGuiChildFlags_None,
@@ -296,6 +321,7 @@ bool draw_code_view(const char* id, CodeView& v, bool read_only, const Instance*
 
     // Errors and warnings: a wavy underline, with the message on hover.
     const Pos mouse = hovered ? pos_at_mouse() : Pos{-1, -1};
+    bool on_message = false;
     for (const codeedit::Diagnostic& d : v.diagnostics) {
         if (d.begin.line < first || d.begin.line > last || d.begin.line >= int(lines.size())) continue;
         const std::string& s = lines[d.begin.line];
@@ -305,8 +331,24 @@ bool draw_code_view(const char* id, CodeView& v, bool read_only, const Instance*
         if (x1 - x0 < space_w) x1 = x0 + space_w;  // an error at the end of a line still shows
         const float y = origin.y + (d.begin.line + 1) * line_h - 2;
         squiggle(dl, origin.x + x0, origin.x + x1, y, ImGui::GetColorU32(d.error ? kError : kWarn));
-        if (mouse.line == d.begin.line && mouse.col >= c0 && mouse.col <= std::max(c1, c0 + 1))
+        if (mouse.line == d.begin.line && mouse.col >= c0 && mouse.col <= std::max(c1, c0 + 1)) {
             ImGui::SetTooltip("%s", d.message.c_str());
+            on_message = true;
+        }
+    }
+
+    // Resting the mouse on a name shows its type, unless an error is shown there.
+    if (v.types && hovered && !on_message && mouse.line >= 0 && !ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+        constexpr double kRest = 0.5;  // seconds
+        if (!(mouse == v.hover_at)) {
+            v.hover_at = mouse;
+            v.hover_since = ImGui::GetTime();
+            v.hover_asked = false;
+        } else if (!v.hover_asked && ImGui::GetTime() - v.hover_since > kRest) {
+            v.hover_type = v.types->type_at(b.text(), mouse);
+            v.hover_asked = true;
+        }
+        if (v.hover_asked && !v.hover_type.empty()) ImGui::SetTooltip("%s", v.hover_type.c_str());
     }
 
     // The cursor, blinking, and where a system input method should appear.

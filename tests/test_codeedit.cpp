@@ -1,10 +1,13 @@
 // engine/codeedit: typing into a TextBuffer, and the colours, errors and
 // completions the script editor shows for Luau.
 #include <algorithm>
+#include <fstream>
+#include <sstream>
 #include <string>
 
 #include "check.hpp"
 #include "engine/codeedit/luau_assist.hpp"
+#include "engine/codeedit/luau_types.hpp"
 #include "engine/codeedit/text_buffer.hpp"
 #include "engine/core/instance.hpp"
 
@@ -203,12 +206,67 @@ static void test_edge_cases() {
     CHECK(b.text() == "abce");
 }
 
+static std::string members_file() {
+    std::ifstream in(std::string(GOBLOCKS_SOURCE_DIR) + "/assets/luau/members.d.luau");
+    std::stringstream ss;
+    ss << in.rdbuf();
+    return ss.str();
+}
+
+static void test_types() {
+    const std::string members = members_file();
+    CHECK(!members.empty());
+    ScriptAnalysis a(members);
+    for (const std::string& e : a.load_errors()) std::fprintf(stderr, "definitions: %s\n", e.c_str());
+    CHECK(a.load_errors().empty());
+
+    auto errors = [&](const std::string& src) {
+        int n = 0;
+        for (auto& d : a.check(src)) n += d.error;
+        return n;
+    };
+    // Real code checks clean; children of instances are fine in nonstrict.
+    CHECK(errors("local p = Instance.new(\"Part\")\np.Anchored = true\np.Position = Vector3.new(1, 2, 3)\n"
+                 "p.Parent = workspace\nprint(workspace.Baseplate.Name)\n"
+                 "game:GetService(\"RunService\").Heartbeat:Connect(function(dt) print(dt) end)\n"
+                 "p.Material = Enum.Material.Neon\nlocal c = p.CFrame * CFrame.Angles(0, math.rad(90), 0)\n") == 0);
+    // Wrong types and unknown globals are errors.
+    CHECK(errors("--!strict\nlocal p = Instance.new(\"Part\")\np.Anchored = 5") == 1);
+    CHECK(errors("print(nope)") == 1);
+    // In strict mode an unknown child is reported.
+    CHECK(errors("--!strict\nprint(workspace.Baseplate)") == 1);
+    // Lints are warnings.
+    bool unused = false;
+    for (auto& d : a.check("local unusedThing = 1"))
+        if (!d.error && d.message.find("unusedThing") != std::string::npos) unused = true;
+    CHECK(unused);
+
+    // Methods after ':', with types.
+    auto has_member = [&](const std::string& src, const std::string& name) {
+        TextBuffer b(src);
+        b.select_all();
+        b.right(false, false);
+        Completions c = a.complete(src, b.cursor());
+        return std::any_of(c.items.begin(), c.items.end(), [&](const Completion& i) { return i.text == name; });
+    };
+    CHECK(has_member("local p = Instance.new(\"Part\")\np:FindFirst", "FindFirstChild"));
+    CHECK(!has_member("local p = Instance.new(\"Part\")\np:", "Anchored"));  // properties are not methods
+    CHECK(has_member("local p = Instance.new(\"Part\")\np.Touc", "Touched"));
+    CHECK(has_member("local v = Vector3.new()\nv.Magn", "Magnitude"));
+    CHECK(has_member("game:GetService(\"Players\").Local", "LocalPlayer"));
+
+    // Hover types.
+    CHECK(a.type_at("local p = Instance.new(\"Part\")", Pos{0, 6}) == "Part");
+    CHECK(a.type_at("local v = Vector3.new(1, 2, 3).Magnitude", Pos{0, 6}) == "number");
+}
+
 int main() {
     test_typing();
     test_colours();
     test_diagnostics();
     test_completions();
     test_edge_cases();
+    test_types();
     if (failures == 0) std::printf("codeedit: all checks passed\n");
     return failures;
 }

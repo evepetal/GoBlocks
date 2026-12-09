@@ -334,6 +334,7 @@ install(FILES packaging/${GOBLOCKS_APP_ID}.svg
 
 install(DIRECTORY assets/icons/lucide/ DESTINATION ${CMAKE_INSTALL_DATADIR}/goblocks/icons/lucide)
 install(FILES assets/icons/icons.map DESTINATION ${CMAKE_INSTALL_DATADIR}/goblocks/icons)
+install(FILES assets/luau/members.d.luau DESTINATION ${CMAKE_INSTALL_DATADIR}/goblocks/luau)
 
 # Flatpak picks up licences from share/licenses/<app id>/.
 install(FILES LICENSE THIRD_PARTY_NOTICES.md
@@ -366,6 +367,7 @@ if(GOBLOCKS_BUILD_TESTS)
     add_test(NAME characters COMMAND test_characters)
     add_executable(test_codeedit tests/test_codeedit.cpp)
     target_link_libraries(test_codeedit PRIVATE goblocks_codeedit)
+    target_compile_definitions(test_codeedit PRIVATE GOBLOCKS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
     goblocks_warnings(test_codeedit)
     add_test(NAME codeedit COMMAND test_codeedit)
 
