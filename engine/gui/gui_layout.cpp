@@ -753,6 +753,12 @@ Box place(const UDim2& position, const UDim2& size, const Vector2& anchor, int32
     return b;
 }
 
+GuiDrawList build_layer(Instance& layer, Vector2 canvas, TextEngine* text, ImageCache* images) {
+    GuiDrawList out;
+    Builder(out, text, images).screen_gui(layer, canvas);
+    return out;
+}
+
 GuiDrawList build_gui(const Instance& root, Vector2 screen_size, TextEngine* text, ImageCache* images) {
     std::vector<Instance*> screens;
     for (const auto& c : root.children())

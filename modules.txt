@@ -100,10 +100,10 @@ module engine/modeling
   tests solid_modeling contract_shapes
 
 module engine/characters
-  about Character rigs: the Blocky and Jointed presets and Jointed mesh deformation.
+  about Character rigs: the Blocky and Jointed presets and Jointed mesh deformation, the default character, Humanoid states, death and respawn.
   uses engine/core engine/geometry engine/physics  # physics: the character_play test only
-  public rig_presets.hpp body_skin.hpp spawn.hpp humanoid_controller.hpp follow_camera.hpp
-  tests characters character_play
+  public rig_presets.hpp body_skin.hpp spawn.hpp humanoid_controller.hpp follow_camera.hpp humanoid_state.hpp respawn.hpp
+  tests characters character_play humanoid
 
 module engine/gui
   about The on-screen interface: lays out ScreenGuis into rectangles and text to draw.

@@ -711,6 +711,18 @@ current CFrames (linear blend skinning with the parts as bones), and
 moves to the GPU and bends the skins there (`docs/design/0007-skinned-mesh-rendering.md`).
 Files do not store skins yet. Design: `docs/design/0005-rig-presets.md`.
 
+Humanoid states, health and death (`humanoid_state.hpp`): `update_state`
+runs once per Play step per Humanoid. It clamps Health, moves the
+Humanoid to `next_state` (a plain function of its properties and a
+`StateInputs` struct the caller fills from physics: on floor, vertical and
+horizontal speed), and on death breaks the body's joints. The state is
+kept in engine-only Humanoid properties (`State`, `DisabledStates`,
+`RunSpeed`) that scripts cannot read, so the client world gets it through
+the replicator; `engine/script/humanoid_api.cpp` turns their changes into
+`StateChanged`, `Died`, `Running` and the other events. `Respawner`
+(`respawn.hpp`) gives a dead player a new character after
+`Players.RespawnTime`, through a spawn callback. Design:
+`docs/design/0017-humanoid-states.md`.
 The default character in Play lives here too. When Play starts, the editor
 calls `spawn_character` for the joined player (in the server world, before
 the client world is copied from it). Each step, before physics runs,
@@ -755,8 +767,12 @@ by the shader from a radius and band width on each quad. While playing,
 `write_absolute` fills in the read-only `Absolute*`, `TextBounds` and
 `TextFits` properties (and each layout's `AbsoluteContentSize`), and the
 mouse wheel scrolls ScrollingFrames (`scroll_at`). Button and text input
-come next. Design: `docs/design/0009-gui-objects.md`, layouts
-`docs/design/0014-gui-layouts.md`.
+come next. `build_world_gui` lays out `BillboardGui`s and `SurfaceGui`s
+on canvases of their own and says where each goes in the world; the
+renderer draws them with the same shader through a matrix, after the
+scene. Design: `docs/design/0009-gui-objects.md`, layouts
+`docs/design/0014-gui-layouts.md`, world interfaces
+`docs/design/0017-world-gui.md`.
 
 ## Player input (`engine/input`)
 
