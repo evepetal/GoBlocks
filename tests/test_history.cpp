@@ -113,8 +113,13 @@ static void test_coalescing_and_waypoint_rules() {
     CHECK(h.pending().empty());
 
     // Derived (nosave) and read-only properties are not recorded.
-    part->set("Position", Vector3{1, 2, 3}, Access::Engine);
+    part->set("LocalTransparencyModifier", 0.5, Access::Engine);
     CHECK(h.pending().empty());
+    // Position is nosave too, but it moves CFrame, which is recorded.
+    part->set("Position", Vector3{1, 2, 3}, Access::Engine);
+    CHECK(h.pending().size() == 1);
+    h.set_waypoint("Move");
+    CHECK(h.undo());
 
     // Disabled history records nothing.
     h.set_enabled(false);

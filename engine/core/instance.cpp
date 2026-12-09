@@ -3,6 +3,8 @@
 #include "brickcolor.hpp"
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <utility>
 
 namespace goblocks {
@@ -188,6 +190,8 @@ void Instance::set(std::string_view prop, Value value, Access access) {
     // Store the linked property before any handler runs, so handlers never
     // see the two halves disagree; then announce what actually changed.
     const char* linked = update_linked_property(p.name);
+    const char* pose[2] = {nullptr, nullptr};
+    update_pose_links(p.name, pose);
     // A handler of the first event may drop the last reference to this
     // instance; hold one until the second event has fired too.
     std::shared_ptr<Instance> keep_alive = shared_from_this();
@@ -200,6 +204,8 @@ void Instance::set(std::string_view prop, Value value, Access access) {
     }
     if (changed) fire_property_changed(p.name);
     if (linked) fire_property_changed(linked);
+    for (const char* name : pose)
+        if (name) fire_property_changed(name);
 }
 
 void Instance::normalize(const api::PropInfo& p, Value& value) const {
@@ -251,6 +257,61 @@ const char* Instance::update_linked_property(std::string_view prop) {
     if (values_equal(slot, v)) return nullptr;
     slot = std::move(v);
     return p.name;
+}
+
+namespace {
+
+constexpr float kDegrees = 57.29577951308232f;
+
+// Orientation is the part's rotation as Y, X, Z angles in degrees, applied
+// as R = Ry * Rx * Rz (the same order CFrame.fromOrientation uses). The
+// matrix is row-major: rot[3 * row + column].
+Vector3 orientation_of(const CFrame& cf) {
+    const auto& m = cf.rot;
+    float x = std::asin(std::fmax(-1.f, std::fmin(1.f, -m[5])));
+    float y = std::atan2(m[2], m[8]);
+    float z = std::atan2(m[3], m[4]);
+    return {x * kDegrees, y * kDegrees, z * kDegrees};
+}
+
+std::array<float, 9> rotation_from_orientation(const Vector3& deg) {
+    float rx = deg.x / kDegrees, ry = deg.y / kDegrees, rz = deg.z / kDegrees;
+    float cx = std::cos(rx), sx = std::sin(rx), cy = std::cos(ry), sy = std::sin(ry);
+    float cz = std::cos(rz), sz = std::sin(rz);
+    // Ry * Rx * Rz written out.
+    return {cy * cz + sy * sx * sz, -cy * sz + sy * sx * cz, sy * cx,
+            cx * sz,                cx * cz,                 -sx,
+            -sy * cz + cy * sx * sz, sy * sz + cy * sx * cz, cy * cx};
+}
+
+}  // namespace
+
+void Instance::update_pose_links(std::string_view prop, const char* (&changed)[2]) {
+    // Name first: CFrame is written every frame by physics and cameras.
+    if (prop != "CFrame" && prop != "Position" && prop != "Orientation") return;
+    if (!is_a("BasePart") && !is_a("Attachment")) return;
+    CFrame cf = std::get<CFrame>(values_.at("CFrame"));
+    Value* position = &values_.at("Position");
+    Value* orientation = &values_.at("Orientation");
+    int n = 0;
+    if (prop == "Position") {
+        cf.pos = std::get<Vector3>(*position);
+        values_["CFrame"] = cf;
+        changed[n++] = "CFrame";
+    } else if (prop == "Orientation") {
+        cf.rot = rotation_from_orientation(std::get<Vector3>(*orientation));
+        values_["CFrame"] = cf;
+        changed[n++] = "CFrame";
+        // Read back the normalised angles, as Studio shows them.
+        Value norm = orientation_of(cf);
+        if (!values_equal(*orientation, norm, 1e-4)) {
+            *orientation = norm;
+        }
+    } else {  // CFrame
+        Value pos = cf.pos, ori = orientation_of(cf);
+        if (!values_equal(*position, pos)) { *position = pos; changed[n++] = "Position"; }
+        if (!values_equal(*orientation, ori, 1e-4)) { *orientation = ori; changed[n++] = "Orientation"; }
+    }
 }
 
 std::vector<const api::PropInfo*> Instance::modified_properties() const {

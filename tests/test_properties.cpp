@@ -108,9 +108,9 @@ int main() {
     auto p2 = Instance::create("Part");
     CHECK(p2->modified_properties().empty());
     p2->set("Transparency", 0.5);
-    p2->set("Position", Vector3{1, 2, 3});  // nosave: derived from CFrame
+    p2->set("Position", Vector3{1, 2, 3});  // nosave itself, but moves CFrame, which is saved
     auto mod = p2->modified_properties();
-    CHECK(mod.size() == 1 && std::string(mod[0]->name) == "Transparency");
+    CHECK(mod.size() == 2 && std::string(mod[0]->name) == "Transparency" && std::string(mod[1]->name) == "CFrame");
 
     // Every creatable class can be built and every default parses.
     const Reflection& r = Reflection::get();
@@ -136,6 +136,29 @@ int main() {
     CHECK(!r.find_global("loadstring") && r.excluded_global_reason("loadstring"));
     CHECK(!r.find_global("CatalogSearchParams") && r.excluded_global_reason("CatalogSearchParams"));
     CHECK(!r.find_global("io") && !r.excluded_global_reason("game"));
+
+    // CFrame, Position and Orientation stay in step on parts.
+    {
+        auto pt = Instance::create("Part");
+        std::vector<std::string> fired;
+        pt->changed().connect([&](const std::string& n) { fired.push_back(n); });
+        pt->set("Position", Vector3{1, 2, 3});
+        CHECK((fired == std::vector<std::string>{"Position", "CFrame"}));
+        auto cf = std::get<CFrame>(pt->get("CFrame"));
+        CHECK(cf.pos.x == 1 && cf.pos.y == 2 && cf.pos.z == 3);
+        fired.clear();
+        pt->set("Orientation", Vector3{0, 90, 0});  // a quarter turn about Y
+        CHECK((fired == std::vector<std::string>{"Orientation", "CFrame"}));
+        cf = std::get<CFrame>(pt->get("CFrame"));
+        CHECK(std::fabs(cf.rot[2] - 1.f) < 1e-5f && std::fabs(cf.rot[6] + 1.f) < 1e-5f);
+        CHECK(cf.pos.x == 1);  // position untouched
+        fired.clear();
+        pt->set("CFrame", CFrame{{7, 8, 9}, {1, 0, 0, 0, 1, 0, 0, 0, 1}});
+        auto pos = std::get<Vector3>(pt->get("Position"));
+        auto ori = std::get<Vector3>(pt->get("Orientation"));
+        CHECK(pos.x == 7 && pos.z == 9 && std::fabs(ori.y) < 1e-4f);
+        CHECK((fired == std::vector<std::string>{"CFrame", "Position", "Orientation"}));
+    }
 
     // BrickColor and Color stay in step on parts.
     {

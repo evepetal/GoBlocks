@@ -21,3 +21,13 @@ private and can change freely.
 Nothing here draws UI or touches the network. The editor reads
 `PluginHost::plugins()` to draw toolbars and calls `press()` and
 `trigger()`. See the Plugins section of ARCHITECTURE.md.
+
+## Compatibility suite
+
+`tests/plugins/*.lua` are small toolbar plugins written the way Studio
+plugins usually are (snap to grid, batch rename, a mouse tool).
+`tests/test_plugin_compat.cpp` loads them through `PluginHost` and checks
+what they do. A plugin that calls something GoBlocks lacks fails to load,
+and the test prints the error, so adding a plugin there is how a missing
+API shows up. Add the next plugin by dropping a `.lua` file in that folder
+and a check in the test.

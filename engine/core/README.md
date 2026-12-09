@@ -16,6 +16,11 @@ tested on its own.
 | `signal.hpp` | `Signal` and `Connection`: the event type behind Changed, ChildAdded and friends. |
 | `error.hpp` | `Error`, the base of every exception the engine throws. |
 
+Linked properties: `BrickColor` and `Color` mirror each other, and on
+parts and attachments `CFrame`, `Position` and `Orientation` are three
+views of one transform (`Instance::update_pose_links`), so a plugin that
+sets `part.Position` really moves the part and undo records it.
+
 ## Where the class tables come from
 
 The list of classes, properties and enums is not written in C++. It lives

@@ -135,6 +135,10 @@ private:
     // step after `prop` changed. Returns the other property's name if it
     // changed too, so the caller can fire its events.
     const char* update_linked_property(std::string_view prop);
+    // Same idea for a part's pose: CFrame, Position and Orientation are
+    // three views of one transform. Fills `changed` with the names of the
+    // other properties that moved (at most two, then null).
+    void update_pose_links(std::string_view prop, const char* (&changed)[2]);
     // A copy of this one instance's own state, with no tree around it.
     std::shared_ptr<Instance> copy_alone() const;
     // Levels below this instance: 0 for a leaf.

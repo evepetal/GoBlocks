@@ -385,6 +385,14 @@ if(GOBLOCKS_BUILD_TESTS)
     goblocks_warnings(test_plugins_luau)
     add_test(NAME plugins_luau COMMAND test_plugins_luau)
 
+    # Compatibility suite: toolbar plugins in tests/plugins run end to end.
+    add_executable(test_plugin_compat tests/test_plugin_compat.cpp)
+    target_link_libraries(test_plugin_compat PRIVATE goblocks_plugins_luau)
+    target_compile_definitions(test_plugin_compat PRIVATE
+        GOBLOCKS_COMPAT_PLUGINS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/plugins")
+    goblocks_warnings(test_plugin_compat)
+    add_test(NAME plugin_compat COMMAND test_plugin_compat)
+
     # Contract tests: what one module promises the modules that use it,
     # through public headers only (tests/contracts/README.md).
     add_executable(test_contract_files tests/contracts/test_contract_files.cpp)
