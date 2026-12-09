@@ -80,9 +80,11 @@ cmake --build build                             # build
 ctest --test-dir build --output-on-failure      # every test
 ```
 
-Nothing is hidden in generated code except the class tables:
+The only generated code is the data of the class database:
 `tools/gen_api.py` turns `api/*.gbapi` into `reflection.gen.hpp` in the
-build folder. To see what a class has, read its `.gbapi` entry, or run
+build folder, and only `engine/core/reflection.cpp` includes it. The types
+that data fills in are hand-written in `engine/core/api_types.hpp`. To see
+what a class has, read its `.gbapi` entry, or run
 `./build/goblocks --class Part`.
 
 ## Other folders

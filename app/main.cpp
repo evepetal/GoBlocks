@@ -26,7 +26,7 @@ static void usage() {
 }
 
 static int list_classes() {
-    for (const auto& c : api::kClasses) {
+    for (const auto& c : Reflection::get().classes()) {
         const char* kind = (c.flags & api::Abstract) ? " (abstract)"
                          : (c.flags & api::Service)  ? " (service)" : "";
         std::printf("%s%s\n", c.name, kind);
@@ -55,7 +55,7 @@ static int show_class(std::string_view name) {
 
 static int list_globals() {
     static const char* kinds[] = {"function", "value", "library", "data type"};
-    for (const auto& g : api::kGlobals)
+    for (const auto& g : Reflection::get().globals())
         std::printf("%-22s %-10s %s\n", g.name, kinds[static_cast<int>(g.kind)],
                     g.engine_provided ? "GoBlocks" : "Luau");
     return 0;
@@ -64,7 +64,7 @@ static int list_globals() {
 // Creates one of every creatable class; used by the Flatpak build as a smoke test.
 static int self_test() {
     int n = 0;
-    for (const auto& c : api::kClasses) {
+    for (const auto& c : Reflection::get().classes()) {
         if (c.flags & api::Abstract) continue;
         auto inst = Instance::create(c.name, Access::Engine);
         if (!inst) return 1;

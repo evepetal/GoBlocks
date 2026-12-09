@@ -1,12 +1,17 @@
-// Class and property lookup built from the generated API tables.
+// Class and property lookup over the class database (api/*.gbapi).
+//
+// The database's types are in api_types.hpp; its data is generated into the
+// build folder and only reflection.cpp sees it. Everything else goes through
+// this class, so changing api/*.gbapi recompiles reflection.cpp alone.
 #pragma once
 
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "api_types.hpp"
 #include "error.hpp"
-#include "reflection.gen.hpp"  // generated into the build folder
 #include "value.hpp"
 
 namespace goblocks {
@@ -24,6 +29,13 @@ struct PropertyError : Error {
 class Reflection {
 public:
     static const Reflection& get();
+
+    // The whole database, for code that lists it (the --classes flag, the
+    // Enum global, tests). A class's parent index points into classes().
+    std::span<const api::ClassInfo> classes() const;
+    std::span<const api::EnumInfo> enums() const;
+    std::span<const api::GlobalInfo> globals() const;
+    std::span<const api::LibraryMemberInfo> library_members() const;
 
     const api::ClassInfo* find_class(std::string_view name) const;
     const api::ClassInfo* parent_of(const api::ClassInfo& c) const;

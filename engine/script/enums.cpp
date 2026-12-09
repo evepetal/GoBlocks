@@ -111,9 +111,9 @@ int enums_index(lua_State* L) {
 }
 int enums_tostring(lua_State* L) { lua_pushstring(L, "Enums"); return 1; }
 int enums_get_enums(lua_State* L) {
-    lua_createtable(L, int(std::size(api::kEnums)), 0);
+    lua_createtable(L, int(Reflection::get().enums().size()), 0);
     int i = 0;
-    for (const auto& e : api::kEnums) {
+    for (const auto& e : Reflection::get().enums()) {
         push_enum(L, e);
         lua_rawseti(L, -2, ++i);
     }
@@ -172,7 +172,7 @@ void register_enums(lua_State* L) {
     // so identity (==) holds for the life of the VM.
     lua_newtable(L);  // enum cache
     lua_newtable(L);  // item cache
-    for (const auto& e : api::kEnums) {
+    for (const auto& e : Reflection::get().enums()) {
         push_udata(L, kTagEnum, EnumUd{&e});
         lua_setfield(L, -3, e.name);
         for (uint16_t i = 0; i < e.count; ++i) {

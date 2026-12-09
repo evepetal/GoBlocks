@@ -125,7 +125,7 @@ static void test_globals_listed() {
     Log log;
     ScriptVM vm(make_place(), log.sink());
     lua_State* L = vm.state();
-    for (const auto& g : api::kGlobals) {
+    for (const auto& g : Reflection::get().globals()) {
         std::string name = g.name;
         bool skip = false;
         for (auto& n : not_yet) skip |= n == name && g.kind != api::GlobalKind::DataType;
@@ -137,7 +137,7 @@ static void test_globals_listed() {
         if (!present) std::fprintf(stderr, "    missing global: %s\n", g.name);
         CHECK(present);
     }
-    for (const auto& m : api::kLibraryMembers) {
+    for (const auto& m : Reflection::get().library_members()) {
         lua_getglobal(L, m.library);
         lua_getfield(L, -1, m.member);
         bool present = !lua_isnil(L, -1);
@@ -154,7 +154,7 @@ static void test_every_property() {
     Log log;
     ScriptVM vm(make_place(), log.sink());
     std::string code = "local skipped = 0\n";
-    for (const auto& c : api::kClasses) {
+    for (const auto& c : Reflection::get().classes()) {
         if (c.flags & (api::Abstract | api::NoCreate)) continue;
         code += "do local i = Instance.new('" + std::string(c.name) + "')\n";
         for (const api::PropInfo* p : Reflection::get().properties(c)) {

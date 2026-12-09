@@ -26,7 +26,7 @@ set(API_OUT ${CMAKE_BINARY_DIR}/generated)
 add_custom_command(
     OUTPUT ${API_OUT}/reflection.gen.hpp ${API_OUT}/api.json
     COMMAND Python3::Interpreter -I ${CMAKE_SOURCE_DIR}/tools/gen_api.py ${CMAKE_SOURCE_DIR} ${API_OUT}
-    DEPENDS ${API_SOURCES} ${CMAKE_SOURCE_DIR}/tools/gen_api.py
+    DEPENDS ${API_SOURCES} ${CMAKE_SOURCE_DIR}/tools/gen_api.py ${CMAKE_SOURCE_DIR}/engine/core/api_types.hpp
     COMMENT "Generating GoBlocks API tables")
 add_custom_target(goblocks_api DEPENDS ${API_OUT}/reflection.gen.hpp)
 

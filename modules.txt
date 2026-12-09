@@ -52,7 +52,7 @@ library zstd      zstd.h
 
 module engine/core
   about The object model: values, reflection, instances, signals, attributes.
-  public value.hpp instance.hpp reflection.hpp signal.hpp error.hpp brickcolor.hpp instance_id.hpp preserved.hpp
+  public value.hpp instance.hpp reflection.hpp api_types.hpp signal.hpp error.hpp brickcolor.hpp instance_id.hpp preserved.hpp
   tests properties signals
 
 module engine/profile

@@ -9,6 +9,7 @@ tested on its own.
 | --- | --- |
 | `value.hpp/.cpp` | `Value`: every property type (numbers, strings, Vector3, CFrame, Color3, enums, instance references) and how to compare them. |
 | `reflection.hpp/.cpp` | Looking up classes, properties, enums and script globals. The tables come from `api/*.gbapi` (see below). |
+| `api_types.hpp` | The shapes of the class database: `ClassInfo`, `PropInfo`, `EnumInfo`, flags. |
 | `instance.hpp/.cpp` | `Instance`: a node of the tree, its properties, parent and children, and its change events. |
 | `attributes.cpp` | Custom attributes on instances. |
 | `clone.cpp` | `Instance::clone`: copying a subtree, as Clone() does. |
@@ -19,10 +20,13 @@ tested on its own.
 
 The list of classes, properties and enums is not written in C++. It lives
 in `api/classes.gbapi`, `enums.gbapi` and `globals.gbapi`, plain text files
-you can read and edit. At build time `tools/gen_api.py` checks them and
-writes `reflection.gen.hpp` into the build folder, which `reflection.hpp`
-includes. To see what a class has, read the `.gbapi`
-file, not the generated header.
+you can read and edit. The shapes of that data (`ClassInfo`, `PropInfo`,
+`EnumInfo`...) are written by hand in `api_types.hpp`. At build time
+`tools/gen_api.py` checks the `.gbapi` files and writes only the data into
+`reflection.gen.hpp` in the build folder. `reflection.cpp` is the one file
+that includes it; everything else asks `Reflection`. So editing a `.gbapi`
+file recompiles one file, and to see what a class has you read its `.gbapi`
+entry or run `goblocks --class Part`.
 
 ## Rules
 

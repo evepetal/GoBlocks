@@ -1,5 +1,7 @@
 #include "reflection.hpp"
 
+#include "reflection.gen.hpp"  // the database's data, generated into the build folder
+
 #include <charconv>
 #include <cstdlib>
 #include <cstring>
@@ -45,6 +47,11 @@ Reflection::Reflection() : props_by_class_(kClassCount) {
         for (uint16_t k = 0; k < c.prop_count; ++k) list.push_back(&c.props[k]);
     }
 }
+
+std::span<const api::ClassInfo> Reflection::classes() const { return api::kClasses; }
+std::span<const api::EnumInfo> Reflection::enums() const { return api::kEnums; }
+std::span<const api::GlobalInfo> Reflection::globals() const { return api::kGlobals; }
+std::span<const api::LibraryMemberInfo> Reflection::library_members() const { return api::kLibraryMembers; }
 
 const api::ClassInfo* Reflection::find_class(std::string_view name) const {
     for (const auto& c : api::kClasses)

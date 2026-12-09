@@ -115,7 +115,7 @@ int main() {
     // Every creatable class can be built and every default parses.
     const Reflection& r = Reflection::get();
     int created = 0;
-    for (const auto& c : api::kClasses) {
+    for (const auto& c : Reflection::get().classes()) {
         if (c.flags & api::Abstract) continue;
         auto inst = Instance::create(c.name, Access::Engine);
         for (const api::PropInfo* p : r.properties(c)) {
