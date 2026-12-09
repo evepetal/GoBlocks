@@ -29,8 +29,10 @@ add_custom_command(
 add_custom_target(goblocks_api DEPENDS ${API_OUT}/reflection.gen.hpp)
 
 add_library(goblocks_core STATIC
+    engine/core/value.cpp
     engine/core/reflection.cpp
-    engine/core/instance.cpp)
+    engine/core/instance.cpp
+    engine/core/attributes.cpp)
 add_dependencies(goblocks_core goblocks_api)
 target_include_directories(goblocks_core PUBLIC ${CMAKE_SOURCE_DIR} ${API_OUT})
 if(MSVC)
@@ -93,6 +95,10 @@ if(GOBLOCKS_BUILD_TESTS)
     target_link_libraries(test_properties PRIVATE goblocks_core)
     goblocks_warnings(test_properties)
     add_test(NAME properties COMMAND test_properties)
+    add_executable(test_signals tests/test_signals.cpp)
+    target_link_libraries(test_signals PRIVATE goblocks_core)
+    goblocks_warnings(test_signals)
+    add_test(NAME signals COMMAND test_signals)
     add_test(NAME self_test COMMAND goblocks --self-test)
     add_test(NAME icons COMMAND Python3::Interpreter -I ${CMAKE_SOURCE_DIR}/tools/fetch_icons.py --check)
 endif()

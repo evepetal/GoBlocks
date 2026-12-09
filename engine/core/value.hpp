@@ -36,4 +36,10 @@ using Value = std::variant<
     UDim2, Rect, BrickColor, Faces, CFrame, std::optional<PhysicalProperties>,
     EnumValue, InstanceRef>;
 
+// True when two values hold the same type and the same contents. Doubles
+// differ by at most `tolerance`. Writes compare exactly (the default), so a
+// script nudging a value in tiny steps is never ignored; saving passes a
+// small tolerance so float round trips do not count as edits.
+bool values_equal(const Value& a, const Value& b, double tolerance = 0.0);
+
 }  // namespace goblocks

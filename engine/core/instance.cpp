@@ -1,47 +1,8 @@
 #include "instance.hpp"
 
 #include <algorithm>
-#include <cmath>
 
 namespace goblocks {
-namespace {
-
-bool values_equal(const Value& a, const Value& b) {
-    if (a.index() != b.index()) return false;
-    return std::visit(
-        [&](const auto& x) -> bool {
-            using X = std::decay_t<decltype(x)>;
-            const auto& y = std::get<X>(b);
-            if constexpr (std::is_same_v<X, Nil>) return true;
-            else if constexpr (std::is_same_v<X, bool> || std::is_same_v<X, int64_t> ||
-                               std::is_same_v<X, std::string>) return x == y;
-            else if constexpr (std::is_same_v<X, double>) return std::fabs(x - y) < 1e-6;
-            else if constexpr (std::is_same_v<X, Color3>) return x.r == y.r && x.g == y.g && x.b == y.b;
-            else if constexpr (std::is_same_v<X, Vector2>) return x.x == y.x && x.y == y.y;
-            else if constexpr (std::is_same_v<X, Vector3>) return x.x == y.x && x.y == y.y && x.z == y.z;
-            else if constexpr (std::is_same_v<X, UDim>) return x.scale == y.scale && x.offset == y.offset;
-            else if constexpr (std::is_same_v<X, UDim2>)
-                return x.x.scale == y.x.scale && x.x.offset == y.x.offset &&
-                       x.y.scale == y.y.scale && x.y.offset == y.y.offset;
-            else if constexpr (std::is_same_v<X, Rect>)
-                return x.min.x == y.min.x && x.min.y == y.min.y && x.max.x == y.max.x && x.max.y == y.max.y;
-            else if constexpr (std::is_same_v<X, BrickColor>) return x.number == y.number;
-            else if constexpr (std::is_same_v<X, Faces>) return x.mask == y.mask;
-            else if constexpr (std::is_same_v<X, CFrame>)
-                return x.pos.x == y.pos.x && x.pos.y == y.pos.y && x.pos.z == y.pos.z && x.rot == y.rot;
-            else if constexpr (std::is_same_v<X, std::optional<PhysicalProperties>>)
-                return x.has_value() == y.has_value() &&
-                       (!x || (x->density == y->density && x->friction == y->friction &&
-                               x->elasticity == y->elasticity));
-            else if constexpr (std::is_same_v<X, EnumValue>) return x.value == y.value;
-            else if constexpr (std::is_same_v<X, InstanceRef>) return x.ptr == y.ptr;
-            else return false;
-        },
-        a);
-}
-
-}  // namespace
-
 std::shared_ptr<Instance> Instance::create(std::string_view class_name, Access access) {
     const Reflection& r = Reflection::get();
     if (r.is_excluded(class_name))
@@ -86,6 +47,23 @@ void Instance::set_parent(Instance* new_parent) {
     }
     parent_ = new_parent;
     if (new_parent) new_parent->children_.push_back(self);
+    fire_property_changed("Parent");
+}
+
+Signal<>& Instance::property_changed_signal(std::string_view prop) {
+    if (prop != "Parent" && prop != "ClassName" && !Reflection::get().find_property(*class_, prop))
+        throw PropertyError{std::string(prop) + " is not a valid property name."};
+    auto it = property_signals_.find(prop);
+    if (it == property_signals_.end()) it = property_signals_.try_emplace(std::string(prop)).first;
+    return it->second;
+}
+
+void Instance::fire_property_changed(const std::string& prop) {
+    // A handler may drop the last reference to this instance (for example
+    // by unparenting it); hold one until both signals are done.
+    std::shared_ptr<Instance> keep_alive = shared_from_this();
+    if (auto it = property_signals_.find(prop); it != property_signals_.end()) it->second.fire();
+    changed_.fire(prop);
 }
 
 const api::PropInfo& Instance::require_prop(std::string_view prop) const {
@@ -138,7 +116,10 @@ void Instance::set(std::string_view prop, Value value, Access access) {
     if (p.type == api::ValueType::Int)
         if (auto* d = std::get_if<double>(&value)) value = static_cast<int64_t>(*d);
     validate(p, value);
-    values_[p.name] = std::move(value);
+    Value& slot = values_[p.name];
+    if (values_equal(slot, value)) return;  // no change, no event
+    slot = std::move(value);
+    fire_property_changed(p.name);
 }
 
 std::vector<const api::PropInfo*> Instance::modified_properties() const {
@@ -150,7 +131,7 @@ std::vector<const api::PropInfo*> Instance::modified_properties() const {
         if (it == values_.end()) continue;
         Value d = r.default_value(*p);
         if (std::string_view(p->name) == "Name") d = std::string(class_->name);
-        if (!values_equal(it->second, d)) out.push_back(p);
+        if (!values_equal(it->second, d, 1e-6)) out.push_back(p);
     }
     return out;
 }

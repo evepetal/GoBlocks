@@ -2,6 +2,7 @@
 // properties come from the generated class database.
 #pragma once
 
+#include <map>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -9,6 +10,7 @@
 #include <vector>
 
 #include "reflection.hpp"
+#include "signal.hpp"
 
 namespace goblocks {
 
@@ -42,15 +44,45 @@ public:
     // place file needs to store.
     std::vector<const api::PropInfo*> modified_properties() const;
 
+    // ---- Change signals (Instance.Changed, GetPropertyChangedSignal) ----
+    // Both fire after the new value is stored, and only when it differs
+    // from the old one. Changed passes the property name.
+    Signal<const std::string&>& changed() { return changed_; }
+    // Throws PropertyError if the class has no such property. Signals are
+    // made on first request so instances nobody listens to stay small.
+    Signal<>& property_changed_signal(std::string_view prop);
+
+    // ---- Attributes (SetAttribute, GetAttribute, GetAttributes) ----
+    // Typed custom data any instance can carry. Setting Nil removes the
+    // attribute. Throws PropertyError for bad names or unsupported types.
+    // Implemented in attributes.cpp.
+    void set_attribute(std::string_view name, Value value);
+    Value get_attribute(std::string_view name) const;  // Nil if absent
+    // Sorted by name so files and the Properties panel list them the same
+    // way every time.
+    const std::map<std::string, Value, std::less<>>& attributes() const { return attributes_; }
+    // AttributeChanged passes the attribute name.
+    Signal<const std::string&>& attribute_changed() { return attribute_changed_; }
+    // GetAttributeChangedSignal. Throws PropertyError for an invalid name.
+    Signal<>& attribute_changed_signal(std::string_view name);
+
 private:
     explicit Instance(const api::ClassInfo& c);
     const api::PropInfo& require_prop(std::string_view prop) const;
     void validate(const api::PropInfo& p, const Value& v) const;
+    void fire_property_changed(const std::string& prop);
 
     const api::ClassInfo* class_;
     Instance* parent_ = nullptr;
     std::vector<std::shared_ptr<Instance>> children_;
     std::unordered_map<std::string_view, Value> values_;  // keys point into the static tables
+    std::map<std::string, Value, std::less<>> attributes_;
+
+    Signal<const std::string&> changed_;
+    Signal<const std::string&> attribute_changed_;
+    // Keyed by name; std::map nodes never move, so references stay valid.
+    std::map<std::string, Signal<>, std::less<>> property_signals_;
+    std::map<std::string, Signal<>, std::less<>> attribute_signals_;
 };
 
 }  // namespace goblocks

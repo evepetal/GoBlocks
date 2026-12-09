@@ -31,7 +31,7 @@ player, command-line tools).
 | --- | --- | --- |
 | `api/` | The class database: every class, property, enum and script global, in a small text format. The single source of truth for what exists. | `classes.gbapi` |
 | `tools/` | Build-time scripts. `gen_api.py` checks the database and writes the C++ tables; `fetch_icons.py` vendors and checks icons. | `gen_api.py` docstring |
-| `engine/core/` | The object model. `value.hpp` (property value types), `reflection.*` (look up classes, properties, enums, globals), `instance.*` (the tree of objects). | `instance.hpp` |
+| `engine/core/` | The object model. `value.*` (property value types and comparing them), `signal.hpp` (event handlers), `reflection.*` (look up classes, properties, enums, globals), `instance.*` (the tree of objects), `attributes.cpp` (custom data on instances). | `instance.hpp` |
 | `editor/` | The editor window. One `Editor` class whose methods are split by job, one file each (below). | `editor.hpp` |
 | `app/` | `main.cpp`, the `goblocks` executable. | |
 | `tests/` | Tests run by CTest. | |
@@ -51,6 +51,21 @@ player, command-line tools).
   (`shared_ptr`), knows its parent (raw pointer), and stores only the
   properties that differ from the class default. `get` and `set` check types
   and, for `Access::Script`, read-only and hidden flags.
+- **Signal** (`signal.hpp`) is a list of handlers: `connect` returns a
+  `Connection` that can `disconnect`; `fire` runs the handlers connected
+  before it started, so handlers may connect, disconnect or even destroy
+  the owner safely. It is what scripts will see as RBXScriptSignal.
+- **Change events**: `set` and `set_parent` fire `property_changed_signal(name)`
+  and then `changed()` after the value is stored, and only when it really
+  changed (`values_equal`). These back Instance.Changed and
+  GetPropertyChangedSignal.
+- **Attributes** (`attributes.cpp`): `set_attribute`, `get_attribute`,
+  `attributes()` (sorted by name), `attribute_changed()` and
+  `attribute_changed_signal(name)`. Names are 1–100 letters, digits or
+  underscores and may not start with `RBX`; setting Nil removes one;
+  integers become numbers; instance references, Faces and
+  PhysicalProperties are refused. Attributes live apart from properties and
+  are not in `modified_properties()`; place files save them separately.
 
 To add a property or class, edit `api/classes.gbapi` and rebuild; no C++
 change is needed for it to appear in the Properties panel.
