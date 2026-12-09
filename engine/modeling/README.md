@@ -7,7 +7,7 @@ parts into solids and solids back into UnionOperation and friends.
 | File | What it holds |
 | --- | --- |
 | `solid_modeling.hpp/.cpp` | `union_parts`, `intersect_parts`, `negate`, `separate`, and the mesh for any part. Start here. |
-| `operation_data.hpp/.cpp` | What a solid-modelled part is made of (its stored geometry and source parts) and where that is kept. |
+| `operation_data.hpp/.cpp` | What a solid-modelled part is made of (its geometry and source parts) and where that is kept. A union read from a file builds its geometry on first use (`docs/design/0002-lazy-union-rebuild.md`). |
 
 ## How a change flows
 

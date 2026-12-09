@@ -237,6 +237,69 @@ static void test_smoothing_angle_property() {
     CHECK(smooth < flat);  // shared normals mean fewer split vertices
 }
 
+// An operation read from a file runs its boolean only when its shape is
+// first needed (docs/design/0002-lazy-union-rebuild.md).
+static void test_lazy_rebuild() {
+    auto a = block({0, 0, 0}, {2, 2, 2});
+    auto b = block({1, 0, 0}, {2, 2, 2});
+    auto u = union_parts({a.get(), b.get()}).result;
+    CHECK(u && operation_data(*u)->is_built());  // made in the editor: built at once
+    if (!u) return;
+    const CFrame cf = get<CFrame>(*u, "CFrame");
+    const Vector3 size = get<Vector3>(*u, "Size");
+
+    // Rebuilt from its sources, as opening a file does: nothing built yet.
+    auto copy = Instance::create("UnionOperation");
+    copy->set("CFrame", cf);
+    copy->set("Size", size);
+    RebuildResult r = rebuild_operation_data(*copy, operation_data(*u)->sources, size, cf);
+    CHECK(r.error.empty() && r.data && !r.data->is_built());
+    set_operation_data(*copy, r.data);
+
+    // A union made from it, also read back lazily: asking the outer one for
+    // its shape builds the inner one too.
+    auto c = block({0, 3, 0}, {2, 2, 2});
+    auto outer = union_parts({copy.get(), c.get()}).result;  // needs copy's solid now
+    CHECK(outer && r.data->is_built());
+    CHECK(near(volume(*copy), volume(*u)));
+    if (!outer) return;
+    auto lazy_inner = Instance::create("UnionOperation");
+    lazy_inner->set("CFrame", cf);
+    lazy_inner->set("Size", size);
+    auto inner_data = rebuild_operation_data(*lazy_inner, operation_data(*u)->sources, size, cf).data;
+    set_operation_data(*lazy_inner, inner_data);
+    std::vector<std::shared_ptr<Instance>> outer_sources = {lazy_inner, c};
+    auto lazy_outer = Instance::create("UnionOperation");
+    const CFrame ocf = get<CFrame>(*outer, "CFrame");
+    const Vector3 osize = get<Vector3>(*outer, "Size");
+    lazy_outer->set("CFrame", ocf);
+    lazy_outer->set("Size", osize);
+    auto outer_data = rebuild_operation_data(*lazy_outer, outer_sources, osize, ocf).data;
+    set_operation_data(*lazy_outer, outer_data);
+    CHECK(!outer_data->is_built() && !inner_data->is_built());
+    CHECK(near(volume(*lazy_outer), volume(*outer)));
+    CHECK(outer_data->is_built() && inner_data->is_built() && outer_data->build_error().empty());
+
+    // Usable parts whose boolean fails only later: a stand-in box, and the
+    // reason in build_error().
+    auto far_a = block({0, 0, 0}, {2, 2, 2});
+    auto far_b = block({10, 0, 0}, {2, 2, 2});
+    auto inter = Instance::create("IntersectOperation");
+    inter->set("Size", Vector3{2, 3, 4});
+    RebuildResult apart = rebuild_operation_data(*inter, {far_a, far_b}, {2, 3, 4}, CFrame{});
+    CHECK(apart.error.empty() && !apart.data->is_built());
+    set_operation_data(*inter, apart.data);
+    CHECK(near(volume(*inter), 24));
+    CHECK(apart.data->build_error().find("overlap") != std::string::npos);
+
+    // Sources a damaged file can hold are refused straight away, unbuilt.
+    auto folder = Instance::create("Folder");
+    RebuildResult bad = rebuild_operation_data(*copy, {folder}, size, cf);
+    CHECK(!bad.error.empty() && bad.data && bad.data->is_built());
+    auto neg = Instance::create("NegateOperation");
+    CHECK(!rebuild_operation_data(*neg, {a, b}, size, cf).error.empty());
+}
+
 int main() {
     test_union();
     test_rotated_main_part();
@@ -247,6 +310,7 @@ int main() {
     test_smoothing_angle_property();
     test_invalid_numbers_refused();
     test_separate_rotated_source();
+    test_lazy_rebuild();
     if (failures) {
         std::fprintf(stderr, "%d solid modeling check(s) failed\n", failures);
         return 1;

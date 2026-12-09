@@ -290,8 +290,8 @@ Roblox files.
 
 A `UnionOperation`, `IntersectOperation` or `NegateOperation` has geometry
 that no property holds. Files store what it was made from instead, and
-opening rebuilds the geometry, so Separate (and un-negating) still work
-after a reload:
+the geometry is rebuilt from that (the first time it is needed, not
+while opening), so Separate (and un-negating) still work after a reload:
 
 - **original size** (`Vector3`) and **original CFrame**: the operation's
   size and place when it was made. Its current `Size` and `CFrame` are

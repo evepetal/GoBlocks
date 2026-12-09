@@ -212,6 +212,9 @@ void RenderScene::refresh(uint32_t id) {
             Value v = e.instance->get("RenderFidelity", Access::Engine);
             if (auto* f = std::get_if<EnumValue>(&v)) e.render_fidelity = f->value;
         } catch (const PropertyError&) {
+            // Every PartOperation has RenderFidelity in the class database;
+            // this only guards against a database without it, which keeps
+            // the default (Automatic).
         }
     }
     e.drawn = read_part(*e.instance, &meshes_, &e.draw, e.detail);

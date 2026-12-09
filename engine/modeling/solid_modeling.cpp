@@ -68,7 +68,7 @@ std::variant<Solid, std::string> solid_of(const Instance& part) {
     if (is_operation(part)) {
         auto data = operation_data(part);
         if (!data) return part.name() + " has no geometry to work with.";
-        Solid s = data->solid.transformed(get<CFrame>(part, "CFrame"), scale_since_made(part, *data));
+        Solid s = data->solid().transformed(get<CFrame>(part, "CFrame"), scale_since_made(part, *data));
         if (!s.is_valid()) return part.name() + " has an invalid position or size.";
         if (get<bool>(part, "UsePartColor")) s = s.recolored(get<Color3>(part, "Color"));
         return s;
@@ -188,40 +188,74 @@ SeparateResult separate(const Instance& operation) {
     return out;
 }
 
+namespace {
+
+// The problems a damaged file can have, found without running any boolean:
+// the wrong number of sources, or a source solid modelling cannot use. This
+// mirrors what solid_of refuses, minus building anything, so opening a file
+// stays fast and still warns about these straight away.
+std::string check_sources(const Instance& operation, const std::vector<std::shared_ptr<Instance>>& sources) {
+    const bool negate = operation.is_a("NegateOperation");
+    if (!negate && !operation.is_a("UnionOperation") && !operation.is_a("IntersectOperation"))
+        return std::string(operation.class_name()) + " is not a solid modelling operation";
+    if (negate && sources.size() != 1) return "a negated part needs exactly one source part";
+    for (const auto& source : sources) {
+        const Instance& part = *source;
+        if (!part.is_a("BasePart") || (!is_operation(part) && !shape_of(part)))
+            return part.name() + " (" + std::string(part.class_name()) + ") cannot be used in solid modeling.";
+        if (!geometry::is_finite(get<Vector3>(part, "Size")) || !geometry::is_finite(get<CFrame>(part, "CFrame")))
+            return part.name() + " has an invalid position or size.";
+        if (is_operation(part) && !operation_data(part)) return part.name() + " has no geometry to work with.";
+    }
+    return {};
+}
+
+}  // namespace
+
 RebuildResult rebuild_operation_data(const Instance& operation, std::vector<std::shared_ptr<Instance>> sources,
                                      Vector3 original_size, const CFrame& original_cframe, int triangle_limit) {
-    // The world-space result the operation had when it was made: its
-    // sources are stored where they were then.
-    auto world = [&]() -> std::variant<Solid, std::string> {
-        if (operation.is_a("NegateOperation")) {
-            if (sources.size() != 1) return std::string("a negated part needs exactly one source part");
-            return solid_of(*sources[0]);
-        }
-        bool is_union = operation.is_a("UnionOperation");
-        if (!is_union && !operation.is_a("IntersectOperation"))
-            return std::string(operation.class_name()) + " is not a solid modelling operation";
-        std::vector<geometry::CombineInput> inputs;
-        for (const auto& source : sources) {
-            auto solid = solid_of(*source);
-            if (auto* msg = std::get_if<std::string>(&solid)) return *msg;
-            inputs.push_back({std::get<Solid>(solid), is_negated(*source)});
-        }
-        auto combined = geometry::combine(is_union ? geometry::Combine::Union : geometry::Combine::Intersect,
-                                          inputs, triangle_limit);
-        if (!combined.solid) return combined.error;
-        return *combined.solid;
-    }();
-
     RebuildResult out;
-    std::optional<Solid> local;
-    if (auto* solid = std::get_if<Solid>(&world)) {
-        local = solid->transformed(geometry::inverse(original_cframe));
-    } else {
-        out.error = std::get<std::string>(world);
+    if (std::string problem = check_sources(operation, sources); !problem.empty()) {
         // A stand-in box keeps the operation visible and its sources safe.
-        local = Solid::from_part(PartShape::Block, original_size, CFrame{}, get<Color3>(operation, "Color"));
+        out.error = problem;
+        out.data = std::make_shared<OperationData>(
+            Solid::from_part(PartShape::Block, original_size, CFrame{}, get<Color3>(operation, "Color")),
+            original_size, original_cframe, std::move(sources));
+        return out;
     }
-    out.data = std::make_shared<OperationData>(*local, original_size, original_cframe, std::move(sources));
+
+    // The sources look usable: run the boolean later, the first time the
+    // shape is needed. The function holds its own references to the sources
+    // and copies of the settings, so it does not depend on the operation
+    // instance still existing.
+    const bool negate = operation.is_a("NegateOperation");
+    const bool is_union = operation.is_a("UnionOperation");
+    const Color3 color = get<Color3>(operation, "Color");
+    auto build = [sources, negate, is_union, color, original_size, original_cframe,
+                  triangle_limit]() -> OperationData::Built {
+        // The world-space result the operation had when it was made: its
+        // sources are stored where they were then.
+        auto world = [&]() -> std::variant<Solid, std::string> {
+            if (negate) return solid_of(*sources[0]);
+            std::vector<geometry::CombineInput> inputs;
+            for (const auto& source : sources) {
+                auto solid = solid_of(*source);
+                if (auto* msg = std::get_if<std::string>(&solid)) return *msg;
+                inputs.push_back({std::get<Solid>(solid), is_negated(*source)});
+            }
+            auto combined = geometry::combine(is_union ? geometry::Combine::Union : geometry::Combine::Intersect,
+                                              inputs, triangle_limit);
+            if (!combined.solid) return combined.error;
+            return *combined.solid;
+        }();
+        if (auto* solid = std::get_if<Solid>(&world))
+            return {solid->transformed(geometry::inverse(original_cframe)), {}};
+        // The boolean failed on usable parts (say, an intersection of parts
+        // that no longer touch): the same stand-in box as above.
+        return {Solid::from_part(PartShape::Block, original_size, CFrame{}, color), std::get<std::string>(world)};
+    };
+    out.data = std::make_shared<OperationData>(std::function<OperationData::Built()>(build), original_size,
+                                               original_cframe, std::move(sources));
     return out;
 }
 
@@ -229,7 +263,7 @@ std::optional<geometry::Mesh> mesh_for(const Instance& part, double tolerance) {
     if (is_operation(part)) {
         auto data = operation_data(part);
         if (!data) return std::nullopt;
-        Solid local = data->solid.transformed({}, scale_since_made(part, *data));
+        Solid local = data->solid().transformed({}, scale_since_made(part, *data));
         if (!local.is_valid()) return std::nullopt;
         // Simplified at the current size, so the tolerance is in real studs.
         // If simplifying ever left nothing, draw full detail instead.

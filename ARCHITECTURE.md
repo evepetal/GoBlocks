@@ -251,7 +251,7 @@ object model and nothing in `engine/core` depends on it.
 | `document.hpp` | `LoadResult` (what opening gives back: kind, roots, warnings) and `ImportReport`. |
 | `native_xml.*` | Writes and reads `.gbpx` / `.gbmx`: header, version and feature checks, IDs, references, attributes, kept values. |
 | `native_binary.*` | Writes and reads `.gbp` / `.gbm`: the same data in checksummed, compressed chunks. Converting between the two native forms loses nothing. |
-| `operations.*` | Saving unions, intersections and negated parts: what files store for each (its source parts and original size and place), and rebuilding the geometry with `engine/modeling` on open. The one place this module uses solid modelling. |
+| `operations.*` | Saving unions, intersections and negated parts: what files store for each (its source parts and original size and place), and handing them to `engine/modeling` on open, which rebuilds each union's geometry the first time it is needed (`docs/design/0002-lazy-union-rebuild.md`). The one place this module uses solid modelling. |
 | `native_common.hpp` | What both native forms share: feature names, kept-value origins, which instances are saved. |
 | `compression.*` | LZ4 and Zstandard behind one `compress` / `decompress` pair, and CRC-32. The only code that touches those libraries. |
 | `binary_io.hpp` | Bounds-checked little-endian reading and writing; a short read throws `FormatError`. |

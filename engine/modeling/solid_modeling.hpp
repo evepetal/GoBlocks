@@ -47,12 +47,17 @@ OperationResult negate(Instance& part);
 // following any move or resize since.
 SeparateResult separate(const Instance& operation);
 
-// Rebuilds an operation's geometry from the parts it was made from, for an
-// operation read from a file (files store the sources, not the solid).
-// `operation` gives the class (Union, Intersect or Negate) and colour.
-// When the sources no longer combine (a damaged file, a lower triangle
-// limit), the result is a plain box of the original size and `error` says
-// why, so the operation and its sources are still kept and saved back.
+// Gives an operation read from a file (files store the sources, not the
+// solid) the data to rebuild its geometry. `operation` gives the class
+// (Union, Intersect or Negate) and colour. Returns at once: the boolean runs
+// the first time the data's solid() is asked for
+// (docs/design/0002-lazy-union-rebuild.md).
+// Sources a damaged file can hold (wrong count, not parts, invalid sizes)
+// are caught here: the result is a plain box of the original size and
+// `error` says why, so the operation and its sources are still kept and
+// saved back. A boolean that fails later on usable parts (they no longer
+// combine, or exceed the triangle limit) gives the same box then, with the
+// reason in the data's build_error().
 struct RebuildResult {
     std::shared_ptr<const OperationData> data;
     std::string error;

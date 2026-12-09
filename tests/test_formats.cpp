@@ -921,6 +921,14 @@ static void test_operations_saved() {
     CHECK(contains(xml, "<Operation>"));
     LoadResult from_xml = read_native_xml(xml);
     CHECK(from_xml.warnings.empty());
+    // Opening runs no boolean: each union is built when first needed.
+    for (const char* name : {"Plain", "Cut", "Nested"}) {
+        Instance* op = find(from_xml.roots[0].get(), name);
+        CHECK(op && modeling::operation_data(*op) && !modeling::operation_data(*op)->is_built());
+    }
+    // Saving again does not need the shapes either.
+    CHECK(xml_of(from_xml) == xml);
+    CHECK(!modeling::operation_data(*find(from_xml.roots[0].get(), "Nested"))->is_built());
     check_solids_match(folder.get(), from_xml.roots[0].get());
 
     std::string bin = write_native_binary(roots, FileKind::Model);
