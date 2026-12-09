@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <string>
 
 #include "style.hpp"
@@ -133,6 +134,95 @@ int Editor::run_self_test() {
         undo();
         check(a->parent() == ws, "undo negate");
     }
+    // The Selection service plugins see follows the editor, and the editor
+    // follows a plugin's Selection:Set().
+    {
+        Instance* spawn = ws->find_first_child("SpawnLocation");
+        Instance* base = ws->find_first_child("Baseplate");
+        selection_ = {spawn};
+        frame();
+        check(selection_service_ && selection_service_->contains(*spawn) && selection_service_->size() == 1,
+              "plugins see the editor's selection");
+        std::shared_ptr<Instance> pick[] = {base->shared_from_this()};
+        selection_service_->set(pick);
+        frame();
+        check(selection_.size() == 1 && selection_[0] == base, "the editor follows a plugin's selection");
+        selection_.clear();
+        frame();
+        check(selection_service_->empty(), "clearing the selection reaches plugins");
+    }
+    // A real Luau plugin: it loads through the runner, prints to Output and
+    // gets a toolbar button that the Plugins tab draws.
+    {
+        const std::filesystem::path file = plugins_->plugins_dir() / "self_test_plugin.lua";
+        std::filesystem::create_directories(file.parent_path());
+        std::ofstream(file) << "print('self-test plugin loaded')\n"
+                               "local tb = plugin:CreateToolbar('Self Test')\n"
+                               "local hello = tb:CreateButton('Hello', 'Says hello', '')\n"
+                               "hello.Click:Connect(function()\n"
+                               "    for i = 1, 64 do tb:CreateButton('More ' .. i, '', '') end\n"
+                               "    plugin:CreateToolbar('Made by a click')\n"
+                               "end)\n";
+        plugins_->rescan();
+        frame();
+        bool printed = false;
+        for (const LogLine& l : log_) printed |= l.text.find("self-test plugin loaded") != std::string::npos;
+        check(printed, "a Luau plugin prints to Output");
+        bool has_button = false;
+        for (const auto& e : plugins_->plugins())
+            if (e->plugin)
+                for (const auto& tb : e->plugin->toolbars()) has_button |= !tb->buttons().empty();
+        check(has_button, "a Luau plugin adds a toolbar button");
+        // A Click handler that creates buttons and toolbars must not break
+        // the loop that drew the button it came from.
+        const PluginToolbarButton* hello = nullptr;
+        for (const auto& e : plugins_->plugins())
+            if (e->plugin)
+                for (const auto& tb : e->plugin->toolbars())
+                    for (const auto& b : tb->buttons())
+                        if (b->text() == "Hello") hello = b.get();
+        ribbon_tab_ = 5;
+        test_click_ = hello;
+        frame();
+        frame();  // draws the new buttons
+        size_t buttons = 0, toolbars = 0;
+        for (const auto& e : plugins_->plugins())
+            if (e->plugin)
+                for (const auto& tb : e->plugin->toolbars()) {
+                    ++toolbars;
+                    buttons += tb->buttons().size();
+                }
+        check(hello && buttons == 65 && toolbars == 2, "a plugin button's Click can add buttons and toolbars");
+
+        // Play: plugins keep the edit place and see an empty selection.
+        Instance* edit_part = nullptr;
+        for (const auto& c : ws->children())
+            if (c->is_a("BasePart")) edit_part = c.get();
+        selection_ = {edit_part};
+        frame();
+        start_play();
+        frame();
+        check(playing() && selection_service_->empty(), "plugins see no selection while playing");
+        for (const auto& c : game_->children())
+            if (c->is_a("Workspace"))
+                for (const auto& p : c->children())
+                    if (p->is_a("BasePart")) selection_ = {p.get()};
+        frame();
+        check(selection_service_->empty(), "play-copy instances never reach plugins");
+        stop_play();
+        frame();
+        check(!playing() && selection_.empty() && selection_service_->empty(), "selection syncs again after Stop");
+        std::filesystem::remove(file);
+        plugins_->rescan();  // forget it now, not at some later rescan
+    }
+    ribbon_tab_ = 5;  // Plugins tab, with the Manage Plugins window open
+    show_plugins_ = true;
+    frame();
+    frame();  // WasActive reports the previous frame
+    ImGuiWindow* manager = ImGui::FindWindowByName("Manage Plugins");
+    check(manager && manager->WasActive, "Manage Plugins window drawn");
+    show_plugins_ = false;
+    ribbon_tab_ = 0;
 
     // Play mode: an unanchored part falls in a copy of the place; Stop
     // brings back the edit place untouched, and undo still works.

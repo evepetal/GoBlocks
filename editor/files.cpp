@@ -47,6 +47,7 @@ void Editor::set_place(std::shared_ptr<Instance> place, std::filesystem::path pa
     stop_play();  // a new or opened place replaces the one being played
     tools_.cancel();  // a drag in progress belongs to the old place's history
     selection_.clear();
+    detach_plugins_from_place();  // before the History plugins point at goes
     history_.reset();
     game_ = std::move(place);
     place_path_ = std::move(path);
@@ -68,6 +69,7 @@ void Editor::set_place(std::shared_ptr<Instance> place, std::filesystem::path pa
     history_ = std::make_unique<History>(game_);
     history_->write_failed().connect([this](const std::string& why) { log(LogLine::Warning, "Undo: " + why); });
     dirty_ = false;
+    attach_plugins_to_place();
     update_title();
 }
 

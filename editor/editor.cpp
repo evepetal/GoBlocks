@@ -81,13 +81,17 @@ bool Editor::init() {
     if (!renderer_.init(device_, &render_error))
         log(LogLine::Warning, "3D view unavailable: " + render_error);
 
+    start_plugins();
     build_place();
     log(LogLine::Info, std::string("GoBlocks ") + GOBLOCKS_VERSION + " started. Offline engine: no online services.");
+    plugins_->load_all();
     log(LogLine::Info, std::string("GPU driver: ") + SDL_GetGPUDeviceDriver(device_));
     return true;
 }
 
 void Editor::shutdown() {
+    stop_plugins();  // before the place, history and selection it points at
+    selection_service_.reset();
     SDL_WaitForGPUIdle(device_);
     icons_.release();
     renderer_.release();
@@ -106,6 +110,8 @@ void Editor::frame() {
     SDL_Event e;
     while (SDL_PollEvent(&e)) {
         ImGui_ImplSDL3_ProcessEvent(&e);
+        // Pick up plugins added or edited while the editor was in the background.
+        if (e.type == SDL_EVENT_WINDOW_FOCUS_GAINED && plugins_) plugins_->rescan();
         if (e.type == SDL_EVENT_QUIT ||
             (e.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED && e.window.windowID == SDL_GetWindowID(window_)))
             leave_place(Leave::Quit);
@@ -116,6 +122,8 @@ void Editor::frame() {
     }
 
     poll_dialogs();
+
+    sync_selection(true);  // take what plugins selected
 
     ImGui_ImplSDLGPU3_NewFrame();
     ImGui_ImplSDL3_NewFrame();
@@ -154,6 +162,8 @@ void Editor::frame() {
     }
 
     step_play(io.DeltaTime);  // physics before anything draws this frame's place
+    // Plugins run task.wait and Heartbeat-style loops in edit mode too.
+    if (plugin_runner_) plugin_runner_->step(SDL_GetTicks() / 1000.0);
     draw_menu_bar();
     draw_ribbon();
     draw_status_bar();  // outermost: the very bottom row
@@ -171,6 +181,7 @@ void Editor::frame() {
     if (show_output_) draw_output();
     if (show_demo_) ImGui::ShowDemoWindow(&show_demo_);
     draw_unsaved_prompt();
+    draw_plugin_manager();
     if (show_about_) {
         ImGui::OpenPopup("About GoBlocks");
         show_about_ = false;
@@ -189,6 +200,7 @@ void Editor::frame() {
     // widget is held any more, they become one undo step.
     if (!history_->pending().empty()) set_dirty(true);  // edits from any source, tools included
     if (!ImGui::IsAnyItemActive() && !history_->pending().empty()) checkpoint(pending_step_);
+    sync_selection(false);  // give plugins what the editor selected
 
     ImGui::Render();
     ImDrawData* draw = ImGui::GetDrawData();

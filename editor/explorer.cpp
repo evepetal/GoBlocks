@@ -58,7 +58,12 @@ void Editor::draw_explorer() {
         ImGui::InputTextWithHint("##search", "Search", explorer_search_, sizeof explorer_search_);
         ImGui::BeginChild("tree");
         auto services = game_->children();
-        for (const auto& s : services) draw_explorer_node(s.get());
+        for (const auto& s : services) {
+            // Services the editor adds for plugins (Selection,
+            // ChangeHistoryService) are not part of the place: hidden, as in Studio.
+            if (s->class_name() == "Selection" || s->class_name() == "ChangeHistoryService") continue;
+            draw_explorer_node(s.get());
+        }
         ImGui::EndChild();
     }
     ImGui::End();

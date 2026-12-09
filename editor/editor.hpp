@@ -28,6 +28,9 @@
 #include "engine/render/renderer.hpp"
 #include "engine/history/history.hpp"
 #include "engine/physics/physics_world.hpp"
+#include "engine/plugins/luau/luau_runner.hpp"
+#include "engine/plugins/plugin_host.hpp"
+#include "engine/plugins/selection.hpp"
 #include "icons.hpp"
 #include "tools/tool_controller.hpp"
 
@@ -95,7 +98,19 @@ private:
     void draw_command_bar();
     void draw_status_bar();
     bool icon_button(const char* id, const char* action, const char* fallback, const ImVec4& tint);
-    bool ribbon_button(const char* action, const char* label, bool active = false, bool enabled = true);
+    // `id` defaults to the icon's action id; plugin buttons share one icon
+    // and pass their own.
+    bool ribbon_button(const char* action, const char* label, bool active = false, bool enabled = true,
+                       const char* id = nullptr);
+
+    // Plugins (plugins.cpp).
+    void start_plugins();
+    void stop_plugins();
+    void attach_plugins_to_place();
+    void detach_plugins_from_place();
+    void sync_selection(bool frame_start);
+    void draw_plugin_toolbars();
+    void draw_plugin_manager();
 
     // Actions (actions.cpp).
     void log(LogLine::Level level, std::string text);
@@ -155,6 +170,19 @@ private:
     std::unique_ptr<History> history_;
     std::string pending_step_ = "Edit";  // name for edits not yet in a step
     std::vector<Instance*> selection_;
+    // The Selection service plugins see, kept in step with selection_ by
+    // sync_selection(). Recreated with each place.
+    std::unique_ptr<Selection> selection_service_;
+    std::vector<Instance*> synced_selection_;  // selection_ as last synced
+    bool selection_from_plugins_ = false;      // a plugin changed it since then
+    bool pushing_selection_ = false;           // we are the ones setting it
+    // Declared before plugins_ so it is destroyed after the host.
+    std::unique_ptr<LuauPluginRunner> plugin_runner_;
+    std::unique_ptr<PluginHost> plugins_;
+    bool show_plugins_ = false;                // the Manage Plugins window
+    // The headless test clicks a plugin button through this, so the click
+    // goes through draw_plugin_toolbars like a real one.
+    const PluginToolbarButton* test_click_ = nullptr;
 
     // ---- Play mode (play.cpp) ----
     // While playing, game_ is a throwaway copy of the place and edit_game_

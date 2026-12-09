@@ -61,7 +61,8 @@ void Editor::draw_menu_bar() {
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("Plugins")) {
-        ImGui::MenuItem("Manage Plugins", nullptr, false, false);
+        ImGui::MenuItem("Manage Plugins", nullptr, &show_plugins_);
+        if (ImGui::MenuItem("Reload Plugins", nullptr, false, plugins_ != nullptr)) plugins_->rescan();
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("Test")) {
@@ -83,11 +84,11 @@ void Editor::draw_menu_bar() {
     ImGui::EndMainMenuBar();
 }
 
-bool Editor::ribbon_button(const char* action, const char* label, bool active, bool enabled) {
+bool Editor::ribbon_button(const char* action, const char* label, bool active, bool enabled, const char* id) {
     const float icon = 26.0f * ImGui::GetStyle().FontScaleDpi;
     const float width = std::max(icon + 18.0f, ImGui::CalcTextSize(label).x + 10.0f);
     ImGui::BeginGroup();
-    ImGui::PushID(action);
+    ImGui::PushID(id ? id : action);
     ImGui::BeginDisabled(!enabled);
     const ImVec2 start = ImGui::GetCursorScreenPos();
     bool pressed = ImGui::InvisibleButton("##b", ImVec2(width, icon + ImGui::GetTextLineHeight() + 14));
@@ -269,8 +270,7 @@ void Editor::draw_ribbon() {
             if (ribbon_button("script.analysis", "Analysis")) later("Script analysis", "M3");
             break;
         case 5:  // Plugins
-            if (ribbon_button("plugins.manage", "Manage")) later("Plugins", "M5");
-            ImGui::TextColored(kTextDim, "Installed plugins add their buttons here (M5).");
+            draw_plugin_toolbars();
             break;
     }
     ImGui::End();
