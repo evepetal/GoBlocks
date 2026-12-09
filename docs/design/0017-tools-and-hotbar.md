@@ -1,6 +1,6 @@
 # 0017: Tools and the hotbar
 
-- **Status:** Proposed (first part, tools without the hotbar, is in the pull request that claims the plan's Tools task)
+- **Status:** Accepted. Part 1 (tools) is PR 119; part 2 (the hotbar, section 4) followed.
 - **Module:** `engine/backpack`, `editor` (the hotbar)
 - **Pull request:** the draft pull request that claims the plan task "Tools"
 
@@ -46,6 +46,12 @@ or a click.
    keys and a click equip or put away; a click in the view activates the held
    tool unless `ManualActivationOnly`. The bar is drawn by the editor, with
    no GUI objects, until the GUI module can draw a ScreenGui of its own.
+   `backpack::Hotbar` keeps the slots; `editor/hotbar.cpp` draws them. The
+   server owns the player, so a slot press equips the server's tool and
+   replication shows it on the client. A click fires `Activated` on the
+   server's tool and on its client copy, and the release fires
+   `Deactivated` on the same ones. Slots show the tool's name; `TextureId`
+   images wait for the GUI module.
 
 ## Choices made
 

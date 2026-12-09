@@ -40,6 +40,30 @@ bool equip_tool(Instance& character, Instance& tool);
 // nowhere when the character has no player) and removes its grip weld.
 void unequip_tools(Instance& character);
 
+// ---- The hotbar ----
+
+// The slots along the bottom of the view in Play: the player's tools in the
+// order they arrived, so a tool keeps its slot while it is held. Pressing a
+// slot's number key, or clicking it, equips its tool or puts it away.
+class Hotbar {
+public:
+    static constexpr size_t kSlots = 9;  // keys 1 to 9
+
+    // Brings the slots up to date with what `player` carries: the Tools in
+    // its Backpack and the Tool its Character holds. A tool that is gone
+    // leaves and the ones after it move down; a new one joins at the end.
+    void update(const Instance& player);
+    // The tools in slot order, at most kSlots of them.
+    std::vector<Instance*> tools() const;
+    // Slot `slot` (from 0) was pressed: equips its tool, or puts it away
+    // when it is the one held. Does nothing for an empty slot or a player
+    // with no character.
+    void press(const Instance& player, size_t slot);
+
+private:
+    std::vector<std::weak_ptr<Instance>> tools_;
+};
+
 // ---- Luau ----
 
 // What a script VM needs to see tools: Humanoid:EquipTool,
