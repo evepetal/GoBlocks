@@ -5,7 +5,7 @@
 //   editor.cpp      window, GPU device, frame loop, default panel layout
 //   actions.cpp     changes to the place: insert, delete, group, select
 //   toolbar.cpp     menu bar, ribbon, command bar, status bar
-//   explorer.cpp, properties.cpp, toolbox.cpp, output.cpp
+//   explorer.cpp, properties.cpp, toolbox.cpp, output.cpp, avatar.cpp
 //                   one panel each
 //   play.cpp        Play, Pause and Stop: physics on a copy of the place
 //   viewport.cpp    the 3D view: camera input, clicking, and handing the
@@ -129,6 +129,9 @@ private:
     // editor's tools and click-to-select leave this frame's input alone.
     bool plugin_mouse_input(float width, float height, float origin_x, float origin_y, bool hovered);
     void draw_plugin_manager();
+    void draw_avatar_settings();                  // avatar.cpp
+    Instance* starter_character() const;          // StarterPlayer.StarterCharacter, or nullptr
+    bool use_selection_as_character();            // copies the selected Model there
 
     // Actions (actions.cpp).
     void log(LogLine::Level level, std::string text);
@@ -203,6 +206,7 @@ private:
     std::unique_ptr<LuauPluginRunner> plugin_runner_;
     std::unique_ptr<PluginHost> plugins_;
     bool show_plugins_ = false;                // the Manage Plugins window
+    bool show_avatar_ = false;                 // the Avatar Settings window
     // The headless test clicks a plugin button through this, so the click
     // goes through draw_plugin_toolbars like a real one.
     const PluginToolbarButton* test_click_ = nullptr;

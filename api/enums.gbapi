@@ -8,6 +8,13 @@
 # enum <Name> [verify]
 #   <Item> = <value>
 
+# GoBlocks only (no Creator Hub page): which character a place spawns. See
+# docs/design/0016-avatar-settings.md.
+enum CharacterRig
+  Blocky = 0
+  Jointed = 1
+  Custom = 2
+
 enum PartType
   Ball = 0
   Block = 1

@@ -200,6 +200,7 @@ void Editor::frame() {
     if (show_demo_) ImGui::ShowDemoWindow(&show_demo_);
     draw_unsaved_prompt();
     draw_plugin_manager();
+    draw_avatar_settings();
     if (show_about_) {
         ImGui::OpenPopup("About GoBlocks");
         show_about_ = false;
