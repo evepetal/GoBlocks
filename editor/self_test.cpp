@@ -485,6 +485,33 @@ int Editor::run_self_test() {
     leave_after_save_ = true;
     handle_dialog_answer(true, "");
     check(leaving_ == Leave::None && !leave_after_save_ && running_, "cancelling Save forgets the pending quit");
+    // Avatar Settings: a Model with a Humanoid, a HumanoidRootPart and a
+    // joint becomes the custom rig, and the window draws.
+    {
+        Instance* sp = service("StarterPlayer");
+        check(sp && !starter_character(), "a new place has no custom rig");
+        check(std::get<EnumValue>(sp->get("CharacterRig", Access::Engine)).value == 1, "the default character is Jointed");
+        selection_.clear();
+        check(!use_selection_as_character(), "a custom rig needs a selected Model");
+        Instance* rig = add_instance("Model", service("Workspace"), true);
+        rig->set("Name", std::string("MyRig"));
+        add_instance("Humanoid", rig, false);
+        Instance* root = add_instance("Part", rig, false);
+        root->set("Name", std::string("HumanoidRootPart"));
+        add_instance("Motor6D", rig, false);
+        select(rig, false);
+        check(use_selection_as_character(), "the selected Model becomes the custom rig");
+        check(starter_character() && starter_character()->name() == "StarterCharacter" &&
+                  starter_character()->children().size() == 3,
+              "StarterCharacter is a copy with its parts");
+        check(std::get<EnumValue>(sp->get("CharacterRig", Access::Engine)).value == 2, "choosing a custom rig selects Custom");
+        show_avatar_ = true;
+        frame();
+        check(ImGui::FindWindowByName("Avatar Settings") != nullptr, "the Avatar Settings window draws");
+        show_avatar_ = false;
+        selection_.clear();
+    }
+
     // A new part lands on what the middle of the view looks at.
     {
         frame();

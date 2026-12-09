@@ -274,7 +274,7 @@ add_subdirectory(editor/tools)
 if(GOBLOCKS_BUILD_EDITOR)
     add_library(goblocks_editor STATIC
         editor/editor.cpp editor/editor_main.cpp editor/actions.cpp editor/toolbar.cpp editor/style.cpp editor/icons.cpp
-        editor/explorer.cpp editor/properties.cpp editor/toolbox.cpp editor/output.cpp editor/profiler.cpp editor/viewport.cpp
+        editor/explorer.cpp editor/properties.cpp editor/toolbox.cpp editor/avatar.cpp editor/output.cpp editor/profiler.cpp editor/viewport.cpp
         editor/transform_tools.cpp editor/tools/overlay_imgui.cpp
         editor/self_test.cpp editor/files.cpp editor/modeling.cpp editor/play.cpp editor/play_input.cpp editor/plugins.cpp editor/plugin_input.cpp)
     target_link_libraries(goblocks_editor PUBLIC goblocks_core goblocks_profile goblocks_history goblocks_formats goblocks_modeling goblocks_plugins goblocks_plugins_luau goblocks_renderer goblocks_tools goblocks_script imgui nanosvg Luau.VM Luau.Compiler goblocks_physics goblocks_replication goblocks_characters goblocks_input)

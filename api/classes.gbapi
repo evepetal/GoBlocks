@@ -488,6 +488,7 @@ class ServerScriptService : Instance service nocreate
 class StarterPack : Instance service nocreate
 class StarterPlayer : Instance service nocreate
   @Character
+  CharacterRig Enum.CharacterRig = Jointed
   CharacterWalkSpeed float = 16
   CharacterJumpPower float = 50
   CharacterJumpHeight float = 7.2
