@@ -11,7 +11,7 @@ task scheduler, the instance API, the globals and the data types
 | `bindings.hpp` | Everything scripts can see is registered through the functions declared here, each in the file named after it. |
 | `instance_api.cpp` | Instances as scripts see them: properties, methods, events. |
 | `globals.cpp`, `enums.cpp`, `values.cpp` | Script globals, `Enum`, and turning engine values into Luau values and back. |
-| `types/` | One file per data type (`vector3.cpp`, `cframe.cpp`, ...), registered by `types/register.cpp`. |
+| `types/` | One file per data type (`vector3.cpp`, `cframe.cpp`, ...), registered by `types/register.cpp`. A new file goes on the `GOBLOCKS_SCRIPT_TYPE_SOURCES` list in the root CMakeLists.txt, which also keeps these files out of unity batches. |
 | `luau_util.hpp/.cpp` | Helpers every binding uses: typed userdata, metatables, turning C++ errors into Luau errors. |
 | `tags.hpp` | One userdata tag per engine type, so a type check is one integer compare. |
 

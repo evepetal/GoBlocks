@@ -59,17 +59,13 @@ goblocks_warnings(goblocks_core)
 # Scripting: the Luau VM, the sandbox, the task scheduler and every binding
 # scripts see. Needs Luau, so it is fetched even without the editor.
 include(cmake/Luau.cmake)
-add_library(goblocks_script STATIC
-    engine/script/script_vm.cpp
-    engine/script/scheduler.cpp
-    engine/script/luau_util.cpp
-    engine/script/values.cpp
-    engine/script/enums.cpp
-    engine/script/instance_api.cpp
-    engine/script/globals.cpp
-    engine/script/signals.cpp
-    engine/script/script_runner.cpp
-    engine/script/local_player.cpp
+# The Luau data types scripts see (Vector3, CFrame, Color3…), one file each.
+# Each file names its Luau callbacks after the metamethod they implement
+# (index, tostring, m_lerp…), in an anonymous namespace. That reads well, but
+# two such files in one unity batch would define the same names twice, so
+# these files are always compiled alone. Add a new type file to this list
+# and it is covered.
+set(GOBLOCKS_SCRIPT_TYPE_SOURCES
     engine/script/types/register.cpp
     engine/script/types/math.cpp
     engine/script/types/vector3.cpp
@@ -81,18 +77,20 @@ add_library(goblocks_script STATIC
     engine/script/types/misc.cpp
     engine/script/types/sequences.cpp
     engine/script/types/random.cpp)
+set_source_files_properties(${GOBLOCKS_SCRIPT_TYPE_SOURCES} PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
+add_library(goblocks_script STATIC
+    engine/script/script_vm.cpp
+    engine/script/scheduler.cpp
+    engine/script/luau_util.cpp
+    engine/script/values.cpp
+    engine/script/enums.cpp
+    engine/script/instance_api.cpp
+    engine/script/globals.cpp
+    engine/script/signals.cpp
+    engine/script/script_runner.cpp
+    engine/script/local_player.cpp
+    ${GOBLOCKS_SCRIPT_TYPE_SOURCES})
 target_link_libraries(goblocks_script PUBLIC goblocks_core Luau.VM Luau.Compiler)
-# Each engine/script/types/*.cpp names its Luau callbacks after the
-# metamethod they implement (index, tostring, m_lerp…), in an anonymous
-# namespace. That reads well, but two such files in one unity batch would
-# define the same names twice, so these files are always compiled alone.
-set_source_files_properties(
-    engine/script/types/math.cpp engine/script/types/vector3.cpp
-    engine/script/types/vector2.cpp engine/script/types/color3.cpp
-    engine/script/types/cframe.cpp engine/script/types/udim.cpp
-    engine/script/types/brickcolor.cpp engine/script/types/misc.cpp
-    engine/script/types/sequences.cpp engine/script/types/random.cpp
-    PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
 target_compile_definitions(goblocks_script PRIVATE GOBLOCKS_VERSION="${PROJECT_VERSION}")
 if(MSVC)
     target_compile_options(goblocks_script PRIVATE /W4)
