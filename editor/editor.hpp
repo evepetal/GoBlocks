@@ -185,6 +185,7 @@ private:
     int view_width_ = 0, view_height_ = 0;  // pixels, set while drawing the panel
     float view_scale_ = 1;                   // output pixels per GUI pixel (display density)
     gui::GuiDrawList gui_;                  // this frame's on-screen interface
+    std::vector<gui::WorldGui> world_gui_;  // this frame's BillboardGuis and SurfaceGuis
     gui::TextEngine gui_text_;              // its font and glyph atlas, kept between frames
     gui::ImageCache gui_images_;            // its images, loaded once each
     // Preferences (settings/, settings_dialog.cpp). The viewport reads the

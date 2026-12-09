@@ -296,19 +296,33 @@ void Editor::render_viewport(SDL_GPUCommandBuffer* cmd) {
     }
     frame.camera = &camera_;
     frame.time = float(SDL_GetTicks() - start_ticks_) / 1000.0f;
-    // The on-screen interface, laid out in GUI pixels over the viewport.
+    // The interfaces: BillboardGuis and SurfaceGuis in the Workspace or
+    // the shown interface root, then the on-screen interface, laid out in
+    // GUI pixels over the viewport.
     gui_ = {};
-    if (const Instance* root = interface_root(service("Players"), service("StarterGui"))) {
-        gui_text_.set_raster_scale(view_scale_);
-        gui_text_.begin_frame();
+    gui_text_.set_raster_scale(view_scale_);
+    gui_text_.begin_frame();
+    const Instance* root = interface_root(service("Players"), service("StarterGui"));
+    gui::WorldView view;
+    const render::Vec3 eye = camera_.position(), right = camera_.right_vector(), up = camera_.up_vector(),
+                       look = camera_.look_vector();
+    view.eye = {eye.x, eye.y, eye.z};
+    view.right = {right.x, right.y, right.z};
+    view.up = {up.x, up.y, up.z};
+    view.back = {-look.x, -look.y, -look.z};
+    view.pixels_per_stud = float(view_height_) / view_scale_ /
+                           (2 * std::tan(camera_.fov_y_degrees * 3.14159265f / 360));
+    world_gui_ = gui::build_world_gui({ws, root}, view, &gui_text_, &gui_images_);
+    frame.world_gui = &world_gui_;
+    frame.gui_atlas = &gui_text_.atlas();
+    frame.gui_images = &gui_images_;
+    frame.gui_scale = view_scale_;
+    if (root) {
         gui_ = gui::build_gui(*root, {float(view_width_) / view_scale_, float(view_height_) / view_scale_},
                               &gui_text_, &gui_images_);
         // Only while playing: in edit mode the writes would reach undo.
         if (playing()) gui::write_absolute(gui_);
         frame.gui = &gui_;
-        frame.gui_atlas = &gui_text_.atlas();
-        frame.gui_images = &gui_images_;
-        frame.gui_scale = view_scale_;
     }
     renderer_.render(cmd, view_width_, view_height_, frame);
 }
