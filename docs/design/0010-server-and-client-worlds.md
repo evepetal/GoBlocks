@@ -1,6 +1,6 @@
 # 0010: Server and client worlds in Play
 
-- **Status:** Proposed
+- **Status:** Accepted (the replicator is built; scripts, the editor and remotes are next)
 - **Module:** new `engine/replication`, with changes to `engine/script` and `editor/play.cpp`
 - **Pull request:** the one that adds this note. The code follows in later PRs.
 

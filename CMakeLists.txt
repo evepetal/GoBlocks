@@ -185,6 +185,16 @@ else()
 endif()
 goblocks_warnings(goblocks_datastore)
 
+# Play's server and client worlds: server-to-client replication.
+add_library(goblocks_replication STATIC engine/replication/replicator.cpp)
+target_link_libraries(goblocks_replication PUBLIC goblocks_core)
+if(MSVC)
+    target_compile_options(goblocks_replication PRIVATE /W4)
+else()
+    target_compile_options(goblocks_replication PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+goblocks_warnings(goblocks_replication)
+
 # The frame profiler: named zones per frame for the editor's Profiler panel.
 # No dependencies, so any module may mark zones.
 add_library(goblocks_profile STATIC engine/profile/profiler.cpp)
@@ -375,6 +385,10 @@ if(GOBLOCKS_BUILD_TESTS)
     target_link_libraries(test_datastore PRIVATE goblocks_datastore)
     goblocks_warnings(test_datastore)
     add_test(NAME datastore COMMAND test_datastore)
+    add_executable(test_replication tests/test_replication.cpp)
+    target_link_libraries(test_replication PRIVATE goblocks_replication)
+    goblocks_warnings(test_replication)
+    add_test(NAME replication COMMAND test_replication)
     add_executable(test_profile tests/test_profile.cpp)
     target_link_libraries(test_profile PRIVATE goblocks_profile)
     goblocks_warnings(test_profile)

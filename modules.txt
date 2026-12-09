@@ -68,6 +68,12 @@ module engine/datastore
   public local_store.hpp
   tests datastore
 
+module engine/replication
+  about Play's server and client worlds: the client copy and server-to-client replication.
+  uses engine/core
+  public replicator.hpp
+  tests replication
+
 module engine/profile
   about The frame profiler: named zones per frame and a short frame history.
   tests profile

@@ -23,6 +23,7 @@ layers, and each layer only uses the layers below it:
   │        │  uses codec and datastore
   ├── engine/codec       values leaving a script (remotes, data stores) and their JSON form
   ├── engine/datastore   data store values in JSON files beside the place, throwaway overlay in Play
+  ├── engine/replication Play's client world, kept in step with the server world
   ├── engine/history     undo and redo
   ├── engine/formats     open and save place and model files
   ├── engine/render      draws the place on the GPU (only renderer.* touches the GPU)
