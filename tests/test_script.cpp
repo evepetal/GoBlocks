@@ -686,7 +686,9 @@ static void test_pack_rules() {
 // can check what was saved.
 static void test_data_stores() {
     namespace fs = std::filesystem;
-    fs::path root = fs::temp_directory_path() / "goblocks_test_script_datastore";
+    // Unique per run: CI runners share one /tmp, and two runs sharing a store
+    // directory overwrote each other's saved values.
+    fs::path root = fs::temp_directory_path() / ("goblocks_test_script_datastore_" + InstanceId::generate().to_string());
     fs::remove_all(root);
     Log log;
     ScriptVM vm(make_place(), log.sink());
@@ -1083,6 +1085,9 @@ static bool run_file(const std::filesystem::path& path) {
     Log log;
     auto game = make_place();
     ScriptVM vm(game, log.sink());
+    // The wall-clock limit is off here: a loaded CI runner under ASan can take
+    // over 10 s for references.luau's 200,000-deep loop. test_timeout covers the limit.
+    vm.set_timeout(0);
     auto script = Instance::create("Script");
     script->set("Name", path.stem().string());
     script->set("Source", ss.str());
