@@ -17,6 +17,7 @@ task scheduler, the instance API, the globals and the data types
 | `collection_service.cpp` | CollectionService: tag methods, GetTagged, GetAllTags and the per-tag InstanceAdded and InstanceRemoved signals (note 0019). |
 | `run_service.hpp/.cpp` | RunService: the frame events (PreRender/RenderStepped, PreAnimation, PreSimulation/Stepped, PostSimulation/Heartbeat), BindToRenderStep, and IsClient/IsServer/IsEdit/IsRunning, which follow the VM's side and whether it is playing. The script runner fires the events. |
 | `datastore_api.cpp` | `DataStoreService` and `DataStore` methods, saving through `engine/datastore`. |
+| `lighting_api.cpp` | Lighting's methods: minutes after midnight and the sun and moon directions (maths in `engine/core/lighting.hpp`). |
 | `luau_util.hpp/.cpp` | Helpers every binding uses: typed userdata, metatables, turning C++ errors into Luau errors. |
 | `tags.hpp` | One userdata tag per engine type, so a type check is one integer compare. |
 

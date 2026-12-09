@@ -244,15 +244,54 @@ class Sky : Instance
   SkyboxUp Content = ""
   SunTextureId Content = ""
   MoonTextureId Content = ""
+  SkyboxOrientation Vector3 = 0,0,0
 
+# Air between the camera and the sky. Defaults as measured in Studio
+# (research/studio-observations.md §3); ranges are applied where drawn.
 class Atmosphere : Instance
   @Appearance
   Density float = 0.395
   Offset float = 0
-  Color Color3 = 199,170,107
-  Decay Color3 = 92,60,13
+  Color Color3 = 200,170,108
+  Decay Color3 = 92,60,14
   Glare float = 0
   Haze float = 0
+  StartDistance float = 0
+
+# Post effects: children of Lighting (or of the current Camera) that change
+# the finished 3D image. Drawn by engine/render; defaults measured in Studio.
+class PostEffect : Instance abstract
+  @Behavior
+  Enabled bool = true
+
+class BloomEffect : PostEffect
+  @Appearance
+  Intensity float = 0.4
+  Size float = 24
+  Threshold float = 0.95
+
+class BlurEffect : PostEffect
+  @Appearance
+  Size float = 24
+
+class ColorCorrectionEffect : PostEffect
+  @Appearance
+  Brightness float = 0
+  Contrast float = 0
+  Saturation float = 0
+  TintColor Color3 = 255,255,255
+
+class DepthOfFieldEffect : PostEffect
+  @Appearance
+  FarIntensity float = 0.75
+  FocusDistance float = 0.05
+  InFocusRadius float = 10
+  NearIntensity float = 0.75
+
+class SunRaysEffect : PostEffect
+  @Appearance
+  Intensity float = 0.25
+  Spread float = 1
 
 class Light : Instance abstract
   @Appearance

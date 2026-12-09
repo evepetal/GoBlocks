@@ -10,6 +10,7 @@
 
 #include "../engine/core/brickcolor.hpp"
 #include "../engine/core/instance.hpp"
+#include "../engine/core/lighting.hpp"
 #include "../engine/core/reflection.hpp"
 
 using namespace goblocks;
@@ -80,8 +81,47 @@ static void test_find_property_matches_a_walk() {
     }
 }
 
+// Lighting's ClockTime and TimeOfDay follow each other, and odd values are
+// stored the way Studio stores them (research/studio-observations.md §2).
+static void test_lighting_clock() {
+    auto l = Instance::create("Lighting", Access::Engine);
+    auto clock = [&] { return std::get<double>(l->get("ClockTime")); };
+    auto text = [&] { return std::get<std::string>(l->get("TimeOfDay")); };
+    CHECK(clock() == 14 && text() == "14:00:00");
+    l->set("ClockTime", 6.5);
+    CHECK(text() == "06:30:00");
+    for (double odd : {24.0, 25.0, -1.0, 1e6, std::nan("")}) {
+        l->set("ClockTime", odd);
+        CHECK(clock() == 0 && text() == "00:00:00");
+    }
+    l->set("ClockTime", 12.0001);
+    CHECK(clock() == 12);
+    const char* cases[][2] = {{"25:61:00", "02:01:00"}, {"-1:00:00", "23:00:00"}, {"7", "07:00:00"},
+                              {"12:00", "12:00:00"}, {"08:15:30.9", "08:15:30"}};
+    for (auto& c : cases) {
+        l->set("TimeOfDay", std::string(c[0]));
+        CHECK(text() == c[1]);
+    }
+    l->set("TimeOfDay", std::string("18:45:00"));
+    CHECK(clock() == 18.75);
+    CHECK(!throws([&] { l->set("TimeOfDay", std::string("abc")); }).empty());
+    CHECK(!throws([&] { l->set("TimeOfDay", std::string("1:2:3:4")); }).empty());
+    CHECK(text() == "18:45:00");  // a refused value changes nothing
+
+    // Sun and moon: at latitude 23.5 the path is upright, rising in +X.
+    auto near = [](Vector3 v, float x, float y, float z) {
+        return std::fabs(v.x - x) < 1e-5f && std::fabs(v.y - y) < 1e-5f && std::fabs(v.z - z) < 1e-5f;
+    };
+    CHECK(near(sun_direction(6, 23.5), 1, 0, 0));
+    CHECK(near(sun_direction(12, 23.5), 0, 1, 0));
+    CHECK(near(moon_direction(12, 23.5), 0, -1, 0));
+    // At latitude 0 the noon sun leans 23.5 degrees toward -Z.
+    CHECK(near(sun_direction(12, 0), 0, std::cos(0.41015237f), -std::sin(0.41015237f)));
+}
+
 int main() {
     test_find_property_matches_a_walk();
+    test_lighting_clock();
     // Defaults from the database.
     auto part = Instance::create("Part");
     CHECK(part->name() == "Part");
