@@ -588,6 +588,21 @@ int Editor::run_self_test() {
             client_input_->release_all();
             check(down, "a key pressed while playing reaches UserInputService");
         }
+        {
+            // A tool in the Backpack shows on the hotbar; its slot equips it
+            // on the server and replication shows it held on the client.
+            Instance* player = replicator_->server_twin(*client_player_.lock());
+            Instance* bag = player ? player->find_first_child("Backpack") : nullptr;
+            auto tool = Instance::create("Tool", Access::Engine);
+            if (bag) tool->set_parent(bag);
+            frame();  // draws the bar
+            check(hotbar_.tools().size() == 1 && hotbar_.tools()[0] == tool.get(), "a Backpack tool fills a hotbar slot");
+            if (player) hotbar_.press(*player, 0);
+            step_play(1.0 / 60);
+            Instance* twin = replicator_->client_twin(*tool);
+            check(twin && twin->parent() && twin->parent()->find_first_child("Humanoid"),
+                  "a hotbar slot equips the tool, seen on the client");
+        }
         show_awake_parts_ = true;  // this frame also draws the Awake Parts outlines
         frame();
         show_awake_parts_ = false;

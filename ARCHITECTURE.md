@@ -630,6 +630,7 @@ Jolt is linked privately; no header outside this folder includes it.
 | `output.cpp` | Output panel: the log with filters. |
 | `profiler.cpp` | Profiler panel (View > Profiler, Ctrl+Alt+F6): a frame-time graph of recent frames (click a bar to inspect it), a timeline of that frame's zones, and per-zone totals. Data comes from `engine/profile`. |
 | `play.cpp` | Play, Pause and Stop (also F5 and Shift+F5). Play copies the place with `Instance::clone` (references inside it move to the copies) into the server world, which runs `engine/physics` and the server's scripts; `engine/replication` makes the client world from it, which runs the LocalScripts and is shown as `game_` (the "Current: Client/Server" button switches; note 0010). Stop throws both worlds away, so nothing done while playing reaches the place being edited. Undo and redo are off while playing; Save writes the edit place, and opening or starting a place stops play. |
+| `hotbar.cpp` | The tool hotbar in Play: nine slots along the bottom of the view, keys 1 to 9 and clicks equip, a left click in the view activates the held tool (`engine/backpack`). |
 | `viewport.cpp` | The Viewport panel: shows the renderer's texture, turns mouse and keys into camera moves, clicks into selection, and records the 3D pass each frame. |
 | `transform_tools.cpp` | Connects `editor/tools` to the editor: fills a `ToolFrame` from Dear ImGui input, applies a requested selection, draws the overlay. Called first in `viewport_input`, so a tool that takes the mouse blocks camera drags and clicks. |
 | `script_editor.cpp`, `code_view.cpp` | Script tabs: double-click a script in the Explorer to edit its Source in a tab beside the 3D view, with line numbers, colours, error and type-error underlines, completions that know types, and the type under the mouse (`engine/codeedit` does the text work; note 0021). Typing writes Source at once, so Save and Play see it; everything typed while a tab has the keyboard is one undo step. Read-only during Play. |
@@ -843,7 +844,11 @@ character, welds its `Handle` to the part with a `RightGripAttachment`
 `ToolHost`, one per script world, gives scripts `Humanoid:EquipTool`,
 `Humanoid:UnequipTools`, `Tool:Activate` and the events `Equipped` and
 `Unequipped` (fired whenever the tool's parent becomes or stops being a
-character) and `Activated` and `Deactivated`. Design:
+character) and `Activated` and `Deactivated`. `Hotbar` keeps the player's
+tools in nine slots in the order they arrived; `editor/hotbar.cpp` draws it
+in Play, equips from the number keys or a click on a slot (in the server
+world, which replicates), and turns a left click in the view into
+`Activated` and `Deactivated` in both worlds. Design:
 `docs/design/0017-tools-and-hotbar.md`.
 
 ## Where to make common changes
