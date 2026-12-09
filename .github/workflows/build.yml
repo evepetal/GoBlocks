@@ -36,6 +36,14 @@ jobs:
     runs-on: [self-hosted, Linux, X64]
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Two commits, so on a pull request HEAD^1 is the target branch and
+          # tools/modules.py can see what the pull request changed.
+          fetch-depth: 2
+      # Fails if an #include crosses a module boundary that modules.txt does
+      # not allow. Plain Python, no build needed, so it fails fast.
+      - name: Check module rules
+        run: python3 tools/modules.py check
       # The runner's packages are installed by hand (no sudo in CI), so fail
       # early with a clear message if one is missing.
       - name: Check build tools
@@ -63,17 +71,31 @@ jobs:
       - name: Configure
         run: >-
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DGOBLOCKS_WERROR=ON
+          -DGOBLOCKS_USE_MOLD=ON
           -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined,float-cast-overflow"
           -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined,float-cast-overflow"
       - name: Build
         run: cmake --build build
+      # Pull requests skip the tests of modules the change cannot reach (see
+      # the "affected" notes in tools/modules.py); main and tags run them all.
       - name: Test
         # The headless editor test must run here, not skip: CI is where the
         # reviewer's check of editor and graphics changes comes from.
         env:
           GOBLOCKS_REQUIRE_GPU: '1'
           VK_ICD_FILENAMES: /usr/share/vulkan/icd.d/lvp_icd.json
-        run: ctest --test-dir build --output-on-failure
+        run: |
+          set -euo pipefail
+          skip=""
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            skip="$(python3 tools/modules.py affected)"
+          fi
+          if [ -n "$skip" ]; then
+            echo "Skipping tests this change cannot affect: $skip"
+            ctest --test-dir build --output-on-failure -E "$skip"
+          else
+            ctest --test-dir build --output-on-failure
+          fi
 
   # The Flatpak is slow to build, so it only runs where it is published:
   # pushes to main (nightly) and v* tags. Pull requests are gated on the

@@ -8,9 +8,11 @@
 namespace goblocks::formats {
 namespace {
 
-class Reader {
+// Named apart from native_xml.cpp's Reader so the two files can share a
+// unity-build batch (cmake/BuildSpeed.cmake).
+class AttributeReader {
 public:
-    explicit Reader(std::string_view b) : b_(b) {}
+    explicit AttributeReader(std::string_view b) : b_(b) {}
     bool ok() const { return ok_; }
     bool done() const { return pos_ >= b_.size(); }
 
@@ -66,7 +68,7 @@ std::optional<std::vector<std::pair<std::string, Value>>> decode_roblox_attribut
                                                                                    std::string* why) {
     std::vector<std::pair<std::string, Value>> out;
     if (bytes.empty()) return out;  // no attributes at all
-    Reader r(bytes);
+    AttributeReader r(bytes);
     uint32_t count = r.u32();
     for (uint32_t i = 0; i < count && r.ok(); ++i) {
         std::string name = r.str();

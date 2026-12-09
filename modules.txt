@@ -1,0 +1,108 @@
+# GoBlocks module rules
+#
+# This file says which parts of the code may use which. It is the one place
+# to look when you want to know "is the renderer allowed to call the
+# editor?" (no) or "which libraries does the physics module pull in?".
+#
+# tools/modules.py reads it:
+#   python3 tools/modules.py check      fails if any #include breaks a rule
+#   python3 tools/modules.py affected   lists the tests a change can break
+# CI runs both on every pull request. A test that no module lists (such as
+# the icons check) always runs. Nothing else reads this file, so it
+# never changes how the code is built.
+#
+# Format, one block per module (blank lines and # comments are ignored):
+#
+#   module <folder>           a folder of GoBlocks code, relative to the repo
+#     about <text>            one line on what the module is for
+#     uses <folder> ...       other modules whose headers it may include
+#     libraries <name> ...    third-party libraries it may include (below)
+#     public <file> ...       optional: the only headers other modules may
+#                             include. Without this line any header may be
+#                             included; add it once the module has a small
+#                             public interface.
+#     tests <name> ...        CTest test names that check this module. A test
+#                             named <name> lives in tests/test_<name>.cpp when
+#                             it has its own file; tools/modules.py relies on
+#                             that naming rule.
+#
+# A module may always include its own files. Subfolders belong to the
+# module above them (editor/tools is part of editor). A folder that holds
+# C++ code but has no block here fails the check, so a new module is added
+# here on purpose, together with its README.md.
+#
+# Dependencies point one way: app -> editor -> engine modules -> engine/core.
+# engine/core uses nothing, so the object model stays usable on its own.
+
+# Third-party libraries and how to recognise their headers. An #include <...>
+# that starts with one of these belongs to that library. Any other <...>
+# include is treated as the C++ standard library or the operating system.
+library sdl3      SDL3/
+library imgui     imgui.h imgui_internal.h imgui_impl_ imgui_stdlib.h misc/cpp/imgui_stdlib.h
+library luau      lua.h lualib.h luacode.h luaconf.h Luau/
+library jolt      Jolt/
+library manifold  manifold/
+library nanosvg   nanosvg.h nanosvgrast.h
+
+module engine/core
+  about The object model: values, reflection, instances, signals, attributes.
+  tests properties signals
+
+module engine/history
+  about Undo and redo for one place.
+  uses engine/core
+  tests history
+
+module engine/geometry
+  about Part shapes as triangle meshes, and the CFrame maths they need.
+  uses engine/core
+  libraries manifold
+  tests geometry
+
+module engine/modeling
+  about Solid modelling: Union, Intersect, Negate and Separate.
+  uses engine/core engine/geometry
+  libraries manifold
+  tests solid_modeling
+
+module engine/formats
+  about Reading and writing place and model files.
+  uses engine/core
+  tests formats
+
+module engine/script
+  about Luau scripting: the sandboxed VM, scheduler, bindings and data types.
+  uses engine/core
+  libraries luau
+  tests script
+
+module engine/physics
+  about Jolt physics for unanchored parts during Play.
+  uses engine/core engine/geometry
+  libraries jolt
+  tests physics
+
+module engine/render
+  about Drawing the place on the GPU: parts, camera, stud grid.
+  uses engine/core engine/geometry
+  libraries sdl3
+  tests render camera part_mesh scene
+
+module engine/plugins
+  about Hosting Studio plugins: Selection, ChangeHistoryService, toolbars.
+  uses engine/core engine/history engine/script
+  libraries luau
+  tests plugins
+
+module editor
+  about The editor window: panels, ribbon, tools and the 3D view.
+  uses engine/core engine/history engine/geometry engine/modeling engine/formats engine/script engine/physics engine/render engine/plugins
+  libraries sdl3 imgui nanosvg luau
+  tests tools editor_headless
+
+module app
+  about The goblocks executable: picks the editor or a command-line job.
+  uses editor engine/core engine/history engine/geometry engine/modeling engine/formats engine/script engine/physics engine/render engine/plugins
+  libraries sdl3
+  # editor_headless runs `goblocks --editor-test`, so it checks app too.
+  tests self_test editor_headless

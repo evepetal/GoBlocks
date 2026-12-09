@@ -94,6 +94,24 @@ Debug configuration with AddressSanitizer, UndefinedBehaviorSanitizer and
     cmake --build build-ci
     ctest --test-dir build-ci --output-on-failure
 
+### Faster rebuilds (optional)
+
+Three switches make builds faster without changing the program. All are
+off by default; `cmake/BuildSpeed.cmake` explains each one and the rare
+case where it can break a build:
+
+    cmake -S . -B build -G Ninja -DGOBLOCKS_UNITY_BUILD=ON \
+        -DGOBLOCKS_PRECOMPILED_HEADERS=ON -DGOBLOCKS_USE_MOLD=ON
+
+`GOBLOCKS_USE_MOLD` needs the mold linker (`sudo pacman -S mold` on Arch,
+`sudo apt install mold` on Debian or Ubuntu).
+
+### Check the module rules
+
+`modules.txt` says which module may include which. Check it by hand with:
+
+    python3 tools/modules.py check
+
 ### Build the Flatpak locally
 
 This needs `flatpak-builder`. The manifest builds in Release mode and runs the

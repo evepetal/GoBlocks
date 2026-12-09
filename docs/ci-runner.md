@@ -50,8 +50,11 @@ Jobs cannot use sudo, so the build tools are installed on the PC (Arch Linux):
 sudo pacman -S --needed cmake ninja gcc python glslang vulkan-swrast \
   libx11 libxext libxrandr libxcursor libxi libxss libxtst libxkbcommon \
   wayland wayland-protocols mesa libdrm libpulse dbus systemd-libs \
-  flatpak flatpak-builder ccache
+  flatpak flatpak-builder ccache mold
 ```
+
+CI links with mold (`GOBLOCKS_USE_MOLD`); without it the build still
+works, with a warning, using the default linker.
 
 The Flatpak job uses a per-user Flatpak install and pulls the
 `org.freedesktop.Sdk//25.08` runtime from Flathub if it is missing. When a

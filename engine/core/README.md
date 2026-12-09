@@ -1,0 +1,31 @@
+# engine/core: the object model
+
+Everything in a place is an **Instance** in a tree. This module holds that
+tree and the types around it. Every other module builds on it, and it uses
+no other module and no third-party library, so it can be read, built and
+tested on its own.
+
+| File | What it holds |
+| --- | --- |
+| `value.hpp/.cpp` | `Value`: every property type (numbers, strings, Vector3, CFrame, Color3, enums, instance references) and how to compare them. |
+| `reflection.hpp/.cpp` | Looking up classes, properties, enums and script globals. The tables come from `api/*.gbapi` (see below). |
+| `instance.hpp/.cpp` | `Instance`: a node of the tree, its properties, parent and children, and its change events. |
+| `attributes.cpp` | Custom attributes on instances. |
+| `signal.hpp` | `Signal` and `Connection`: the event type behind Changed, ChildAdded and friends. |
+| `error.hpp` | `Error`, the base of every exception the engine throws. |
+
+## Where the class tables come from
+
+The list of classes, properties and enums is not written in C++. It lives
+in `api/classes.gbapi`, `enums.gbapi` and `globals.gbapi`, plain text files
+you can read and edit. At build time `tools/gen_api.py` checks them and
+writes `reflection.gen.hpp` into the build folder, which `reflection.hpp`
+includes. To see what a class has, read the `.gbapi`
+file, not the generated header.
+
+## Rules
+
+- Uses nothing else in GoBlocks (`modules.txt`).
+- Tests: `tests/test_properties.cpp`, `tests/test_signals.cpp`.
+- More detail on how instances, signals and attributes behave is in
+  `ARCHITECTURE.md` under "The object model".

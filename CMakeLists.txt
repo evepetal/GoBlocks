@@ -11,6 +11,7 @@ option(GOBLOCKS_BUILD_EDITOR "Build the editor window (fetches SDL3, Dear ImGui,
 set(GOBLOCKS_APP_ID "io.github.evepetal.GoBlocks" CACHE STRING "Desktop application id")
 
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
+include(cmake/BuildSpeed.cmake)  # optional unity builds, precompiled headers, mold; all off by default
 
 # Regenerate the reflection tables whenever the API database changes. The
 # generator fails the build if the database is inconsistent or declares an
@@ -43,10 +44,13 @@ else()
     target_compile_options(goblocks_core PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 # Warnings as errors for our own code only, never for the pinned libraries.
+# Every GoBlocks target passes through here, so it is also where the
+# optional build-speed settings from cmake/BuildSpeed.cmake attach.
 function(goblocks_warnings target)
     if(GOBLOCKS_WERROR)
         target_compile_options(${target} PRIVATE $<IF:$<CXX_COMPILER_ID:MSVC>,/WX,-Werror>)
     endif()
+    goblocks_build_speed(${target})
 endfunction()
 goblocks_warnings(goblocks_core)
 
