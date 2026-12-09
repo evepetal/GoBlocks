@@ -215,8 +215,11 @@ void Instance::normalize(const api::PropInfo& p, Value& value) const {
         auto& s = std::get<std::string>(value);
         if (auto nul = s.find('\0'); nul != std::string::npos) s.resize(nul);
         if (s.size() > 100) {
+            // A UTF-8 character is at most 4 bytes, so walk back at most 3;
+            // invalid text made only of continuation bytes is cut at 100.
             size_t cut = 100;
-            while (cut > 0 && (static_cast<unsigned char>(s[cut]) & 0xC0) == 0x80) --cut;
+            while (cut > 97 && (static_cast<unsigned char>(s[cut]) & 0xC0) == 0x80) --cut;
+            if ((static_cast<unsigned char>(s[cut]) & 0xC0) == 0x80) cut = 100;
             s.resize(cut);
         }
     } else if (name == "Color" && is_a("BasePart")) {

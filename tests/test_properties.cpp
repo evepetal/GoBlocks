@@ -233,6 +233,8 @@ int main() {
         // 99 ASCII bytes then a 2-byte character: cut before it, not inside it.
         p->set("Name", std::string(99, 'a') + "\xc3\xa9");
         CHECK(p->name().size() == 99);
+        p->set("Name", std::string(150, '\x80'));  // invalid UTF-8: cut at 100, not to empty
+        CHECK(p->name().size() == 100);
         p->set("Name", std::string("Part"));
         CHECK(throws([&] { p->set_parent(p.get()); }) == "Attempt to set Part as its own parent");
     }
