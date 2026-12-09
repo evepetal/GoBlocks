@@ -1,0 +1,30 @@
+# After every push to main, merge main into open pull requests that fell behind
+# it (see tools/update_prs.py for exactly which and how). Light job: a few API
+# calls, no build, so it runs on the self-hosted runner and costs no minutes.
+name: Update pull requests
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# One run at a time; a newer push to main replaces a waiting run.
+concurrency:
+  group: update-prs
+  cancel-in-progress: true
+
+jobs:
+  update:
+    name: Merge main into behind PRs
+    runs-on: [self-hosted, Linux, X64]
+    permissions:
+      contents: write       # update-branch pushes a merge commit
+      pull-requests: write
+      actions: write        # starts build.yml on the updated branch
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: tools
+      - run: python3 tools/update_prs.py
+        env:
+          GH_TOKEN: ${{ github.token }}
