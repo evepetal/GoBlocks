@@ -17,8 +17,8 @@ finish-args:
 modules:
   - name: goblocks
     buildsystem: cmake-ninja
-    # The build fetches its pinned libraries (SDL3, Dear ImGui, Luau, NanoSVG;
-    # see cmake/Dependencies.cmake). The finished app has no network access.
+    # The build fetches its pinned libraries (SDL3, Dear ImGui, Luau, NanoSVG,
+    # Manifold; see cmake/). The finished app has no network access.
     build-options:
       build-args:
         - --share=network

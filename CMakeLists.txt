@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.24)
+cmake_minimum_required(VERSION 3.28)  # FetchContent EXCLUDE_FROM_ALL
 project(GoBlocks VERSION 0.0.1 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
@@ -49,6 +49,29 @@ function(goblocks_warnings target)
     endif()
 endfunction()
 goblocks_warnings(goblocks_core)
+
+# Solid modelling: shapes and booleans (engine/geometry, the only code that
+# sees Manifold) and the Union/Intersect/Negate/Separate tools on instances
+# (engine/modeling).
+include(cmake/Manifold.cmake)
+add_library(goblocks_geometry STATIC
+    engine/geometry/primitives.cpp
+    engine/geometry/solid.cpp)
+target_link_libraries(goblocks_geometry PUBLIC goblocks_core PRIVATE manifold)
+add_library(goblocks_modeling STATIC
+    engine/modeling/operation_data.cpp
+    engine/modeling/solid_modeling.cpp)
+target_link_libraries(goblocks_modeling PUBLIC goblocks_geometry goblocks_core)
+foreach(target goblocks_geometry goblocks_modeling)
+    if(MSVC)
+        target_compile_options(${target} PRIVATE /W4)
+    else()
+        target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+    goblocks_warnings(${target})
+endforeach()
+install(FILES ${manifold_SOURCE_DIR}/LICENSE RENAME manifold.LICENSE.txt
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/${GOBLOCKS_APP_ID}/third-party)
 
 # Reading and writing place and model files (native formats, Roblox import).
 add_library(goblocks_formats STATIC
@@ -136,6 +159,15 @@ if(GOBLOCKS_BUILD_TESTS)
     target_link_libraries(test_properties PRIVATE goblocks_core)
     goblocks_warnings(test_properties)
     add_test(NAME properties COMMAND test_properties)
+    add_executable(test_geometry tests/test_geometry.cpp)
+    target_link_libraries(test_geometry PRIVATE goblocks_geometry)
+    goblocks_warnings(test_geometry)
+    add_test(NAME geometry COMMAND test_geometry)
+    add_executable(test_solid_modeling tests/test_solid_modeling.cpp)
+    target_link_libraries(test_solid_modeling PRIVATE goblocks_modeling)
+    goblocks_warnings(test_solid_modeling)
+    add_test(NAME solid_modeling COMMAND test_solid_modeling)
+
     foreach(t part_mesh camera scene)
         add_executable(test_${t} tests/test_${t}.cpp)
         target_link_libraries(test_${t} PRIVATE goblocks_render)

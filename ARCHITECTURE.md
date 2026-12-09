@@ -21,6 +21,12 @@ engine/render scene reading, part meshes, materials, camera
      │            (plain C++), and the SDL GPU renderer that
      │            draws sky, parts and the stud grid
      ▼
+engine/geometry   Mesh · part shapes · Solid (booleans via Manifold)
+     │            plain geometry: no instances, no GPU
+     ▼
+engine/modeling   Union · Intersect · Negate · Separate on instances
+     │            builds operation parts; the caller edits the tree
+     ▼
 editor/       Editor (SDL3 window + GPU, Dear ImGui panels)
      │            shows and edits one place: a DataModel tree
      ▼
@@ -31,7 +37,8 @@ app/main.cpp  goblocks executable: no arguments opens the editor,
 
 Dependencies point one way only: `editor` uses `engine`, `engine` never
 includes anything from `editor`, and `engine/core` uses no third-party
-library. Within `engine/render`, only `renderer.*` touches SDL; the rest is
+library. Inside the engine, `geometry` uses only `core/value.hpp`, and only
+`geometry/solid.cpp` includes Manifold. Within `engine/render`, only `renderer.*` touches SDL; the rest is
 plain C++ that tests can run without a GPU. That keeps the engine usable without a window (tests, a future
 player, command-line tools).
 
@@ -43,6 +50,8 @@ player, command-line tools).
 | `tools/` | Build-time scripts. `gen_api.py` checks the database and writes the C++ tables; `fetch_icons.py` vendors and checks icons. | `gen_api.py` docstring |
 | `engine/core/` | The object model. `value.*` (property value types and comparing them), `signal.hpp` (event handlers), `reflection.*` (look up classes, properties, enums, globals), `error.hpp` (`Error`, the std::runtime_error base of every engine error), `instance.*` (the tree of objects), `attributes.cpp` (custom data on instances), `brickcolor.*` (the named colour palette and nearest-colour lookup), `instance_id.*` (stable IDs), `preserved.hpp` (file data kept for saving back). | `instance.hpp` |
 | `engine/render/` | The 3D view: reads Workspace into draw lists, builds the five part shapes, the material looks, the viewport camera, and draws it all with the SDL GPU API. | `scene.hpp`, then `renderer.hpp` |
+| `engine/geometry/` | Geometry with no instances or GPU in it. `mesh.hpp` (the triangle mesh the renderer draws), `primitives.*` (Block, Ball, Cylinder, Wedge, CornerWedge meshes), `solid.*` (closed solids and booleans, wrapping Manifold), `cframe_math.hpp`. | `solid.hpp` |
+| `engine/modeling/` | Solid modelling on instances: `solid_modeling.*` (Union, Intersect, Negate, Separate, the mesh for any part) and `operation_data.*` (each operation's stored geometry and source parts). | `solid_modeling.hpp` |
 | `engine/history/` | Undo and redo for one place (`History`): records property, attribute and parent changes, groups them into steps with waypoints or recordings. | `history.hpp` |
 | `engine/formats/` | Place and model files: the native XML format, Roblox XML import and the import report. Specified in `docs/file-format.md`. | `files.hpp` |
 | `docs/` | Specifications: `file-format.md` (every format GoBlocks reads or writes). | |
@@ -51,7 +60,7 @@ player, command-line tools).
 | `app/` | `main.cpp`, the `goblocks` executable. | |
 | `tests/` | Tests run by CTest. | |
 | `assets/` | Data shipped with the app: `icons/icons.map` (editor action → Lucide icon) and the vendored Lucide SVGs. | |
-| `cmake/` | `Dependencies.cmake`: the pinned third-party libraries and how they are built. `Shaders.cmake`: compiles GLSL to SPIR-V headers at build time. | |
+| `cmake/` | `Dependencies.cmake`: the pinned libraries the editor needs; `Manifold.cmake`: the mesh boolean library the engine needs. `Shaders.cmake`: compiles GLSL to SPIR-V headers at build time. | |
 | `packaging/` | Desktop file, app icon, metainfo and the Flatpak manifest. | |
 | `.github/workflows/` | CI: build and test with sanitizers, build the Flatpak, publish releases. Linux jobs run on a self-hosted runner (see `docs/ci-runner.md`). | `build.yml` |
 
@@ -102,6 +111,41 @@ player, command-line tools).
 
 To add a property or class, edit `api/classes.gbapi` and rebuild; no C++
 change is needed for it to appear in the Properties panel.
+
+## Solid modelling (`engine/geometry`, `engine/modeling`)
+
+- **Mesh** is what gets drawn: positions, normals, colours and indices in
+  the part's own frame, in studs, counter-clockwise outward. Plain parts
+  and operations both produce one, so the renderer needs no special cases.
+- **Part shapes** follow fixed rules shared with the renderer (listed in
+  `primitives.hpp`): Ball uses the smallest axis, Cylinder runs along X,
+  Wedge is tall at the back, CornerWedge's tip is the top right front corner.
+  All five are convex, so a part's solid is the convex hull of its corners.
+- **Solid** is a closed shape with a colour on every face. Booleans keep
+  face colours; faces cut by a negated part take that part's colour.
+  `combine` unions or intersects the positive inputs, then subtracts the
+  negated ones. Results over 20,000 triangles are simplified until they fit,
+  or the operation fails.
+- **Operations** (`modeling`): the result sits at the centre of the
+  solid's bounding box, turned like the main part (the first part that is not
+  negated), and copies its look and behaviour. It keeps its solid in its own
+  frame plus detached copies of its source parts (`OperationData`), so it can
+  be resized, nested in another union, drawn with any `SmoothingAngle` or
+  `UsePartColor`, and separated back into parts that follow its moves.
+- `OperationData` lives in a side table keyed by instance, because the
+  object model has no property type for geometry. When place files store
+  union data, the loader and saver call `operation_data` and
+  `set_operation_data`.
+- **Known shortcuts**, to replace when the core grows the hooks:
+  - The side table is global. A dead entry keeps its geometry until the
+    next sweep, and copying an instance any way other than
+    `modeling::clone` loses the geometry. The cleaner home is an opaque
+    engine-data slot on `Instance`, so the data lives and dies with its part.
+  - `modeling::clone` is a general instance clone. It belongs in
+    `engine/core` (it is what `Instance:Clone()` will wrap), with a hook for
+    operation data.
+- None of these functions changes the place: they return new, unparented
+  instances, so the editor can do the whole change as one undo step.
 
 ## Files (`engine/formats`)
 
@@ -267,6 +311,8 @@ re-read what changed.
 | Add a ribbon button | `toolbar.cpp` (`draw_ribbon`) and an icon line in `assets/icons/icons.map` |
 | Add a panel | a new `editor/<panel>.cpp`, a `draw_<panel>` method in `editor.hpp`, a call in `Editor::frame`, a dock slot in `default_layout`, and the file in `CMakeLists.txt` |
 | Change colours or spacing | `editor/style.hpp` and `style.cpp` |
+| Change how a part shape looks | `engine/geometry/primitives.cpp` (and the rules in `primitives.hpp`, which the renderer follows) |
+| Change what a union inherits or where it sits | `engine/modeling/solid_modeling.cpp` (`kCarriedOver`, `make_operation`) |
 | Change how a material looks | its row in `engine/render/materials.cpp`; a new pattern also needs a branch in `shaders/part.frag` |
 | Draw a new part class | `shape_of` in `engine/render/scene.cpp` (and a mesh in `part_mesh.cpp` if it is a new shape) |
 | Change how a tool's handles look or how big they are | `editor/tools/handles.cpp` (the sizes and colours at the top) |
@@ -289,6 +335,8 @@ re-read what changed.
 ## Coming next
 
 Later milestones add folders here as they land: Luau scripting and play
-mode (M3), solid modelling (M4) and plugins (M5), which will expose
-`engine/history` as ChangeHistoryService. Each gets its own folder under `engine/` and a row
-in the tables above.
+mode (M3) and plugins (M5), which will expose `engine/history` as
+ChangeHistoryService. Each gets its own folder under `engine/` and a row in
+the tables above. Solid modelling (M4) is in `engine/geometry` and
+`engine/modeling`; the Model tab buttons that call it are still to be
+added in `editor/actions.cpp`.

@@ -1,0 +1,58 @@
+// The Model tab's solid modelling tools on instances: Union, Intersect,
+// Negate and Separate. These functions never change the place: they build
+// new instances and leave parenting the result and removing the old parts to
+// the caller, so the editor can wrap the whole change in one undo step.
+#pragma once
+
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "../core/instance.hpp"
+#include "../geometry/mesh.hpp"
+#include "operation_data.hpp"
+
+namespace goblocks::modeling {
+
+struct OperationResult {
+    std::shared_ptr<Instance> result;  // unparented; null on failure
+    std::string error;                 // why it failed, for the Output panel
+    // The result's parent should be the main part's parent (the first part
+    // in the list that is not negated).
+    Instance* main_part = nullptr;
+};
+
+struct SeparateResult {
+    std::vector<std::shared_ptr<Instance>> parts;  // unparented
+    std::string error;
+};
+
+// Joins the parts into one UnionOperation. Negated parts (NegateOperation)
+// are cut out of it. The first part that is not negated is the main part:
+// the result takes its orientation, colour, material and behaviour.
+OperationResult union_parts(const std::vector<Instance*>& parts,
+                            int triangle_limit = geometry::kTriangleLimit);
+
+// Keeps only the space every non-negated part shares, as an
+// IntersectOperation; negated parts are cut out of that.
+OperationResult intersect_parts(const std::vector<Instance*>& parts,
+                                int triangle_limit = geometry::kTriangleLimit);
+
+// Turns a part or operation into a NegateOperation; negating a
+// NegateOperation gives back what was negated.
+OperationResult negate(Instance& part);
+
+// Splits a union or intersection back into the parts it was made from,
+// following any move or resize since.
+SeparateResult separate(const Instance& operation);
+
+// The mesh to draw any part that solid modelling understands, in the part's
+// own frame. nullopt for anything else.
+std::optional<geometry::Mesh> mesh_for(const Instance& part);
+
+// A detached copy of an instance and its children, including the geometry
+// of any operations in it.
+std::shared_ptr<Instance> clone(const Instance& original);
+
+}  // namespace goblocks::modeling

@@ -60,8 +60,10 @@ Under Flatpak, put `flatpak run io.github.evepetal.GoBlocks` in place of
 
 ## Build from source
 
-You need CMake 3.24 or newer, a C++20 compiler, Ninja and
-Python 3. glslangValidator compiles the shaders; without it the build
+You need CMake 3.28 or newer, a C++20 compiler, Ninja and
+Python 3. Ubuntu 24.04 and newer ship it; on older systems such as Ubuntu
+22.04 or Debian 12, install a newer CMake with `pip install cmake`.
+glslangValidator compiles the shaders; without it the build
 fetches and builds its own copy. On Debian or Ubuntu:
 
     sudo apt install cmake ninja-build g++ python3 glslang-tools
