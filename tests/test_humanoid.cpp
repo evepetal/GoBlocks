@@ -1,5 +1,5 @@
 // Tests for Humanoid states, death and respawn (engine/characters,
-// design note 0017). The rules take their inputs from the caller, so no
+// design note 0033). The rules take their inputs from the caller, so no
 // physics world is needed here.
 #include <cstdio>
 #include <string>

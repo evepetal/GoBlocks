@@ -1,4 +1,4 @@
-// Respawning players after their character dies (design note 0017).
+// Respawning players after their character dies (design note 0033).
 //
 // The Respawner does not build bodies: it is handed the spawn function
 // (spawn_character from the default character task) and only decides when

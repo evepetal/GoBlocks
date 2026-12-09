@@ -1,7 +1,7 @@
 // BillboardGuis and SurfaceGuis: interfaces placed in the 3D world. Each is
 // laid out on its own canvas by build_layer; this file works out the
 // canvas size and where it goes. Rules and guesses:
-// docs/design/0017-world-gui.md.
+// docs/design/0032-world-gui.md.
 #include <algorithm>
 #include <cmath>
 #include <variant>

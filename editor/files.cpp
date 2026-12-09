@@ -193,7 +193,7 @@ void Editor::import_dialog() {
 bool Editor::import_mesh(const std::filesystem::path& path) {
     std::string error;
     // The absolute path, so the mesh still loads when GoBlocks is started
-    // from another folder (docs/design/0015-mesh-import.md).
+    // from another folder (docs/design/0027-mesh-import.md).
     const std::string file = std::filesystem::absolute(path).string();
     const auto mesh = geometry::load_mesh_file(file, &error);
     Instance* ws = service("Workspace");

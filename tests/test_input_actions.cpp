@@ -1,5 +1,5 @@
 // Tests for the Input Action System: InputContext, InputAction and
-// InputBinding (docs/design/0017-input-action-system.md). Input is reported
+// InputBinding (docs/design/0030-input-action-system.md). Input is reported
 // through the host, as the editor does, and checked from Luau.
 #include <cstdio>
 #include <string>

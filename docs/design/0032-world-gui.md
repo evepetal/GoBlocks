@@ -1,4 +1,4 @@
-# 0017: BillboardGui, SurfaceGui and UIGradient
+# 0032: BillboardGui, SurfaceGui and UIGradient
 
 - **Status:** Accepted (step 1 done)
 - **Module:** `engine/gui` (layout), `engine/render` (drawing), `editor` (wiring); step 2 also `engine/core`
@@ -9,7 +9,7 @@
 Name tags over heads, health bars, signs on walls and screens on parts are
 `BillboardGui`s and `SurfaceGui`s: interfaces placed in the 3D world
 instead of on the screen. Gradients on buttons and bars are `UIGradient`s.
-GoBlocks draws only `ScreenGui`s today (note 0009). Plan task:
+GoBlocks draws only `ScreenGui`s today (note 0025). Plan task:
 "BillboardGui, SurfaceGui and UIGradient" (M6).
 
 Behaviour follows the Creator Hub class pages for `BillboardGui`,
@@ -65,7 +65,7 @@ Step 1, `BillboardGui` and `SurfaceGui` (`engine/gui/world_gui.cpp`):
   anchor, at the anchor's depth. `AlwaysOnTop` interfaces are drawn after
   all the others.
 - Children are laid out with `build_gui`'s own rules (layouts, constraints,
-  text, images) on the canvas, so everything from notes 0009 and 0014
+  text, images) on the canvas, so everything from notes 0025 and 0014
   works inside.
 - `Brightness` and `LightInfluence` are ignored for now: world interfaces
   are drawn unlit, at full brightness.

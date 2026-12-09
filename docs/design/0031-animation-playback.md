@@ -1,4 +1,4 @@
-# 0017: Animation playback
+# 0031: Animation playback
 
 - **Status:** Accepted
 - **Module:** `engine/animation` (new), with small changes in `engine/script` and `engine/physics`

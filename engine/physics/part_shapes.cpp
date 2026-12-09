@@ -127,7 +127,7 @@ JPH::RefConst<JPH::Shape> operation_shape(const Instance& part, Vector3 size) {
 }
 
 // A MeshPart: a box of Size for CollisionFidelity Box, otherwise the
-// convex hull of its mesh stretched to Size (docs/design/0015-mesh-import.md;
+// convex hull of its mesh stretched to Size (docs/design/0027-mesh-import.md;
 // what Default does for meshes is undocumented, so it is a hull too).
 // Null means "use a box of Size": no mesh file, or Jolt refused the hull.
 // shortcut: PreciseConvexDecomposition is a single hull too; split meshes

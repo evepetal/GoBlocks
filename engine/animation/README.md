@@ -3,7 +3,7 @@
 Plays KeyframeSequence clips on rigs: each `Animator` blends its playing
 tracks per joint, by priority and weight, into `Motor6D.Transform`.
 Scripts reach it through `engine/script/animation_api.cpp`; physics turns
-Transform into part positions. Design: `docs/design/0017-animation-playback.md`.
+Transform into part positions. Design: `docs/design/0031-animation-playback.md`.
 
 | File | What it holds |
 | --- | --- |

@@ -1,4 +1,4 @@
-# 0007: Drawing Jointed bodies with GPU skinning
+# 0023: Drawing Jointed bodies with GPU skinning
 
 - **Status:** Done
 - **Module:** `engine/render`, with one function added to `engine/characters`

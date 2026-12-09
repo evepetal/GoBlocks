@@ -1,5 +1,5 @@
 // Humanoid state rules, health and death. See humanoid_state.hpp and
-// docs/design/0017-humanoid-states.md.
+// docs/design/0033-humanoid-states.md.
 #include "humanoid_state.hpp"
 
 #include <algorithm>

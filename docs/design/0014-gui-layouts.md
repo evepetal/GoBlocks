@@ -9,7 +9,7 @@
 Interfaces rarely place every button by hand: they drop a `UIListLayout`
 or `UIGridLayout` in a frame and let it stack the children, and keep
 shapes right with `UISizeConstraint` and `UIAspectRatioConstraint`. GUI
-objects (note 0009) draw frames where their own `Position` says, so lists,
+objects (note 0025) draw frames where their own `Position` says, so lists,
 inventories and menus built this way come out as a pile in the corner.
 This note adds the layouts and constraints. Plan task: "Layouts, padding,
 corners and strokes" (M6); padding, corners and strokes are already done.

@@ -4,7 +4,7 @@
 //
 // One built-in font, Source Sans 3 Regular (cmake/GuiDependencies.cmake), drawn with
 // stb_truetype. Font and FontFace are not read yet: every object uses it.
-// Rules: docs/design/0009-gui-objects.md, step 2.
+// Rules: docs/design/0025-gui-objects.md, step 2.
 #pragma once
 
 #include <cstdint>

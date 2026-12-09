@@ -8,7 +8,7 @@ the same before and after it is unioned.
 | --- | --- |
 | `mesh.hpp` | `Mesh`: the triangle mesh every part is drawn from. Start here. |
 | `primitives.hpp/.cpp` | Meshes for the built-in shapes (Block, Ball, Cylinder, Wedge, CornerWedge). |
-| `mesh_file.hpp/.cpp` | Meshes from OBJ and glTF files, for MeshPart, SpecialMesh and the Import button (`docs/design/0015-mesh-import.md`). |
+| `mesh_file.hpp/.cpp` | Meshes from OBJ and glTF files, for MeshPart, SpecialMesh and the Import button (`docs/design/0027-mesh-import.md`). |
 | `solid.hpp/.cpp` | Closed solids and the boolean operations behind Union, Intersect and Negate. |
 | `cframe_math.hpp` | Small CFrame helpers: turning points between a CFrame's space and its parent's. |
 

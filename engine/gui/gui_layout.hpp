@@ -3,7 +3,7 @@
 //
 // Plain C++ on top of engine/core: it reads instances and writes nothing,
 // so it runs without a GPU (tests) and the renderer only ever sees the
-// GuiDrawList. Rules and reasons: docs/design/0009-gui-objects.md.
+// GuiDrawList. Rules and reasons: docs/design/0025-gui-objects.md.
 //
 // While playing, write_absolute copies the results back into the
 // read-only Absolute*, TextBounds and TextFits properties, and scroll_at
@@ -118,7 +118,7 @@ struct WorldView {
 };
 
 // One BillboardGui or SurfaceGui, laid out on its own canvas, and where
-// that canvas goes in the world. Design: docs/design/0017-world-gui.md.
+// that canvas goes in the world. Design: docs/design/0032-world-gui.md.
 struct WorldGui {
     GuiDrawList list;         // in canvas pixels
     Vector2 canvas;           // its size in canvas pixels

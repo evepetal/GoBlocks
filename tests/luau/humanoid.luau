@@ -1,4 +1,4 @@
--- Humanoid states and health as scripts see them (design note 0017). Play
+-- Humanoid states and health as scripts see them (design note 0033). Play
 -- moves states each step; here only the script side changes them.
 local h = Instance.new("Humanoid", workspace)
 assert(h:GetState() == Enum.HumanoidStateType.None)

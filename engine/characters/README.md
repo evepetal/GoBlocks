@@ -22,7 +22,7 @@ editor only ever shows the names Blocky and Jointed.
 | `humanoid_controller.hpp/.cpp` | `step_humanoids`, once per Play step on the server, before physics: walking at `WalkSpeed`, jumping, `AutoRotate`, staying upright. It sets the root part's velocity; physics does the colliding. |
 | `follow_camera.hpp/.cpp` | `FollowCamera`: the orbit-behind-the-character maths (right-drag turns, wheel zooms). The editor's viewport feeds it the mouse. |
 | `skin_builder.hpp` | Private: the inputs `rig_presets.cpp` hands to the skin builder. |
-| `humanoid_state.hpp/.cpp` | Humanoid states (`HumanoidState`, `next_state`, `update_state`), health clamping, death and joint breaking. The state lives in engine-only Humanoid properties (`State`, `DisabledStates`, `RunSpeed`). Design note 0017. |
+| `humanoid_state.hpp/.cpp` | Humanoid states (`HumanoidState`, `next_state`, `update_state`), health clamping, death and joint breaking. The state lives in engine-only Humanoid properties (`State`, `DisabledStates`, `RunSpeed`). Design note 0033. |
 | `respawn.hpp/.cpp` | `load_character` (Player:LoadCharacter) and `Respawner`, which brings dead characters back after `Players.RespawnTime`. Takes the spawn function as a callback. |
 
 How it works, and why it is built this way, is in

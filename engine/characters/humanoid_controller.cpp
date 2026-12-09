@@ -144,7 +144,7 @@ HumanoidStatus step_humanoid(Instance& humanoid, Instance& workspace, double dt)
     if (status.on_floor) humanoid.set("FloorMaterial", ground.part->get("Material", Access::Engine), Access::Engine);
 
     // The state first, while Jump is still set (the jump below clears it),
-    // so a jump on the floor shows as Jumping (design note 0017).
+    // so a jump on the floor shows as Jumping (design note 0033).
     update_state(humanoid, {status.on_floor, vel.y, std::hypot(vel.x, vel.z)});
     if (read<bool>(*root, "Anchored") || !moves_itself(get_state(humanoid))) return status;
 

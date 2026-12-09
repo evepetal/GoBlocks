@@ -1,6 +1,6 @@
 // Meshes from 3D model files: OBJ (.obj) and glTF (.gltf, .glb). Used by
 // MeshPart and SpecialMesh (the MeshId property) and the editor's Import
-// button. See docs/design/0015-mesh-import.md.
+// button. See docs/design/0027-mesh-import.md.
 //
 // GoBlocks is offline, so only files on this computer load: a path
 // (absolute, or relative to the working folder) or a file:// URL. Roblox

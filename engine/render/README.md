@@ -59,7 +59,7 @@ depth of field from the stored distance, sun rays toward the sun on
 screen, and ColorCorrection last, after bloom. The interface is drawn over
 the finished picture, so effects never touch it; world interfaces
 (BillboardGui, SurfaceGui) are part of the scene and are drawn into the scene image. Rules and reasons, and
-what is guessed: `docs/design/0017-lighting-sky-post-effects.md`.
+what is guessed: `docs/design/0034-lighting-sky-post-effects.md`.
 
 ## Level of detail (RenderFidelity)
 
@@ -78,7 +78,7 @@ now (`PartDraw::skin`, `bone_moves`); `RenderScene::update` refreshes the
 moves of every skinned part each frame, because the bones are other
 parts. The renderer uploads each skin's mesh once and the moves every
 frame, and `shaders/skin.glsl` bends each vertex on the GPU. Rules and
-reasons: `docs/design/0007-skinned-mesh-rendering.md`.
+reasons: `docs/design/0023-skinned-mesh-rendering.md`.
 
 - A skin set on a part after the render scene first read it is picked up
   at the part's next property change (build_rig sets skins before the rig

@@ -1,5 +1,5 @@
 // Laying out ScreenGuis into rectangles. See gui_layout.hpp for the
-// overview and docs/design/0009-gui-objects.md for the rules.
+// overview and docs/design/0025-gui-objects.md for the rules.
 #include "gui_layout.hpp"
 
 #include <algorithm>

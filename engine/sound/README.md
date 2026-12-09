@@ -12,7 +12,7 @@ editing.
 | `audio_output.hpp/.cpp` | `AudioOutput` (the sound card), `Voice` (one file streaming to it) and `clip_length`. The only GoBlocks file that includes `miniaudio.h`. |
 | `miniaudio_impl.c` | Compiles miniaudio and stb_vorbis, as their documentation says. No GoBlocks code. |
 
-How it works and why: `docs/design/0015-sound.md`. In short:
+How it works and why: `docs/design/0026-sound.md`. In short:
 
 - The editor makes two SoundWorlds in Play: the server's is `Silent` (it
   keeps time so server scripts get `Ended`), the client's uses `Speakers`.

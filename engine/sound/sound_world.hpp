@@ -1,7 +1,7 @@
 // Sounds in one world: advancing each playing Sound's TimePosition, ending
 // and looping it, and (in the world the player hears) mixing it on the
 // sound card, louder or quieter by distance and panned left or right.
-// See docs/design/0015-sound.md and this folder's README.md.
+// See docs/design/0026-sound.md and this folder's README.md.
 //
 // One thread only (the engine's main loop). miniaudio mixes on its own
 // thread, but nothing here is shared with it except through miniaudio's

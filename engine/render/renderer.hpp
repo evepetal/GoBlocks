@@ -63,7 +63,7 @@ struct FrameInput {
     // The images image quads name (engine/gui/images.hpp). Each is uploaded
     // once. Null: image quads draw nothing.
     const gui::ImageCache* gui_images = nullptr;
-    // BillboardGuis and SurfaceGuis (engine/gui, design note 0017), far
+    // BillboardGuis and SurfaceGuis (engine/gui, design note 0032), far
     // first, drawn after the 3D scene and under the screen interface. They
     // share gui_atlas and gui_images. Null draws none.
     const std::vector<gui::WorldGui>* world_gui = nullptr;

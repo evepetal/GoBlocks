@@ -891,7 +891,7 @@ static void test_remote_functions() {
 // ---- 2. Luau files
 
 // Player characters and engine-side state changes reach scripts as events
-// (design note 0017); Play's server VM gets a character_loader.
+// (design note 0033); Play's server VM gets a character_loader.
 static void test_humanoid_events() {
     Log log;
     auto game = make_full_place();

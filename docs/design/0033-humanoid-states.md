@@ -1,4 +1,4 @@
-# 0017: Humanoid states, death and respawn
+# 0033: Humanoid states, death and respawn
 
 - **Status:** Done (step 1: rules, script API, respawn timer; step 2: wired into Play)
 - **Module:** `engine/characters` (the rules), `engine/script` (what scripts see), `editor` (Play wiring)

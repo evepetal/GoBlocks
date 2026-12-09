@@ -294,7 +294,7 @@ How it fits together:
   `combine` unions or intersects the positive inputs, then subtracts the
   negated ones. Results over 20,000 triangles are simplified until they fit,
   or the operation fails.
-- **Mesh files** (`mesh_file.*`, `docs/design/0015-mesh-import.md`): OBJ
+- **Mesh files** (`mesh_file.*`, `docs/design/0027-mesh-import.md`): OBJ
   (our own reader) and glTF (cgltf) become one Mesh centred on its box, one
   file unit per stud. MeshPart stretches it to Size; a SpecialMesh child
   reshapes its parent (a file mesh at its own size times Scale, or a
@@ -624,7 +624,7 @@ Jolt is linked privately; no header outside this folder includes it.
 | `toolbar.cpp` | Menu bar, ribbon tabs and buttons, command bar (runs Luau on the open place, or on the world shown during Play), status bar. |
 | `explorer.cpp` | Explorer panel: the instance tree, search, Shift-click ranges, drag the selection to reparent, open to a selected row. |
 | `properties.cpp` | Properties panel: one widget per value type, grouped by category. With several objects selected, the shared properties, edited on all at once. |
-| `settings_dialog.cpp` | The Settings window (File > Settings, Alt+S): page list, search, categories of rows, Reset all. Also writes `settings.ini` after a change. The store itself (definitions, limits, file format) is `editor/settings`; design note 0015. |
+| `settings_dialog.cpp` | The Settings window (File > Settings, Alt+S): page list, search, categories of rows, Reset all. Also writes `settings.ini` after a change. The store itself (definitions, limits, file format) is `editor/settings`; design note 0028. |
 | `avatar.cpp` | Avatar Settings window: the place's player character (`StarterPlayer.CharacterRig`: Blocky, Jointed or Custom) and the custom rig, a Model named StarterCharacter in StarterPlayer. |
 | `toolbox.cpp` | Toolbox panel: parts, materials and My Models (saved `.gbm` files); local only, no online store. |
 | `output.cpp` | Output panel: the log with filters. |
@@ -677,7 +677,7 @@ drive them with a scripted pointer (`tests/test_tools.cpp`).
   lined up with the box are resized and the rest only move.
 - **Select tool**: pressing a part and moving the pointer a few pixels
   drags it along the surface under the pointer (resting on or against
-  other parts, slopes and round surfaces included, see design notes 0008
+  other parts, slopes and round surfaces included, see design notes 0024
   and 0011), or over the horizontal plane through
   the grabbed point over empty space, snapped to the stud step. Dragging an unselected part selects it first; locked
   parts cannot be grabbed. A press without movement stays a click.
@@ -691,7 +691,7 @@ drive them with a scripted pointer (`tests/test_tools.cpp`).
 
 | File | Job |
 | --- | --- |
-| `scene.hpp/.cpp` | The only file that reads instances. Turns Workspace into `PartDraw` lists (opaque and transparent; unions and other operations carry their own mesh from `modeling::mesh_for`, cached in `MeshCache` until they change, with simpler meshes for far-away unions by RenderFidelity; NegateOperations are see-through red; Jointed body parts carry their skin and their bones' current moves, `read_skin_pose`), finds the grid plane (top of the part named Baseplate), reads Lighting with its Sky and Atmosphere children (`read_lighting`: the sun and moon from `engine/core/lighting.hpp`, fog, exposure; design note 0017), and does click picking (`pick_part`: a ray against each part's real shape, see design note 0011) and focus bounds. Also the size rule for round shapes (`part_render_size`). |
+| `scene.hpp/.cpp` | The only file that reads instances. Turns Workspace into `PartDraw` lists (opaque and transparent; unions and other operations carry their own mesh from `modeling::mesh_for`, cached in `MeshCache` until they change, with simpler meshes for far-away unions by RenderFidelity; NegateOperations are see-through red; Jointed body parts carry their skin and their bones' current moves, `read_skin_pose`), finds the grid plane (top of the part named Baseplate), reads Lighting with its Sky and Atmosphere children (`read_lighting`: the sun and moon from `engine/core/lighting.hpp`, fog, exposure; design note 0034), and does click picking (`pick_part`: a ray against each part's real shape, see design note 0011) and focus bounds. Also the size rule for round shapes (`part_render_size`). |
 | `render_scene.hpp/.cpp` | `RenderScene`: the Workspace's parts kept between frames. It follows the tree through ChildAdded, ChildRemoved and Changed and re-reads only the parts that changed (with `read_part` from `scene.cpp`). Parts are filed in `SpatialGrid`, a hash map of 64-stud cells, and `cull` tests whole cells against the camera frustum (`frustum.hpp`) and only tests single parts in cells across the edge. Skinned parts are re-posed every `update()`, since their bones are other parts. The editor draws the culled list and clicks against the full list. |
 | `frustum.hpp` | The six view planes from a view-projection matrix, and the box-against-frustum test. |
 | `particles.hpp/.cpp` | `ParticleSystem`: ParticleEmitter particles, spawned, moved and aged on the CPU from plain `EmitterDraw` settings (read by `read_emitter` in `scene.cpp`; `RenderScene::emitters()` lists them each update), and turned into camera-facing quads sorted back to front. The renderer draws the quads after the transparent parts with `particle.vert/.frag`. Design note 0020. |
@@ -699,8 +699,8 @@ drive them with a scripted pointer (`tests/test_tools.cpp`).
 | `materials.hpp/.cpp` | One row per `Enum.Material`: which procedural pattern, its scale, contrast, roughness, highlight and glow. |
 | `camera.hpp/.cpp` | The Studio-style editor camera: WASD/QE, right-drag look, middle-drag pan, wheel zoom to the pointer, F focus, `,` `.` orbit. |
 | `render_math.hpp` | The few vector and matrix helpers the above need. |
-| `renderer.hpp/.cpp` | SDL GPU code: pipelines, the five shape meshes (from `engine/geometry`'s `make_part_mesh` at size 1, scaled per part in the shader), one instanced draw per shape, one instanced draw per union mesh (copies of a union share one mesh, uploaded once and kept while it is used), skinned parts (Jointed bodies) through their own pipelines, one instanced draw per skin, with each frame's bone moves in a storage buffer (design note 0007), transparent parts back to front into a half-float scene image (distance in alpha), a depth-only shadow pass before the main pass, 4x MSAA when available; then the post effects into the 8-bit picture and the interface (`engine/gui`) over it. |
-| `post_effects.hpp/.cpp` | The post-effect passes (design note 0017): bloom and blur through chains of half-size images, depth of field, sun rays, then ColorCorrection after bloom. Public only because `renderer.hpp` holds it. |
+| `renderer.hpp/.cpp` | SDL GPU code: pipelines, the five shape meshes (from `engine/geometry`'s `make_part_mesh` at size 1, scaled per part in the shader), one instanced draw per shape, one instanced draw per union mesh (copies of a union share one mesh, uploaded once and kept while it is used), skinned parts (Jointed bodies) through their own pipelines, one instanced draw per skin, with each frame's bone moves in a storage buffer (design note 0023), transparent parts back to front into a half-float scene image (distance in alpha), a depth-only shadow pass before the main pass, 4x MSAA when available; then the post effects into the 8-bit picture and the interface (`engine/gui`) over it. |
+| `post_effects.hpp/.cpp` | The post-effect passes (design note 0034): bloom and blur through chains of half-size images, depth of field, sun rays, then ColorCorrection after bloom. Public only because `renderer.hpp` holds it. |
 | `shaders/` | GLSL: `part.*` (patterns, lighting and shadow lookup), `shadow.*` (depth only, for the shadow map), `skinned.vert` and `skinned_shadow.vert` (the same, with each vertex first bent by its bones in `skin.glsl`), `gui.*` (the interface's rectangles, clipped per rectangle), `sky.*` (the sky dome with sun, moon and stars), `post_down.frag`, `post_up.frag`, `sun_rays.frag` and `composite.frag` (the post effects, run by `post_effects.cpp`), `grid.*`, and `common.glsl` (noise, the sky model and the air: fog and Atmosphere). Compiled to SPIR-V headers by `cmake/Shaders.cmake`. |
 
 Conventions: studs, Y up, right-handed; cameras look down their own -Z.
@@ -734,7 +734,7 @@ mesh, with vertices near a joint weighted between the two parts of that
 joint. `deform(skin, part, rig)` returns the mesh bent to the parts'
 current CFrames (linear blend skinning with the parts as bones), and
 `bone_moves` gives the per-bone moves it blends. The renderer sends those
-moves to the GPU and bends the skins there (`docs/design/0007-skinned-mesh-rendering.md`).
+moves to the GPU and bends the skins there (`docs/design/0023-skinned-mesh-rendering.md`).
 Files do not store skins yet. Design: `docs/design/0005-rig-presets.md`.
 
 Humanoid states, health and death (`humanoid_state.hpp`): `update_state`
@@ -748,7 +748,7 @@ the replicator; `engine/script/humanoid_api.cpp` turns their changes into
 `StateChanged`, `Died`, `Running` and the other events. `Respawner`
 (`respawn.hpp`) gives a dead player a new character after
 `Players.RespawnTime`, through a spawn callback. Design:
-`docs/design/0017-humanoid-states.md`.
+`docs/design/0033-humanoid-states.md`.
 The default character in Play lives here too. When Play starts, the editor
 calls `spawn_character` for the joined player (in the server world, before
 the client world is copied from it). Each step, before physics runs,
@@ -769,7 +769,7 @@ joint (highest priority first, by weight within a priority) into each
 `Motor6D.Transform`. On the server, physics moves the parts: when it writes
 a body's parts back it applies `C0 * Transform * inverse(C1)` along the
 joints. The client world has no physics, so `pose_parts` moves them there.
-Design: `docs/design/0017-animation-playback.md`.
+Design: `docs/design/0031-animation-playback.md`.
 
 ## The on-screen interface (`engine/gui`)
 
@@ -796,9 +796,9 @@ mouse wheel scrolls ScrollingFrames (`scroll_at`). Button and text input
 come next. `build_world_gui` lays out `BillboardGui`s and `SurfaceGui`s
 on canvases of their own and says where each goes in the world; the
 renderer draws them with the same shader through a matrix, after the
-scene. Design: `docs/design/0009-gui-objects.md`, layouts
+scene. Design: `docs/design/0025-gui-objects.md`, layouts
 `docs/design/0014-gui-layouts.md`, world interfaces
-`docs/design/0017-world-gui.md`.
+`docs/design/0032-world-gui.md`.
 
 ## Sound (`engine/sound`)
 
@@ -817,7 +817,7 @@ heard from there: its volume falls with distance from the view camera by
 at the same volume everywhere. Script methods and events (`Play`,
 `Ended`...) are in `engine/script/sound_api.cpp`; the editor passes
 `SoundWorld::step`'s events to it. Nothing plays while editing. Design:
-`docs/design/0015-sound.md`.
+`docs/design/0026-sound.md`.
 
 ## Player input (`engine/input`)
 
@@ -831,8 +831,8 @@ the Input Action System's InputActions under each enabled InputContext,
 then fires UserInputService's InputBegan, InputChanged or InputEnded. The server
 world has a host too, never fed, so its scripts can call the methods.
 Keys reach scripts only while the 3D view has focus and no text field is
-being typed in. Design: `docs/design/0016-player-input.md` and
-`docs/design/0017-input-action-system.md`.
+being typed in. Design: `docs/design/0029-player-input.md` and
+`docs/design/0030-input-action-system.md`.
 
 ## Tools (`engine/backpack`)
 

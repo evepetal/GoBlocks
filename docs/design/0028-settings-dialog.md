@@ -1,4 +1,4 @@
-# 0015: Settings dialog
+# 0028: Settings dialog
 
 - **Status:** Accepted
 - **Module:** `editor` (with a small `editor/settings` library)

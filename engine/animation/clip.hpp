@@ -47,7 +47,7 @@ struct Clip {
 // Reads a KeyframeSequence and everything under it. Keyframes and poses
 // in any order are fine. A Pose with Weight 0 only holds the tree
 // together and is not a key for its joint (UNVERIFIED: this is how we read
-// the editor's output; see docs/design/0017-animation-playback.md).
+// the editor's output; see docs/design/0031-animation-playback.md).
 Clip clip_from_sequence(const Instance& sequence);
 
 // The clip an Animation.AnimationId names: a file path, absolute or

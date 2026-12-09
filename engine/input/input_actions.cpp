@@ -1,5 +1,5 @@
 // The Input Action System: InputContext, InputAction and InputBinding
-// (docs/design/0017-input-action-system.md). Follows the Creator Hub pages
+// (docs/design/0030-input-action-system.md). Follows the Creator Hub pages
 // for those classes and the InputActionType and InputBindingType enums.
 //
 // Each input the host reports sets a raw value per Enum.KeyCode; then every

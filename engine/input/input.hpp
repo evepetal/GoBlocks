@@ -1,5 +1,5 @@
 // Player input for one script VM: UserInputService, ContextActionService
-// and InputObject as scripts see them (docs/design/0016-player-input.md).
+// and InputObject as scripts see them (docs/design/0029-player-input.md).
 //
 // The embedder (the editor while playing) makes one InputHost per VM before
 // the VM's scripts start, then reports input with the calls below. Each call

@@ -1,5 +1,5 @@
 // Humanoid states and Player characters as scripts see them (design note
-// 0017). engine/characters keeps the state in engine-only Humanoid
+// 0033). engine/characters keeps the state in engine-only Humanoid
 // properties (State, DisabledStates, RunSpeed); this file reads and writes
 // them for the methods, and turns their changes into the script events.
 // The numbers are Enum.HumanoidStateType's; this module cannot include

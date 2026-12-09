@@ -182,7 +182,7 @@ void test_no_control_when_dead() {
     CHECK_NEAR(w.pos().x, x0, 0.5);
 }
 
-// The controller keeps the Humanoid's state (design note 0017): standing
+// The controller keeps the Humanoid's state (design note 0033): standing
 // is Running, a jump goes Jumping, Freefall, Landed, then Running again;
 // Physics stops the controller moving it.
 void test_states_in_play() {

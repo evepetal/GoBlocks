@@ -93,5 +93,5 @@ None. Known limits:
 - A ray that starts inside a union hits the inside of its far wall rather
   than the union at distance 0, because a mesh has no cheap inside test.
 - A dragged group still keeps its orientation and rests its world-aligned
-  box on the surface (as in note 0008), so on a slope it touches along one
+  box on the surface (as in note 0024), so on a slope it touches along one
   edge or corner.

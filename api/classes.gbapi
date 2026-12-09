@@ -163,7 +163,7 @@ class PartOperation : TriangleMeshPart
   @Data
   TriangleCount int !ro !nosave
 
-# A part drawn as a mesh from a model file (docs/design/0015-mesh-import.md).
+# A part drawn as a mesh from a model file (docs/design/0027-mesh-import.md).
 # MeshId is a local file path: the Import button sets it.
 class MeshPart : TriangleMeshPart
   # The Studio probe: a new MeshPart collides as its box.
@@ -574,7 +574,7 @@ class Humanoid : Instance
   WalkToPoint Vector3 = 0,0,0 !nosave
   TargetPoint Vector3 = 0,0,0 !hidden !nosave
   # Engine-only state for engine/characters/humanoid_state.hpp (design note
-  # 0017). Scripts reach it through GetState, SetStateEnabled and the
+  # 0033). Scripts reach it through GetState, SetStateEnabled and the
   # events, never as properties. Kept on the instance so Play's client
   # world gets it through the replicator. State starts at None until the
   # first Play step (unverified). RunSpeed is -1 when not Running.
@@ -867,7 +867,7 @@ class ScreenGui : LayerCollector
   DisplayOrder int = 0
   IgnoreGuiInset bool = false
 
-# Interfaces in the 3D world (engine/gui/world_gui.cpp, design note 0017).
+# Interfaces in the 3D world (engine/gui/world_gui.cpp, design note 0032).
 class BillboardGui : LayerCollector
   @Data
   Adornee Ref<Instance> = nil

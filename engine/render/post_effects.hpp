@@ -1,6 +1,6 @@
 // The post-effect passes that turn the scene's floating-point image into
 // the 8-bit picture the editor shows: bloom, blur, depth of field, sun rays
-// and colour correction (design note 0017). Only renderer.cpp uses it (it is
+// and colour correction (design note 0034). Only renderer.cpp uses it (it is
 // public only because renderer.hpp holds one), and like renderer.cpp it
 // talks to SDL's GPU API.
 //

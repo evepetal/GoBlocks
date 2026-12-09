@@ -51,7 +51,7 @@ PartShape shape_of(const Instance& part) {
     return PartShape::Block;
 }
 
-// ---- MeshParts and SpecialMeshes (docs/design/0015-mesh-import.md) ----
+// ---- MeshParts and SpecialMeshes (docs/design/0027-mesh-import.md) ----
 
 // How a part with a mesh of its own (other than a union) is drawn: a base
 // mesh stretched per axis by `scale`, moved by `offset` and tinted.

@@ -226,7 +226,7 @@ struct SceneLighting {
 SceneLighting read_lighting(const Instance* lighting);
 
 // Post effects on the finished 3D image (drawn by renderer.cpp, design
-// note 0015). Off unless an enabled effect of that kind is a child of
+// note 0034). Off unless an enabled effect of that kind is a child of
 // Lighting or of the place's camera; of several, the first one found counts.
 struct PostEffects {
     bool bloom = false;

@@ -1,4 +1,4 @@
-// Humanoid states, health and death (design note 0017).
+// Humanoid states, health and death (design note 0033).
 //
 // The state lives on the Humanoid itself, in engine-only properties that
 // scripts cannot see: State, DisabledStates (one bit per state) and
@@ -60,7 +60,7 @@ HumanoidState next_state(const Instance& humanoid, const StateInputs& in);
 void update_state(Instance& humanoid, const StateInputs& in);
 
 // The rule RequiresNeck uses: false when the humanoid's model has a part
-// named Head and no joint named Neck holds it. Unverified (note 0017).
+// named Head and no joint named Neck holds it. Unverified (note 0033).
 bool neck_intact(const Instance& humanoid);
 
 // Detaches every JointInstance and WeldConstraint inside the humanoid's

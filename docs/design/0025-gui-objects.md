@@ -1,4 +1,4 @@
-# 0009: GUI objects drawn by GoBlocks
+# 0025: GUI objects drawn by GoBlocks
 
 - **Status:** Accepted (all four steps done)
 - **Module:** `engine/gui` (new), drawn through `engine/render`, shown by `editor`

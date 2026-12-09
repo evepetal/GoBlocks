@@ -1,5 +1,5 @@
 // Private to engine/input: the Input Action System's state for one VM
-// (docs/design/0017-input-action-system.md). InputContext, InputAction and
+// (docs/design/0030-input-action-system.md). InputContext, InputAction and
 // InputBinding are ordinary instances; this keeps what they cannot hold as
 // properties: the raw value of each input, each action's state and events,
 // and each binding's last value.

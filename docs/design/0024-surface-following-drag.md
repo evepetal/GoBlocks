@@ -1,4 +1,4 @@
-# 0008: Surface-following drag
+# 0024: Surface-following drag
 
 - **Status:** Done
 - **Module:** `editor` (`editor/tools/drag.cpp`)
