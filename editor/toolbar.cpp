@@ -35,6 +35,8 @@ void Editor::draw_menu_bar() {
         if (ImGui::MenuItem("Save", "Ctrl+S")) save();
         if (ImGui::MenuItem("Save As...", "Ctrl+Shift+S")) save_dialog();
         ImGui::Separator();
+        if (ImGui::MenuItem("Settings...", "Alt+S")) show_settings_ = true;
+        ImGui::Separator();
         if (ImGui::MenuItem("Quit", "Ctrl+Q")) leave_place(Leave::Quit);
         ImGui::EndMenu();
     }

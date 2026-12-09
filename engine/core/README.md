@@ -12,6 +12,7 @@ tested on its own.
 | `api_types.hpp` | The shapes of the class database: `ClassInfo`, `PropInfo`, `EnumInfo`, flags. |
 | `instance.hpp/.cpp` | `Instance`: a node of the tree, its properties, parent and children, and its change events. |
 | `attributes.cpp` | Custom attributes on instances. |
+| `tags.cpp` | Instance tags (kept in the hidden Tags property) and the signal that reports tag changes up the tree. |
 | `clone.cpp` | `Instance::clone`: copying a subtree, as Clone() does. |
 | `signal.hpp` | `Signal` and `Connection`: the event type behind Changed, ChildAdded and friends. |
 | `error.hpp` | `Error`, the base of every exception the engine throws. |

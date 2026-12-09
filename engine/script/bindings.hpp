@@ -24,6 +24,7 @@ void register_signals(lua_State* L);       // signals.cpp: RBXScriptSignal and C
 void register_datastore_api(lua_State* L); // datastore_api.cpp: DataStoreService methods
 void register_remote_api(lua_State* L);    // remotes.cpp: RemoteEvent methods and events
 void register_run_service(lua_State* L);   // run_service.cpp: RunService methods and events
+void register_collection_service(lua_State* L);  // collection_service.cpp: CollectionService
 // Instance methods written in Luau (WaitForChild). Needs task and warn, so
 // register_globals calls it last.
 void register_luau_methods(lua_State* L);

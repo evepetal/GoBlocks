@@ -285,7 +285,9 @@ static void test_roblox_import() {
     CHECK(std::get<std::string>(base->get_attribute("Label")) == "hi there");
     CHECK(std::get<Color3>(base->get_attribute("Tint")).g == 0.5f);
     CHECK(!raw(base, "AttributesSerialize"));
-    CHECK(raw(base, "Tags") && raw(base, "TopSurfaceInput"));
+    CHECK(!raw(base, "Tags") && raw(base, "TopSurfaceInput"));
+    // The tags blob ("Hello\0World") becomes real tags.
+    CHECK(base->tags() == std::vector<std::string>({"Hello", "World"}));
 
     Instance* decal = base->find_first_child("Decal");
     CHECK(decal && std::get<std::string>(decal->get("Texture")) == "textures/brick.png");
@@ -317,7 +319,7 @@ static void test_roblox_import() {
     CHECK(rep.unsupported_classes.at("MeshPart") == 1);
     CHECK(rep.online_classes.at("MarketplaceService") == 1);
     CHECK(rep.unsupported_properties.count("Part.TopSurfaceInput (token)"));
-    CHECK(rep.unsupported_properties.count("Part.Tags (BinaryString)"));
+    CHECK(!rep.unsupported_properties.count("Part.Tags (BinaryString)"));
     CHECK(rep.unsupported_properties.count("Script.Target (Ref)"));
     CHECK(rep.unreadable_values.count("Part.Material (token)"));
     std::string report_text = rep.to_text();
@@ -330,13 +332,12 @@ static void test_roblox_import() {
     std::string native = write_native_xml(roots, FileKind::Place, &warnings);
     CHECK(contains(native, "features=\"attributes roblox-raw\""));
     CHECK(contains(native, "<Raw origin=\"roblox-xml\">"));
-    CHECK(contains(native, "<BinaryString name=\"Tags\">SGVsbG8AV29ybGQ=</BinaryString>"));
     CHECK(contains(native, "<Item class=\"MeshPart\""));
     LoadResult back = read_native_xml(native);
     Instance* g2 = back.roots[0].get();
     CHECK(back.warnings.empty());
     Instance* base2 = find(g2, "Base");
-    CHECK(base2 && base2->id() == base->id() && raw(base2, "Tags"));
+    CHECK(base2 && base2->id() == base->id() && base2->has_tag("World"));
     Instance* statue2 = find(g2, "Statue");
     CHECK(statue2 && statue2->preserved()->original_class == "MeshPart" && raw(statue2, "MeshContent"));
     CHECK(raw(find(g2, "Spin"), "Target"));
@@ -429,6 +430,32 @@ static void test_damaged_and_extreme_input() {
         "<roblox version=\"4\"><Item class=\"Workspace\" referent=\"a\"/><Item class=\"Workspace\" referent=\"b\"/></roblox>",
         FileKind::Place);
     CHECK(dup.warnings.size() == 1 && contains(dup.warnings[0], "more than one Workspace"));
+}
+
+// Old Snap and Glue joints arrive as Welds that keep their parts and offsets.
+static void test_old_joints_become_welds() {
+    const char* text =
+        "<roblox version=\"4\">"
+        "<Item class=\"Part\" referent=\"a\"/><Item class=\"Part\" referent=\"b\"/>"
+        "<Item class=\"Snap\" referent=\"s\"><Properties><string name=\"Name\">Snap</string>"
+        "<Ref name=\"Part0\">a</Ref><Ref name=\"Part1\">b</Ref>"
+        "<CoordinateFrame name=\"C0\"><X>0</X><Y>1</Y><Z>0</Z><R00>1</R00><R01>0</R01><R02>0</R02>"
+        "<R10>0</R10><R11>1</R11><R12>0</R12><R20>0</R20><R21>0</R21><R22>1</R22></CoordinateFrame>"
+        "</Properties></Item>"
+        "<Item class=\"Glue\" referent=\"g\"/></roblox>";
+    LoadResult r = import_roblox_xml(text, FileKind::Model);
+    CHECK(r.roots.size() == 4);
+    if (r.roots.size() != 4) return;
+    Instance& snap = *r.roots[2];
+    CHECK(snap.class_name() == "Weld" && !snap.preserved());
+    CHECK(std::get<std::string>(snap.get("Name")) == "Snap");
+    CHECK(std::get<InstanceRef>(snap.get("Part0")).get() == r.roots[0].get());
+    CHECK(std::get<InstanceRef>(snap.get("Part1")).get() == r.roots[1].get());
+    CHECK(std::get<CFrame>(snap.get("C0")).pos.y == 1);
+    CHECK(r.roots[3]->class_name() == "Weld");
+    const ImportReport& rep = *r.import_report;
+    CHECK(rep.unsupported_classes.empty());
+    CHECK(rep.notes.size() == 2 && rep.notes[1] == "Turned 1 old Snap joint into Weld.");
 }
 
 static std::string xml_of(const LoadResult& r) {
@@ -1042,6 +1069,7 @@ int main() {
         test_native_refusals_and_unknowns();
         test_roblox_import();
         test_damaged_and_extreme_input();
+        test_old_joints_become_welds();
         test_native_binary();
         test_unknown_data_survives();
         test_damaged_binary();
