@@ -108,7 +108,11 @@ README there for when one is needed), reviewed before the code.
   `get` and `set` check types and, for `Access::Script`, read-only and
   hidden flags. Linked properties are kept in step in `set`: on a part,
   setting BrickColor sets Color to its RGB, and setting Color moves
-  BrickColor to the nearest palette entry; both fire change events. A tree is at most `kMaxTreeDepth` (4096) levels deep, root included (the
+  BrickColor to the nearest of the 208 named colours (Manhattan distance,
+  as measured in Studio); both fire change events, BrickColor first when
+  Color was set. `normalize` turns written values into stored ones: part
+  Color to 8 bits per channel (truncated and wrapped), Name cut to 100
+  bytes and at a NUL, unknown BrickColor numbers to 194. A tree is at most `kMaxTreeDepth` (4096) levels deep, root included (the
   file reader uses the same constant), checked
   in `set_parent`; the destructor frees a subtree with a loop, not
   recursion, and detaches children that are still referenced elsewhere.

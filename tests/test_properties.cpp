@@ -1,6 +1,7 @@
 // Tests for the property system. Plain asserts so it builds with no test
 // framework; CTest runs it.
 #include <climits>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -150,9 +151,9 @@ int main() {
         fired.clear();
         brick->set("Color", Color3{0.05f, 0.4f, 0.7f});
         c = std::get<Color3>(brick->get("Color"));
-        CHECK(c.r == 0.05f && c.g == 0.4f && c.b == 0.7f);
+        CHECK(c.r == 12 / 255.f && c.g == 102 / 255.f && c.b == 178 / 255.f);  // stored as 8 bits
         CHECK(std::get<BrickColor>(brick->get("BrickColor")).number == 23);  // Bright blue
-        CHECK((fired == std::vector<std::string>{"Color", "BrickColor"}));
+        CHECK((fired == std::vector<std::string>{"BrickColor", "Color"}));  // Studio's order
         // A small Color change that keeps the same nearest entry fires once.
         fired.clear();
         brick->set("Color", Color3{0.06f, 0.4f, 0.7f});
@@ -186,6 +187,31 @@ int main() {
         // Palette lookups.
         CHECK(brick_colors().size() == 208 && find_brick_color(1) && !find_brick_color(4));
         CHECK(nearest_brick_color(Color3{1, 0, 0}).number == 1004);
+        // Studio probe cases (research/studio-observations.md): Manhattan
+        // distance over all 208 colours, so off-palette colours can win.
+        auto rgb = [](int r, int g, int b) { return Color3{r / 255.f, g / 255.f, b / 255.f}; };
+        CHECK(nearest_brick_color(rgb(0, 0, 51)).number == 149);
+        CHECK(nearest_brick_color(rgb(51, 0, 102)).number == 268);
+        CHECK(nearest_brick_color(rgb(0, 0, 0)).number == 1003);
+        // Part colours are stored as 8 bits: floor(x * 255) wrapped mod 256.
+        struct Case { Color3 set; int r, g, b, brick; };
+        const Case cases[] = {
+            {{-1, 0, 0.5f}, 1, 0, 127, 1011},
+            {{2, 1.5f, 1}, 254, 126, 255, 330},
+            {{0.1234567f, 0.5f, 0.9999f}, 31, 127, 254, 315},
+            {{std::nanf(""), 0, 0}, 0, 0, 0, 1003},
+            {rgb(13, 200, 77), 13, 200, 77, 28},
+        };
+        for (const Case& k : cases) {
+            brick->set("Color", k.set);
+            Color3 got = std::get<Color3>(brick->get("Color"));
+            CHECK(got.r == k.r / 255.f && got.g == k.g / 255.f && got.b == k.b / 255.f);
+            CHECK(std::get<BrickColor>(brick->get("BrickColor")).number == k.brick);
+        }
+        // Other Color3 properties keep the full float.
+        auto light = Instance::create("PointLight");
+        light->set("Color", Color3{2, 0.5f, -1});
+        CHECK(std::get<Color3>(light->get("Color")).r == 2);
     }
 
     // Engine errors are std::exceptions, so generic handlers catch them.
@@ -195,6 +221,20 @@ int main() {
     } catch (const std::exception& e) {
         CHECK(std::string(e.what()) == "Bogus is not a valid member of Part");
         CHECK(dynamic_cast<const Error*>(&e) != nullptr);
+    }
+
+    // Values stored the way Studio stores them.
+    {
+        auto p = Instance::create("Part");
+        p->set("Name", std::string(150, 'a'));
+        CHECK(p->name().size() == 100);
+        p->set("Name", std::string("ab\0cd", 5));
+        CHECK(p->name() == "ab");
+        // 99 ASCII bytes then a 2-byte character: cut before it, not inside it.
+        p->set("Name", std::string(99, 'a') + "\xc3\xa9");
+        CHECK(p->name().size() == 99);
+        p->set("Name", std::string("Part"));
+        CHECK(throws([&] { p->set_parent(p.get()); }) == "Attempt to set Part as its own parent");
     }
 
     // References are weak: a freed instance reads as nil, never as a

@@ -67,7 +67,10 @@ void Instance::set_parent(Instance* new_parent) {
     if (new_parent == parent_) return;
     int parent_depth = 0;  // ancestors new_parent has
     for (Instance* a = new_parent; a; a = a->parent_) {
-        if (a == this) throw PropertyError{"Attempt to set parent of " + name() + " would result in a circular reference"};
+        if (a == this)
+            throw PropertyError{a == new_parent ? "Attempt to set " + name() + " as its own parent"
+                                                : "Attempt to set parent of " + name() +
+                                                      " would result in a circular reference"};
         if (a != new_parent) ++parent_depth;
     }
     // Levels from the root down to the deepest node being moved.
@@ -175,10 +178,8 @@ void Instance::set(std::string_view prop, Value value, Access access) {
     // Numbers from Luau arrive as doubles; accept them for int properties.
     if (p.type == api::ValueType::Int)
         if (auto* d = std::get_if<double>(&value)) value = static_cast<int64_t>(*d);
-    // An unknown BrickColor number becomes the default, as BrickColor.new does.
-    if (auto* bc = std::get_if<BrickColor>(&value); bc && !find_brick_color(bc->number))
-        bc->number = kDefaultBrickColor;
     validate(p, value);
+    normalize(p, value);
     Value& slot = values_[p.name];
     bool changed = !values_equal(slot, value);  // no change, no event
     if (changed) slot = std::move(value);
@@ -190,14 +191,43 @@ void Instance::set(std::string_view prop, Value value, Access access) {
     // A handler of the first event may drop the last reference to this
     // instance; hold one until the second event has fired too.
     std::shared_ptr<Instance> keep_alive = shared_from_this();
+    // Studio announces a part's BrickColor before its Color when Color is
+    // set; for everything else the property set comes first.
+    if (linked && prop == "Color") {
+        fire_property_changed(linked);
+        if (changed) fire_property_changed(p.name);
+        return;
+    }
     if (changed) fire_property_changed(p.name);
     if (linked) fire_property_changed(linked);
 }
 
+void Instance::normalize(const api::PropInfo& p, Value& value) const {
+    // Values the engine stores differently from what was written, as
+    // measured in Studio (research/studio-observations.md).
+    std::string_view name = p.name;
+    if (auto* bc = std::get_if<BrickColor>(&value)) {
+        // An unknown number becomes the default, as BrickColor.new does.
+        if (!find_brick_color(bc->number)) bc->number = kDefaultBrickColor;
+    } else if (name == "Name") {
+        // Cut at a NUL byte and to 100 bytes, without splitting a UTF-8
+        // character (continuation bytes are 10xxxxxx).
+        auto& s = std::get<std::string>(value);
+        if (auto nul = s.find('\0'); nul != std::string::npos) s.resize(nul);
+        if (s.size() > 100) {
+            size_t cut = 100;
+            while (cut > 0 && (static_cast<unsigned char>(s[cut]) & 0xC0) == 0x80) --cut;
+            s.resize(cut);
+        }
+    } else if (name == "Color" && is_a("BasePart")) {
+        if (auto* c = std::get_if<Color3>(&value)) *c = quantize_part_color(*c);
+    }
+}
+
 const char* Instance::update_linked_property(std::string_view prop) {
     // A part's BrickColor and Color are two views of one colour. BrickColor
-    // sets Color to its exact RGB; Color keeps its exact value and moves
-    // BrickColor to the nearest palette entry.
+    // sets Color to its exact RGB; Color keeps its (8-bit) value and moves
+    // BrickColor to the nearest named colour.
     // Name first: set is a hot path (cameras and physics write CFrame every
     // frame) and the class walk in is_a costs more than a string compare.
     if (prop != "BrickColor" && prop != "Color") return nullptr;

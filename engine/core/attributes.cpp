@@ -6,27 +6,30 @@
 namespace goblocks {
 namespace {
 
-// Same limits scripts expect: 1-100 characters, letters, digits and
-// underscores only, and the RBX prefix is reserved for the engine.
+// Same limits as Studio (research/studio-observations.md): 1-100
+// characters; letters, digits, '_', '-' and '.'; may start with a digit; the
+// RBX prefix (case-sensitive) is reserved for the engine.
 void check_attribute_name(std::string_view name) {
     if (name.empty() || name.size() > 100)
         throw PropertyError{"Attribute name must be between 1 and 100 characters long"};
     // Plain ASCII test rather than std::isalnum, which follows the C locale
     // and could accept different names on different machines.
     auto allowed = [](char c) {
-        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' ||
+               c == '-' || c == '.';
     };
     for (char c : name)
         if (!allowed(c))
             throw PropertyError{"Attribute name \"" + std::string(name) +
-                                "\" may only contain letters, digits and underscores"};
+                                "\" may only contain letters, digits, '_', '-' and '.'"};
     if (name.starts_with("RBX"))
         throw PropertyError{"Attribute name \"" + std::string(name) + "\" is reserved"};
 }
 
-// The value types an attribute can hold. Instance references, Faces and
-// PhysicalProperties are property-only types and are refused, as in the
-// reference engine. Integers become numbers because Luau has only one
+// The value types an attribute can hold. PhysicalProperties is refused, as
+// in Studio, and so is Faces (not an attribute type there). Studio accepts
+// instance references, but the file formats cannot save them in attributes
+// yet, so they stay refused until they can. Integers become numbers because Luau has only one
 // number type and attributes round-trip through scripts.
 Value check_attribute_value(std::string_view name, Value v) {
     if (auto* i = std::get_if<int64_t>(&v)) return static_cast<double>(*i);

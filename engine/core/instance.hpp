@@ -127,6 +127,9 @@ private:
     explicit Instance(const api::ClassInfo& c);
     const api::PropInfo& require_prop(std::string_view prop) const;
     void validate(const api::PropInfo& p, const Value& v) const;
+    // Turns a valid value into what the engine stores (part colours to 8
+    // bits, names cut to 100 bytes).
+    void normalize(const api::PropInfo& p, Value& value) const;
     void fire_property_changed(const std::string& prop);
     // Keeps properties that mirror each other (BrickColor and Color) in
     // step after `prop` changed. Returns the other property's name if it

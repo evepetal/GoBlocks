@@ -30,8 +30,15 @@ const BrickColorInfo* find_brick_color(int32_t number);
 // The RGB value of a BrickColor (the default's for an unknown number).
 Color3 brick_color_rgb(BrickColor c);
 
-// The palette entry closest to a colour by distance in RGB. Only the 128
-// palette colours are candidates, as in the reference engine.
+// The named colour closest to a colour: the smallest sum of per-channel
+// differences in 0-255 RGB, over all 208 colours, lowest number on a tie.
+// Studio probes matched this on all 222 test colours (Euclidean distance
+// or the 128-colour palette alone do not).
 BrickColor nearest_brick_color(Color3 c);
+
+// How a part stores Color: 8 bits per channel, each floor(x * 255) wrapped
+// modulo 256, so 0.9999 is 254, 2.0 is 254 and -1 is 1; NaN is 0. Other
+// Color3 properties (lights, decals) keep the full float.
+Color3 quantize_part_color(Color3 c);
 
 }  // namespace goblocks

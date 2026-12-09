@@ -177,6 +177,8 @@ static void test_attributes() {
     CHECK(!throws([&] { part->set_attribute("has space", 1.0); }).empty());
     CHECK(!throws([&] { part->set_attribute("RBXThing", 1.0); }).empty());
     CHECK(!throws([&] { part->set_attribute("caf\xc3\xa9", 1.0); }).empty());  // non-ASCII
+    CHECK(throws([&] { part->set_attribute("9-lives.v2", 1.0); }).empty());  // '-', '.', leading digit
+    CHECK(throws([&] { part->set_attribute("rbxLower", 1.0); }).empty());   // only "RBX" is reserved
     CHECK(!throws([&] { part->set_attribute(std::string(101, 'a'), 1.0); }).empty());
     CHECK(throws([&] { part->set_attribute(std::string(100, 'a'), 1.0); }).empty());
     CHECK(!throws([&] { part->set_attribute("Owner", InstanceRef{part}); }).empty());

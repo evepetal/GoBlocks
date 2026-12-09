@@ -5,6 +5,8 @@
 #include "brickcolor.hpp"
 
 #include <algorithm>
+#include <cmath>
+#include <cstdlib>
 
 namespace goblocks {
 namespace {
@@ -236,13 +238,30 @@ Color3 brick_color_rgb(BrickColor c) {
     return {e->r / 255.f, e->g / 255.f, e->b / 255.f};
 }
 
+namespace {
+
+int to_byte(float x) {
+    if (std::isnan(x)) return 0;
+    // The small nudge keeps exact byte values exact: 163 / 255.f * 255 is
+    // 162.99998 in float, which must stay 163.
+    double scaled = std::floor(static_cast<double>(x) * 255.0 + 1e-3);
+    if (!std::isfinite(scaled)) return 0;
+    int64_t b = static_cast<int64_t>(std::fmod(scaled, 256.0));
+    return static_cast<int>(b < 0 ? b + 256 : b);
+}
+
+}  // namespace
+
+Color3 quantize_part_color(Color3 c) {
+    return {to_byte(c.r) / 255.f, to_byte(c.g) / 255.f, to_byte(c.b) / 255.f};
+}
+
 BrickColor nearest_brick_color(Color3 c) {
+    int r = to_byte(c.r), g = to_byte(c.g), b = to_byte(c.b);
     BrickColor best{kDefaultBrickColor};
-    float best_d = 1e9f;
-    for (const BrickColorInfo& e : kBrickColors) {
-        if (e.palette < 0) continue;
-        float dr = c.r - e.r / 255.f, dg = c.g - e.g / 255.f, db = c.b - e.b / 255.f;
-        float d = dr * dr + dg * dg + db * db;
+    int best_d = 1 << 30;
+    for (const BrickColorInfo& e : kBrickColors) {  // sorted by number, so < keeps the lowest on a tie
+        int d = std::abs(r - e.r) + std::abs(g - e.g) + std::abs(b - e.b);
         if (d < best_d) {
             best_d = d;
             best.number = e.number;
