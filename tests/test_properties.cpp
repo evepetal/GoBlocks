@@ -1,14 +1,29 @@
 // Tests for the property system. Plain asserts so it builds with no test
 // framework; CTest runs it.
+#include <climits>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <string>
 
 #include "../engine/core/instance.hpp"
+#include "../engine/core/reflection.hpp"
 
 using namespace goblocks;
 
 static int failures = 0;
+
+// Numeric value of an enum item from the generated database, or INT_MIN if
+// the enum or item is missing. Binary place files store these numbers, so
+// they are pinned here against the Creator Hub enum pages.
+static int enum_value(const char* enum_name, const char* item) {
+    const api::EnumInfo* e = Reflection::get().find_enum(enum_name);
+    if (!e) return INT_MIN;
+    for (int i = 0; i < e->count; ++i) {
+        if (std::strcmp(e->items[i].name, item) == 0) return e->items[i].value;
+    }
+    return INT_MIN;
+}
 #define CHECK(cond)                                                        \
     do {                                                                   \
         if (!(cond)) {                                                     \
@@ -33,6 +48,20 @@ int main() {
     CHECK(std::get<bool>(part->get("Anchored")) == false);
     CHECK(std::get<EnumValue>(part->get("Shape")).value == 1);  // Block
     CHECK(std::get<EnumValue>(part->get("Material")).value == 256);  // Plastic
+
+    // Enum numbers checked against create.roblox.com enum pages (2026-12-09).
+    CHECK(enum_value("Material", "Plastic") == 256);
+    CHECK(enum_value("Material", "Water") == 2048);
+    CHECK(enum_value("Material", "Cardboard") == 2304);
+    CHECK(enum_value("Material", "Rubber") == 2311);
+    CHECK(enum_value("SurfaceType", "SmoothNoOutlines") == 10);
+    CHECK(enum_value("TextXAlignment", "Left") == 0);
+    CHECK(enum_value("TextXAlignment", "Center") == 2);
+    CHECK(enum_value("ModelLevelOfDetail", "SLIM") == 4);
+    CHECK(enum_value("CollisionFidelity", "Tunable") == 4);
+    CHECK(enum_value("RollOffMode", "InverseTapered") == 3);
+    CHECK(enum_value("ScrollingDirection", "XY") == 4);
+    CHECK(enum_value("Material", "NoSuchItem") == INT_MIN);
     auto color = std::get<Color3>(part->get("Color"));
     CHECK(color.r > 0.63f && color.r < 0.65f);
 

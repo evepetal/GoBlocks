@@ -1,12 +1,14 @@
 # GoBlocks enum database. Names follow the public engine API docs so that
 # existing Luau code resolves Enum.<Name>.<Item>. Numeric values matter for
-# binary place files: every enum marked "verify" must be checked against the
-# docs' enum page before binary file support (M4) ships.
+# binary place files, so each value must match the Roblox Creator Hub enum
+# page (create.roblox.com/docs/reference/engine/enums). All enums here were
+# checked against those pages on 2026-12-09. Add "verify" after an enum name
+# when a new enum has not been checked yet; the generator records the flag.
 #
 # enum <Name> [verify]
 #   <Item> = <value>
 
-enum PartType verify
+enum PartType
   Ball = 0
   Block = 1
   Cylinder = 2
@@ -21,7 +23,7 @@ enum NormalId
   Bottom = 4
   Front = 5
 
-enum SurfaceType verify
+enum SurfaceType
   Smooth = 0
   Glue = 1
   Weld = 2
@@ -33,7 +35,7 @@ enum SurfaceType verify
   SteppingMotor = 8
   SmoothNoOutlines = 10
 
-enum Material verify
+enum Material
   Plastic = 256
   SmoothPlastic = 272
   Neon = 288
@@ -71,8 +73,16 @@ enum Material verify
   ForceField = 1584
   Air = 1792
   Water = 2048
+  Cardboard = 2304
+  Carpet = 2305
+  CeramicTiles = 2306
+  ClayRoofTiles = 2307
+  RoofShingles = 2308
+  Leather = 2309
+  Plaster = 2310
+  Rubber = 2311
 
-enum CameraType verify
+enum CameraType
   Fixed = 0
   Attach = 1
   Watch = 2
@@ -82,134 +92,136 @@ enum CameraType verify
   Scriptable = 6
   Orbital = 7
 
-enum FieldOfViewMode verify
+enum FieldOfViewMode
   Vertical = 0
   Diagonal = 1
   MaxAxis = 2
 
-enum ModelLevelOfDetail verify
+enum ModelLevelOfDetail
   Automatic = 0
   StreamingMesh = 1
   Disabled = 2
+  SLIM = 4
 
-enum RunContext verify
+enum RunContext
   Legacy = 0
   Server = 1
   Client = 2
   Plugin = 3
 
-enum HumanoidRigType verify
+enum HumanoidRigType
   R6 = 0
   R15 = 1
 
-enum HumanoidDisplayDistanceType verify
+enum HumanoidDisplayDistanceType
   Viewer = 0
   Subject = 1
   None = 2
 
-enum HumanoidHealthDisplayType verify
+enum HumanoidHealthDisplayType
   DisplayWhenDamaged = 0
   AlwaysOn = 1
   AlwaysOff = 2
 
-enum NameOcclusion verify
+enum NameOcclusion
   NoOcclusion = 0
   EnemyOcclusion = 1
   OccludeAll = 2
 
-enum AutomaticSize verify
+enum AutomaticSize
   None = 0
   X = 1
   Y = 2
   XY = 3
 
-enum BorderMode verify
+enum BorderMode
   Outline = 0
   Middle = 1
   Inset = 2
 
-enum SizeConstraint verify
+enum SizeConstraint
   RelativeXY = 0
   RelativeXX = 1
   RelativeYY = 2
 
-enum ZIndexBehavior verify
+enum ZIndexBehavior
   Global = 0
   Sibling = 1
 
-enum TextXAlignment verify
+enum TextXAlignment
   Center = 2
   Left = 0
   Right = 1
 
-enum TextYAlignment verify
+enum TextYAlignment
   Center = 1
   Top = 0
   Bottom = 2
 
-enum TextTruncate verify
+enum TextTruncate
   None = 0
   AtEnd = 1
   SplitWord = 2
 
-enum ScaleType verify
+enum ScaleType
   Stretch = 0
   Slice = 1
   Tile = 2
   Fit = 3
   Crop = 4
 
-enum FillDirection verify
+enum FillDirection
   Horizontal = 0
   Vertical = 1
 
-enum HorizontalAlignment verify
+enum HorizontalAlignment
   Center = 0
   Left = 1
   Right = 2
 
-enum VerticalAlignment verify
+enum VerticalAlignment
   Center = 0
   Top = 1
   Bottom = 2
 
-enum SortOrder verify
+enum SortOrder
   Name = 0
   Custom = 1
   LayoutOrder = 2
 
-enum ScrollingDirection verify
+enum ScrollingDirection
   X = 1
   Y = 2
   XY = 4
 
-enum ScrollBarInset verify
+enum ScrollBarInset
   None = 0
   ScrollBar = 1
   Always = 2
 
-enum ApplyStrokeMode verify
+enum ApplyStrokeMode
   Contextual = 0
   Border = 1
 
-enum LineJoinMode verify
+enum LineJoinMode
   Round = 0
   Bevel = 1
   Miter = 2
 
-enum RollOffMode verify
+enum RollOffMode
   Inverse = 0
   Linear = 1
   InverseTapered = 3
   LinearSquare = 2
 
-enum CollisionFidelity verify
+enum CollisionFidelity
   Default = 0
   Hull = 1
   Box = 2
   PreciseConvexDecomposition = 3
+  Tunable = 4
 
-enum RenderFidelity verify
+enum RenderFidelity
   Automatic = 0
   Precise = 1
   Performance = 2
