@@ -115,10 +115,13 @@ class BasePart : PVInstance abstract
 class FormFactorPart : BasePart abstract
 
 class Part : FormFactorPart
+  TopSurface = Studs
+  BottomSurface = Inlet
   @Part
   Shape Enum.PartType = Block
 
 class WedgePart : FormFactorPart
+  BottomSurface = Inlet
 class CornerWedgePart : BasePart
 class TrussPart : BasePart
   # Studio's Instance.new gives a truss universal joints on every face.
@@ -148,6 +151,7 @@ class TriangleMeshPart : BasePart abstract
   CollisionFidelity Enum.CollisionFidelity = Default
 
 class PartOperation : TriangleMeshPart
+  CollisionFidelity = Box
   @Appearance
   UsePartColor bool = false
   RenderFidelity Enum.RenderFidelity = Automatic
@@ -158,6 +162,9 @@ class PartOperation : TriangleMeshPart
 class UnionOperation : PartOperation
 class IntersectOperation : PartOperation
 class NegateOperation : PartOperation
+  Anchored = true
+  CanCollide = false
+  Transparency = 0.1
 
 class Model : PVInstance
   @Data
@@ -553,7 +560,7 @@ class LayerCollector : GuiBase2d abstract
   @Behavior
   Enabled bool = true
   ResetOnSpawn bool = true
-  ZIndexBehavior Enum.ZIndexBehavior = Sibling
+  ZIndexBehavior Enum.ZIndexBehavior = Global
 
 class ScreenGui : LayerCollector
   @Behavior

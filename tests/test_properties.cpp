@@ -101,8 +101,14 @@ int main() {
     CHECK(!std::get<bool>(Instance::create("Frame")->get("ClipsDescendants")));
     CHECK(std::get<EnumValue>(Instance::create("TrussPart")->get("TopSurface")).value ==
           enum_value("SurfaceType", "Universal"));
-    CHECK(std::get<EnumValue>(Instance::create("Part")->get("TopSurface")).value ==
+    CHECK(std::get<EnumValue>(Instance::create("CornerWedgePart")->get("TopSurface")).value ==
           enum_value("SurfaceType", "Smooth"));
+    // Studio's Part has studs on top and an inlet underneath; a Seat inherits that.
+    CHECK(std::get<EnumValue>(Instance::create("Part")->get("TopSurface")).value == enum_value("SurfaceType", "Studs"));
+    CHECK(std::get<EnumValue>(Instance::create("Seat")->get("BottomSurface")).value == enum_value("SurfaceType", "Inlet"));
+    CHECK(std::get<EnumValue>(Instance::create("UnionOperation")->get("CollisionFidelity")).value ==
+          enum_value("CollisionFidelity", "Box"));
+    CHECK(std::get<double>(Instance::create("NegateOperation")->get("Transparency")) > 0.09);
 
     // Enum numbers checked against create.roblox.com enum pages (2026-12-09).
     CHECK(enum_value("Material", "Plastic") == 256);

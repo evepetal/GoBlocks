@@ -140,7 +140,8 @@ void test_zindex() {
     low->set("ZIndex", int64_t(2), Access::Engine);
     low_child->set("ZIndex", int64_t(1), Access::Engine);
     high->set("ZIndex", int64_t(1), Access::Engine);
-    // Sibling (the default): high (Z1) first, then low (Z2) with its child.
+    // Sibling (the default is Global, as Studio's): high (Z1) first, then low (Z2) with its child.
+    p.gui->set("ZIndexBehavior", EnumValue{"ZIndexBehavior", 1}, Access::Engine);
     GuiDrawList list = build_gui(*p.starter, kScreen);
     CHECK(order_of(list, 0.3f) == 0 && order_of(list, 0.1f) == 1 && order_of(list, 0.2f) == 2);
     // Global: both Z1 objects first in tree order (the child, then high),

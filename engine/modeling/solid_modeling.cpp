@@ -99,6 +99,9 @@ std::shared_ptr<Instance> make_operation(const char* class_name, const Instance&
     copy_carried_properties(main, *op);
     op->set("Size", box.size, Access::Engine);
     op->set("CFrame", cf, Access::Engine);
+    // Instance.new gives an operation Box collision, but the Union tool makes
+    // them with Default, which follows the shape (docs/design/0004).
+    op->set("CollisionFidelity", EnumValue{"CollisionFidelity", 0}, Access::Engine);
     op->set("TriangleCount", int64_t{world.triangle_count()}, Access::Engine);
 
     auto data = std::make_shared<OperationData>(world.transformed(geometry::inverse(cf)), box.size,
