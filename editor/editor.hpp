@@ -187,6 +187,7 @@ private:
     std::vector<render::ParticleQuad> particle_quads_;  // this frame's, reused
     Uint64 particle_ticks_ = 0;             // when particles last stepped
     gui::GuiDrawList gui_;                  // this frame's on-screen interface
+    std::vector<gui::WorldGui> world_gui_;  // this frame's BillboardGuis and SurfaceGuis
     gui::TextEngine gui_text_;              // its font and glyph atlas, kept between frames
     gui::ImageCache gui_images_;            // its images, loaded once each
     // Preferences (settings/, settings_dialog.cpp). The viewport reads the

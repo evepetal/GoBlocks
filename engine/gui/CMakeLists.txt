@@ -5,6 +5,7 @@
 
 add_library(goblocks_gui STATIC
     gui_layout.cpp
+    world_gui.cpp
     text.cpp
     images.cpp
     ${GOBLOCKS_FONT_CPP})

@@ -147,6 +147,11 @@ public:
     void set_data_stores(std::shared_ptr<datastore::LocalStore> stores) { data_stores_ = std::move(stores); }
     datastore::LocalStore* data_stores() const { return data_stores_.get(); }
 
+    // What Player:LoadCharacter calls: the editor gives Play's server VM one
+    // that builds the player a new character (engine/characters/respawn.hpp).
+    // With none (the client, plugins), LoadCharacter fails.
+    std::function<void(Instance& player)>& character_loader() { return character_loader_; }
+
     // ParticleEmitter:Emit and :Clear reach the drawn particles through
     // these, since the particles live in engine/render, which this module
     // cannot include. The editor sets them on Play's VMs; without them the
@@ -210,6 +215,7 @@ private:
     void* context_ = nullptr;
     std::shared_ptr<datastore::LocalStore> data_stores_;
     std::shared_ptr<RemoteState> remote_state_;
+    std::function<void(Instance& player)> character_loader_;
     std::shared_ptr<RunServiceState> run_service_state_;
     std::shared_ptr<CollectionState> collection_state_;
     std::shared_ptr<AnimationState> animation_state_;

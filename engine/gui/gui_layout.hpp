@@ -103,6 +103,44 @@ class ImageCache;  // images.hpp
 GuiDrawList build_gui(const Instance& root, Vector2 screen_size, TextEngine* text = nullptr,
                       ImageCache* images = nullptr);
 
+// Lays out the children of one LayerCollector (a ScreenGui, BillboardGui or
+// SurfaceGui) on a canvas of the given size, as build_gui does for a
+// ScreenGui over the screen. The layer itself is entry 0 of `objects`.
+GuiDrawList build_layer(Instance& layer, Vector2 canvas, TextEngine* text = nullptr, ImageCache* images = nullptr);
+
+// What a billboard needs to know about the camera before it can be laid
+// out: where the camera is, its axes, and how many GUI pixels one stud
+// covers one stud in front of it (view height / (2 tan(fov / 2))).
+struct WorldView {
+    Vector3 eye;
+    Vector3 right{1, 0, 0}, up{0, 1, 0}, back{0, 0, 1};
+    float pixels_per_stud = 1;
+};
+
+// One BillboardGui or SurfaceGui, laid out on its own canvas, and where
+// that canvas goes in the world. Design: docs/design/0017-world-gui.md.
+struct WorldGui {
+    GuiDrawList list;         // in canvas pixels
+    Vector2 canvas;           // its size in canvas pixels
+    bool billboard = false;
+    // SurfaceGui: canvas pixel (x, y) is at origin + x * axis_x + y * axis_y.
+    Vector3 origin, axis_x, axis_y;
+    // BillboardGui: drawn flat on the screen, one canvas pixel per GUI
+    // pixel, with canvas pixel `pivot` over the world point `anchor`.
+    Vector3 anchor;
+    Vector2 pivot;
+    bool always_on_top = false;
+    float distance = 0;       // from the camera, for drawing far ones first
+};
+
+// Every enabled BillboardGui and SurfaceGui under the given roots (the
+// Workspace, and the StarterGui or PlayerGui shown) that has somewhere to
+// sit: its Adornee, else its parent (a BasePart, an Attachment, or a Model
+// with a PrimaryPart). Far ones come first, and AlwaysOnTop ones after the
+// rest. Null roots are skipped.
+std::vector<WorldGui> build_world_gui(const std::vector<const Instance*>& roots, const WorldView& view,
+                                      TextEngine* text = nullptr, ImageCache* images = nullptr);
+
 // Sets AbsolutePosition, AbsoluteSize, AbsoluteCanvasSize,
 // AbsoluteWindowSize, TextBounds and TextFits, and the layouts'
 // AbsoluteContentSize, AbsoluteCellSize and AbsoluteCellCount, each only

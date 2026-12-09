@@ -10,8 +10,11 @@ layout(location = 2) in vec4 in_clip;   // x0, y0, x1, y1 in GUI pixels
 layout(location = 3) in vec4 in_uv;     // texture u0, v0, u1, v1
 layout(location = 4) in vec4 in_kind;   // x: 0 filled, 1 letter, 2 image; y: corner radius; z: ring width
 
-layout(set = 1, binding = 0) uniform Screen {
-    vec4 screen;  // width, height in GUI pixels
+// GUI pixels to clip space: a flat map for the screen interface, or (for
+// BillboardGuis and SurfaceGuis, design note 0017) a canvas placed in the
+// 3D view.
+layout(set = 1, binding = 0) uniform Canvas {
+    mat4 to_clip;
 };
 
 layout(location = 0) out vec2 gui_pos;
@@ -30,6 +33,5 @@ void main() {
     uv = mix(in_uv.xy, in_uv.zw, corners[gl_VertexIndex]);
     kind = in_kind;
     rect = in_rect;
-    // GUI pixels to clip space: x right, y down on screen, so y flips.
-    gl_Position = vec4(gui_pos.x / screen.x * 2.0 - 1.0, 1.0 - gui_pos.y / screen.y * 2.0, 0.0, 1.0);
+    gl_Position = to_clip * vec4(gui_pos, 0.0, 1.0);
 }

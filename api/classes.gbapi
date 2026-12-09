@@ -539,6 +539,14 @@ class Humanoid : Instance
   WalkToPart Ref<BasePart> = nil !nosave
   WalkToPoint Vector3 = 0,0,0 !nosave
   TargetPoint Vector3 = 0,0,0 !hidden !nosave
+  # Engine-only state for engine/characters/humanoid_state.hpp (design note
+  # 0017). Scripts reach it through GetState, SetStateEnabled and the
+  # events, never as properties. Kept on the instance so Play's client
+  # world gets it through the replicator. State starts at None until the
+  # first Play step (unverified). RunSpeed is -1 when not Running.
+  State Enum.HumanoidStateType = None !hidden !nosave !noscript
+  DisabledStates int = 0 !hidden !nosave !noscript
+  RunSpeed float = -1 !hidden !nosave !noscript
   @Display
   DisplayDistanceType Enum.HumanoidDisplayDistanceType = Viewer
   HealthDisplayDistance float = 100
@@ -814,6 +822,44 @@ class ScreenGui : LayerCollector
   @Behavior
   DisplayOrder int = 0
   IgnoreGuiInset bool = false
+
+# Interfaces in the 3D world (engine/gui/world_gui.cpp, design note 0017).
+class BillboardGui : LayerCollector
+  @Data
+  Adornee Ref<Instance> = nil
+  Size UDim2 = 0,0,0,0
+  SizeOffset Vector2 = 0,0
+  StudsOffset Vector3 = 0,0,0
+  StudsOffsetWorldSpace Vector3 = 0,0,0
+  ExtentsOffset Vector3 = 0,0,0
+  ExtentsOffsetWorldSpace Vector3 = 0,0,0
+  @Behavior
+  Active bool = false
+  AlwaysOnTop bool = false
+  ClipsDescendants bool = false
+  MaxDistance float = inf
+  LightInfluence float = 0
+  Brightness float = 1
+
+class SurfaceGuiBase : LayerCollector abstract
+  @Data
+  Adornee Ref<Instance> = nil
+  Face Enum.NormalId = Front
+  @Behavior
+  Active bool = true
+
+class SurfaceGui : SurfaceGuiBase
+  @Data
+  CanvasSize Vector2 = 800,600
+  SizingMode Enum.SurfaceGuiSizingMode = FixedSize
+  PixelsPerStud float = 50
+  @Behavior
+  AlwaysOnTop bool = false
+  ClipsDescendants bool = false
+  ZOffset float = 0
+  MaxDistance float = 0
+  LightInfluence float = 0
+  Brightness float = 1
 
 class GuiObject : GuiBase2d abstract
   @Data
