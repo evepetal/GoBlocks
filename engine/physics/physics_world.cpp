@@ -17,10 +17,12 @@
 #include <Jolt/Core/JobSystemThreadPool.h>
 #include <Jolt/Core/TempAllocator.h>
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
+#include <Jolt/Physics/PhysicsStepListener.h>
 #include <Jolt/Physics/PhysicsSystem.h>
 
 #include "assemblies.hpp"
 #include "body_builder.hpp"
+#include "constraints.hpp"
 #include "engine/geometry/cframe_math.hpp"
 #include "jolt_glue.hpp"
 #include "limits.hpp"
@@ -58,6 +60,15 @@ bool changes_joint(const std::string& prop) {
     return prop == "Part0" || prop == "Part1" || prop == "Enabled" || prop == "C0" || prop == "C1";
 }
 
+// Properties of a joint that moves that physics never reads: changing one
+// must not rebuild the joint (the Current values are its own writes).
+bool joint_looks_only(const std::string& prop) {
+    static const std::unordered_set<std::string> props = {
+        "Name", "Archivable", "Tags", "Active", "Visible", "Color", "Radius", "Thickness", "Coils",
+        "CurrentAngle", "CurrentDistance", "CurrentLength"};
+    return props.count(prop) != 0;
+}
+
 }  // namespace
 
 // ---------------------------------------------------------------- Impl
@@ -76,6 +87,42 @@ struct PhysicsWorld::Impl {
         bool pose_dirty = true;
         bool posed = false;
         std::vector<CFrame> pose;
+        // Joints that move with a Jolt constraint on this body. They must
+        // go before the body does (destroy_body).
+        std::unordered_set<Instance*> moving_joints;
+    };
+
+    // A joint that moves (HingeConstraint and the rest, note 0013): the
+    // two bodies it ties and the Jolt constraints doing it. Remade from
+    // scratch whenever it is dirty.
+    struct MovingJointState {
+        JointKind kind = JointKind::None;
+        Instance* attachment0 = nullptr;
+        Instance* attachment1 = nullptr;
+        Instance* part0 = nullptr;  // the attachments' parents when last made
+        Instance* part1 = nullptr;
+        BodyRecord* body0 = nullptr;  // set while active
+        BodyRecord* body1 = nullptr;
+        BuiltJoint built;
+        bool active = false;
+    };
+
+    // Adds each force spring's pull before every 240 Hz step. Jolt calls
+    // it from inside Update, while the main thread waits, so it may read
+    // the world's maps; it touches only the springs' own bodies.
+    struct SpringListener : JPH::PhysicsStepListener {
+        Impl* impl = nullptr;
+        void OnStep(const JPH::PhysicsStepListenerContext& context) override {
+            const JPH::BodyLockInterfaceNoLock& lock = context.mPhysicsSystem->GetBodyLockInterfaceNoLock();
+            for (Instance* joint : impl->force_springs) {
+                const MovingJointState& s = impl->moving_states.at(joint);
+                JPH::Body* b0 = lock.TryGetBody(s.body0->id);
+                JPH::Body* b1 = lock.TryGetBody(s.body1->id);
+                // Both share one island through the spring's distance
+                // constraint, so asleep means both are.
+                if (b0 && b1 && (b0->IsActive() || b1->IsActive())) add_spring_force(s.built, *b0, *b1);
+            }
+        }
     };
 
     struct Watched {
@@ -125,6 +172,8 @@ struct PhysicsWorld::Impl {
         settings.mPointVelocitySleepThreshold = 0.33f;
         system.SetPhysicsSettings(settings);
         update_gravity();
+        spring_listener.impl = this;
+        system.AddStepListener(&spring_listener);
         watch(*workspace);
     }
 
@@ -161,6 +210,8 @@ struct PhysicsWorld::Impl {
             mark_joints_of(&inst);
         }
         if (is_joint(inst)) dirty_joints.insert(&inst);
+        if (joint_kind(inst) != JointKind::None) dirty_moving.insert(&inst);
+        mark_moving_joints_of(&inst);  // an attachment arriving
         for (const auto& child : inst.children()) watch(*child);
     }
 
@@ -183,6 +234,8 @@ struct PhysicsWorld::Impl {
             pending_angular.erase(&inst);
         }
         if (is_joint(inst)) dirty_joints.insert(&inst);  // processed as removed
+        if (moving_states.count(&inst)) dirty_moving.insert(&inst);
+        mark_moving_joints_of(&inst);  // an attachment leaving
         watched.erase(it);  // last: may release the instance
     }
 
@@ -196,10 +249,22 @@ struct PhysicsWorld::Impl {
         for (Instance* j : it->second) dirty_joints.insert(j);
     }
 
+    // Joints that move and use this attachment, or an attachment on this
+    // part, must be remade.
+    void mark_moving_joints_of(Instance* inst) {
+        auto it = moving_of.find(inst);
+        if (it == moving_of.end()) return;
+        for (Instance* j : it->second) dirty_moving.insert(j);
+    }
+
     void on_changed(Instance& inst, const std::string& prop) {
         if (echo.inst == &inst && prop == echo.prop &&
             values_equal(inst.get(prop, Access::Engine), *echo.value))
             return;  // our own write-back
+        // An attachment moving or changing parent moves its joints' ends.
+        // (A part's changes reach its joints through its body: a rebuilt
+        // body remakes them, and a moved one carries them along.)
+        if (prop != "Name" && !part_set.count(&inst)) mark_moving_joints_of(&inst);
         if (prop == "Parent") {
             if (!in_workspace(&inst)) unwatch(inst);
             return;
@@ -234,7 +299,10 @@ struct PhysicsWorld::Impl {
             }
             return;
         }
-        if (!is_part) return;
+        if (!is_part) {
+            if (!joint_looks_only(prop) && moving_states.count(&inst)) dirty_moving.insert(&inst);
+            return;
+        }
         if (prop == "Position" || prop == "Orientation") {
             // Nothing to do: these two always arrive with a CFrame change,
             // which is the one handled below. Every pose the simulation
@@ -362,6 +430,115 @@ struct PhysicsWorld::Impl {
         }
     }
 
+    // ---- joints that move ----
+
+    // Takes a joint's Jolt constraints out and forgets its bodies. Its
+    // state stays, inactive, until process_moving_joints remakes it.
+    void drop_moving_joint(Instance* joint) {
+        auto it = moving_states.find(joint);
+        if (it == moving_states.end()) return;
+        MovingJointState& s = it->second;
+        for (auto& c : s.built.constraints) system.RemoveConstraint(c.GetPtr());
+        s.built = {};
+        force_springs.erase(joint);
+        for (BodyRecord* b : {s.body0, s.body1})
+            if (b) {
+                b->moving_joints.erase(joint);
+                wake(*b);  // what hung from it falls
+            }
+        s.body0 = s.body1 = nullptr;
+        s.active = false;
+    }
+
+    // The attachment's place in world space, from its body's current pose
+    // (in edit mode that is the root part's CFrame). Null if unusable.
+    // shortcut: uses the rest pose of an animated assembly; joints on
+    // animated limbs would want the posed offset.
+    BodyRecord* attachment_end(Instance* attachment, CFrame& world) {
+        if (!attachment || !watched.count(attachment) || !attachment->is_a("Attachment")) return nullptr;
+        Instance* part = attachment->parent();
+        auto b = body_of.find(part);
+        if (!usable_part(part) || b == body_of.end() || b->second->id.IsInvalid()) return nullptr;
+        BodyRecord& r = *b->second;
+        const CFrame local = get_or<CFrame>(*attachment, "CFrame", {});
+        if (!is_finite(local)) return nullptr;
+        size_t i = std::find(r.assembly.parts.begin(), r.assembly.parts.end(), part) - r.assembly.parts.begin();
+        JPH::RVec3 pos;
+        JPH::Quat rot;
+        system.GetBodyInterface().GetPositionAndRotation(r.id, pos, rot);
+        world = geometry::multiply(geometry::multiply(cframe_from_jolt(pos, rot), r.assembly.offsets[i]), local);
+        return within_world(world.pos) ? &r : nullptr;
+    }
+
+    // Remakes every dirty joint that moves. Runs after regroup(), so the
+    // bodies are final. A joint is active when it is Enabled, both
+    // attachments sit on usable parts in different bodies, at least one
+    // body is not anchored and every value is usable.
+    void process_moving_joints() {
+        std::unordered_set<Instance*> work;
+        work.swap(dirty_moving);
+        for (Instance* joint : work) {
+            drop_moving_joint(joint);
+            auto it = moving_states.find(joint);
+            if (it != moving_states.end()) {
+                const MovingJointState& old = it->second;
+                for (Instance* a : {old.attachment0, old.attachment1, old.part0, old.part1})
+                    if (auto m = moving_of.find(a); m != moving_of.end()) {
+                        m->second.erase(joint);
+                        if (m->second.empty()) moving_of.erase(m);
+                    }
+            }
+            if (!watched.count(joint)) {  // left the place
+                if (it != moving_states.end()) moving_states.erase(it);
+                continue;
+            }
+            MovingJointState& s = moving_states[joint];
+            s.kind = joint_kind(*joint);
+            s.attachment0 = ref_target(get_or<InstanceRef>(*joint, "Attachment0", {}));
+            s.attachment1 = ref_target(get_or<InstanceRef>(*joint, "Attachment1", {}));
+            s.part0 = s.attachment0 ? s.attachment0->parent() : nullptr;
+            s.part1 = s.attachment1 ? s.attachment1->parent() : nullptr;
+            for (Instance* a : {s.attachment0, s.attachment1, s.part0, s.part1})
+                if (a) moving_of[a].insert(joint);
+            moving_writes.insert(joint);
+            CFrame at0, at1;
+            BodyRecord* r0 = attachment_end(s.attachment0, at0);
+            BodyRecord* r1 = attachment_end(s.attachment1, at1);
+            if (!get_or<bool>(*joint, "Enabled", true) || !r0 || !r1 || r0 == r1 ||
+                (r0->assembly.anchored && r1->assembly.anchored))
+                continue;
+            const JPH::BodyLockInterfaceNoLock& lock = system.GetBodyLockInterfaceNoLock();
+            JPH::Body* b0 = lock.TryGetBody(r0->id);
+            JPH::Body* b1 = lock.TryGetBody(r1->id);
+            if (!b0 || !b1) continue;
+            s.built = build_joint(*joint, s.kind, at0, at1, *b0, *b1);
+            if (s.built.constraints.empty()) continue;
+            for (auto& c : s.built.constraints) system.AddConstraint(c.GetPtr());
+            if (s.built.force_spring) force_springs.insert(joint);
+            s.body0 = r0;
+            s.body1 = r1;
+            s.active = true;
+            r0->moving_joints.insert(joint);
+            r1->moving_joints.insert(joint);
+            wake(*r0);
+            wake(*r1);
+        }
+    }
+
+    // Writes a joint's Active and its Current value.
+    void write_moving_joint(Instance* joint) {
+        auto it = moving_states.find(joint);
+        if (it == moving_states.end() || !watched.count(joint)) return;
+        const MovingJointState& s = it->second;
+        write(*joint, "Active", s.active);
+        const char* prop = current_property(s.kind);
+        if (!prop || !s.active || !watched.count(joint)) return;
+        const JPH::BodyLockInterfaceNoLock& lock = system.GetBodyLockInterfaceNoLock();
+        const JPH::Body* b0 = lock.TryGetBody(s.body0->id);
+        const JPH::Body* b1 = lock.TryGetBody(s.body1->id);
+        if (b0 && b1) write(*joint, prop, current_value(s.kind, s.built, *b0, *b1));
+    }
+
     // ---- regrouping parts into bodies ----
 
     // Rebuilds only the bodies a change touched: the seeds, every part that
@@ -425,7 +602,10 @@ struct PhysicsWorld::Impl {
             bodies.erase(old);
         }
         for (auto& record : created) {
-            for (Instance* p : record->assembly.parts) body_of[p] = record.get();
+            for (Instance* p : record->assembly.parts) {
+                body_of[p] = record.get();
+                mark_moving_joints_of(p);  // an inactive joint may hold now
+            }
             BodyRecord* key = record.get();
             bodies.emplace(key, std::move(record));
         }
@@ -433,6 +613,14 @@ struct PhysicsWorld::Impl {
     }
 
     void destroy_body(BodyRecord& record) {
+        // Jolt keeps a constraint's bodies by pointer, so its joints go
+        // first; they are remade on the new bodies by process_moving_joints.
+        std::unordered_set<Instance*> held;
+        held.swap(record.moving_joints);
+        for (Instance* j : held) {
+            drop_moving_joint(j);
+            dirty_moving.insert(j);
+        }
         if (record.id.IsInvalid()) return;
         JPH::BodyInterface& bi = system.GetBodyInterface();
         // What rested on this body must notice it is gone (or rebuilt
@@ -562,6 +750,7 @@ struct PhysicsWorld::Impl {
         regroup();
         for (auto& [part, v] : linear) apply_velocity(part, v, true);
         for (auto& [part, v] : angular) apply_velocity(part, v, false);
+        process_moving_joints();
         write_pending();
     }
 
@@ -595,6 +784,9 @@ struct PhysicsWorld::Impl {
             auto s = joint_states.find(j);
             if (s != joint_states.end() && watched.count(j)) write(*j, "Active", s->second.active);
         }
+        std::vector<Instance*> moving(moving_writes.begin(), moving_writes.end());
+        moving_writes.clear();
+        for (Instance* j : moving) write_moving_joint(j);
         std::vector<BodyRecord*> records;
         for (auto& [ptr, record] : bodies)
             if (record->needs_write) records.push_back(ptr);
@@ -736,6 +928,14 @@ struct PhysicsWorld::Impl {
             if (awake || r->awake_last_step || r->pose_dirty) write_assembly_properties(*r, true, false);
             r->awake_last_step = awake;
         }
+        // Current values of joints whose bodies moved. Handlers cannot
+        // remake joints here (apply_pending waits), so the states hold.
+        std::vector<Instance*> moved;
+        for (auto& [joint, s] : moving_states)
+            if (s.active && current_property(s.kind) &&
+                (s.body0->awake_last_step || s.body1->awake_last_step))
+                moved.push_back(joint);
+        for (Instance* j : moved) write_moving_joint(j);
     }
 
     // ---- touch events ----
@@ -808,6 +1008,12 @@ struct PhysicsWorld::Impl {
     std::unordered_map<BodyRecord*, std::unique_ptr<BodyRecord>> bodies;
     std::unordered_map<Instance*, BodyRecord*> body_of;  // part -> its body
     std::unordered_map<Instance*, CFrame> weld_offsets;  // WeldConstraint offsets captured in run mode
+    std::unordered_map<Instance*, MovingJointState> moving_states;  // joints that move, by instance
+    // Attachment, or the part holding it, -> joints that move using it.
+    std::unordered_map<Instance*, std::unordered_set<Instance*>> moving_of;
+    std::unordered_set<Instance*> dirty_moving;   // joints that move, to remake
+    std::unordered_set<Instance*> moving_writes;  // joints that move, whose Active to write
+    std::unordered_set<Instance*> force_springs;  // springs pushed by SpringListener
     std::unordered_map<Instance*, CFrame> pending_moves;
     std::unordered_map<Instance*, Vector3> pending_linear;
     std::unordered_map<Instance*, Vector3> pending_angular;
@@ -828,6 +1034,7 @@ struct PhysicsWorld::Impl {
     ObjectVsObject object_vs_object;
     CanCollideFilter can_collide_filter{rules};
     TouchListener touch_listener{rules};
+    SpringListener spring_listener;
     std::unique_ptr<JPH::TempAllocatorImplWithMallocFallback> temp;
     std::unique_ptr<JPH::JobSystemThreadPool> jobs;
     JPH::PhysicsSystem system;

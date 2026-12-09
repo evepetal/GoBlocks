@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "../engine/geometry/cframe_math.hpp"
 #include "../engine/physics/assemblies.hpp"
 #include "../engine/physics/limits.hpp"
 #include "../engine/physics/materials.hpp"
@@ -953,6 +954,241 @@ static void test_motor_transform() {
     CHECK_NEAR(position(hand).z, 0, 1e-4);
 }
 
+// ---- joints that move (design note 0013) ----
+
+static std::shared_ptr<Instance> attachment(const std::shared_ptr<Instance>& part, Vector3 local = {}) {
+    auto a = make("Attachment", part.get());
+    CFrame cf;
+    cf.pos = local;
+    a->set("CFrame", cf);
+    return a;
+}
+
+static std::shared_ptr<Instance> joint(const char* cls, Instance* parent, const std::shared_ptr<Instance>& a0,
+                                       const std::shared_ptr<Instance>& a1) {
+    auto j = make(cls);
+    j->set("Attachment0", InstanceRef{a0.get()});
+    j->set("Attachment1", InstanceRef{a1.get()});
+    j->set_parent(parent);
+    return j;
+}
+
+static CFrame turned_about_x(Vector3 pos, double radians) {
+    CFrame cf;
+    cf.pos = pos;
+    float c = static_cast<float>(std::cos(radians)), s = static_cast<float>(std::sin(radians));
+    cf.rot = {1, 0, 0, 0, c, -s, 0, s, c};
+    return cf;
+}
+
+// Steps at 240 Hz for `seconds` and returns the mean time between the
+// moments `value()` goes from above `middle` to below it.
+template <class F>
+static double period(PhysicsWorld& world, double seconds, double middle, F value) {
+    std::vector<double> crossings;
+    double last = value();
+    for (int i = 1; i <= static_cast<int>(seconds * 240); ++i) {
+        world.step(1.0 / 240);
+        double now = value();
+        if (last > middle && now <= middle) crossings.push_back(i / 240.0 - (now - middle) / (now - last) / 240.0);
+        last = now;
+    }
+    if (crossings.size() < 2) return 0;
+    return (crossings.back() - crossings.front()) / (crossings.size() - 1);
+}
+
+// Textbook periods from note 0013, held to 1%.
+static void test_rod_and_hinge_pendulums() {
+    const double g = 196.2, pi = std::numbers::pi, swing = 5 * pi / 180;
+    {
+        // Ball on a 10 stud rod: 2 pi sqrt(L/g) (1 + theta^2/16).
+        auto ws = make("Workspace");
+        auto pivot = part(ws.get(), {0, 50, 0}, {1, 1, 1});
+        pivot->set("Anchored", true);
+        auto ball = part(ws.get(), {0, 0, 0}, {1, 1, 1});
+        ball->set("Shape", EnumValue{"PartType", 0});
+        ball->set("CFrame", turned_about_x({0, static_cast<float>(50 - 10 * std::cos(swing)),
+                                            static_cast<float>(10 * std::sin(swing))}, 0));
+        auto rod = joint("RodConstraint", ws.get(), attachment(pivot), attachment(ball));
+        rod->set("Length", 10.0);
+        PhysicsWorld world(ws);
+        world.sync();
+        CHECK(std::get<bool>(rod->get("Active")));
+        CHECK_NEAR(position(ball).z, 10 * std::sin(swing), 1e-4);  // edit mode moves nothing
+        world.set_running(true);
+        double t = period(world, 6, 0, [&] { return position(ball).z; });
+        CHECK_NEAR(t, 2 * pi * std::sqrt(10 / g) * (1 + swing * swing / 16), 0.014);
+        CHECK_NEAR(number(rod, "CurrentDistance"), 10, 0.01);
+    }
+    {
+        // Bar 12 long and 1 thick hinged at its top end, turning about X:
+        // 2 pi sqrt(I / (m g L/2)), I = m (L^2 + t^2)/12 + m (L/2)^2.
+        auto ws = make("Workspace");
+        auto base = part(ws.get(), {0, 50, 0}, {1, 1, 1});
+        base->set("Anchored", true);
+        base->set("CanCollide", false);
+        auto bar = part(ws.get(), {}, {1, 12, 1});
+        CFrame at = turned_about_x({0, 50, 0}, swing);
+        at.pos = geometry::to_world(at, {0, -6, 0});
+        bar->set("CFrame", at);
+        auto hinge = joint("HingeConstraint", ws.get(), attachment(base), attachment(bar, {0, 6, 0}));
+        PhysicsWorld world(ws);
+        world.set_running(true);
+        CHECK_NEAR(number(hinge, "CurrentAngle"), 5, 0.01);
+        double t = period(world, 6, 0, [&] { return position(bar).z; });
+        CHECK_NEAR(t, 2 * pi * std::sqrt((145.0 / 12 + 36) / (g * 6)), 0.013);
+    }
+}
+
+// A mass on a spring, with gravity off: period 2 pi sqrt(m/k), the swing
+// kept without damping and shrinking by e^(-cT/2m) a cycle with it.
+static void test_spring() {
+    for (double damping : {0.0, 20.0}) {
+        auto ws = make("Workspace");
+        ws->set("Gravity", 0.0);
+        auto top = part(ws.get(), {0, 50, 0}, {1, 1, 1});
+        top->set("Anchored", true);
+        auto block = part(ws.get(), {0, 43, 0}, {2, 2, 2});
+        block->set("CustomPhysicalProperties", std::optional<PhysicalProperties>(PhysicalProperties{2.5f, 0.3f, 0.5f, 1, 1}));
+        auto spring = joint("SpringConstraint", ws.get(), attachment(top), attachment(block));
+        spring->set("Stiffness", 500.0);
+        spring->set("Damping", damping);
+        spring->set("FreeLength", 5.0);
+        PhysicsWorld world(ws);
+        world.set_running(true);
+        const double m = number(block, "AssemblyMass"), k = 500, pi = std::numbers::pi;
+        CHECK_NEAR(m, 20, 1e-3);
+        CHECK_NEAR(number(spring, "CurrentLength"), 7, 1e-4);
+        // Lowest points: the block starts 2 studs below rest (y 45).
+        std::vector<double> lows;
+        double before = position(block).y, last = before;
+        for (int i = 0; i < 240 * 5; ++i) {
+            world.step(1.0 / 240);
+            double now = position(block).y;
+            if (last < before && last < now) lows.push_back(45 - last);
+            before = last;
+            last = now;
+        }
+        CHECK(lows.size() >= 2);
+        if (lows.size() < 2) continue;
+        const double w = std::sqrt(k / m - std::pow(damping / (2 * m), 2)), cycle = 2 * pi / w;
+        if (damping == 0) {
+            CHECK_NEAR(lows.back(), 2, 0.02);
+            CHECK_NEAR(lows.size(), std::floor(5 / cycle), 1);
+        } else {
+            CHECK_NEAR(lows[1] / lows[0], std::exp(-damping * cycle / (2 * m)), 0.011);
+        }
+    }
+}
+
+// A ball falls freely on a slack rope, then hangs within its length.
+static void test_rope() {
+    auto ws = make("Workspace");
+    auto top = part(ws.get(), {0, 50, 0}, {1, 1, 1});
+    top->set("Anchored", true);
+    auto ball = part(ws.get(), {0, 48, 0}, {1, 1, 1});
+    auto rope = joint("RopeConstraint", ws.get(), attachment(top), attachment(ball));
+    rope->set("Length", 10.0);
+    PhysicsWorld world(ws);
+    world.set_running(true);
+    for (int i = 0; i < 48; ++i) world.step(1.0 / 240);
+    // 48 fixed steps of free fall: g dt^2 (1 + 2 + ... + 48), the sum
+    // the step-by-step integration makes of g t^2 / 2.
+    CHECK_NEAR(position(ball).y, 48 - 196.2 / (240.0 * 240.0) * (48 * 49 / 2), 0.01);
+    double farthest = 0;
+    for (int i = 0; i < 480; ++i) {
+        world.step(1.0 / 240);
+        farthest = std::max(farthest, 50.0 - position(ball).y);
+    }
+    CHECK(farthest > 9.9 && farthest < 10.25);
+    CHECK_NEAR(number(rope, "CurrentDistance"), 50 - position(ball).y, 1e-3);
+}
+
+// Hinge limits 20..70 stop the turn each way (Jolt gets -25..25).
+static void test_hinge_limits() {
+    auto ws = make("Workspace");
+    ws->set("Gravity", 0.0);
+    auto base = part(ws.get(), {0, 50, 0}, {1, 1, 1});
+    base->set("Anchored", true);
+    base->set("CanCollide", false);
+    auto bar = part(ws.get(), {0, 50, 3}, {1, 1, 6});
+    auto hinge = joint("HingeConstraint", ws.get(), attachment(base), attachment(bar, {0, 0, -3}));
+    hinge->set("LimitsEnabled", true);
+    hinge->set("LowerAngle", 20.0);
+    hinge->set("UpperAngle", 70.0);
+    PhysicsWorld world(ws);
+    world.set_running(true);
+    // Spun about its own centre; the hinge turns that into a slower turn
+    // about the hinge. A limit stops it, rebounding a little (Jolt has no
+    // restitution setting), so the test watches the farthest angle.
+    auto farthest = [&](double spin) {
+        bar->set("AssemblyAngularVelocity", Vector3{static_cast<float>(spin), 0, 0});
+        double most = spin > 0 ? -180 : 180;
+        for (int i = 0; i < 240; ++i) {
+            world.step(1.0 / 240);
+            double a = number(hinge, "CurrentAngle");
+            most = spin > 0 ? std::max(most, a) : std::min(most, a);
+        }
+        return most;
+    };
+    CHECK_NEAR(farthest(10), 70, 1);
+    CHECK_NEAR(farthest(-10), 20, 1);
+}
+
+// When a joint holds something: Active and its rules.
+static void test_moving_joint_rules() {
+    auto ws = make("Workspace");
+    auto top = part(ws.get(), {0, 50, 0}, {1, 1, 1});
+    top->set("Anchored", true);
+    auto ball = part(ws.get(), {0, 45, 0}, {1, 1, 1});
+    // A ball socket puts its attachments together: this one 5 above the ball.
+    auto a0 = attachment(top), a1 = attachment(ball, {0, 5, 0});
+    auto socket = joint("BallSocketConstraint", ws.get(), a0, a1);
+    PhysicsWorld world(ws);
+    auto active = [&] { world.sync(); return std::get<bool>(socket->get("Active")); };
+    CHECK(active());
+
+    socket->set("Enabled", false);
+    CHECK(!active());
+    socket->set("Enabled", true);
+    CHECK(active());
+
+    ball->set("Anchored", true);  // both anchored: nothing to hold
+    CHECK(!active());
+    ball->set("Anchored", false);
+    CHECK(active());
+
+    // Inside one assembly a weld already holds them.
+    auto weld = make("WeldConstraint");
+    weld->set("Part0", InstanceRef{top.get()});
+    weld->set("Part1", InstanceRef{ball.get()});
+    weld->set_parent(ws.get());
+    CHECK(!active());
+    weld->set_parent(nullptr);
+    CHECK(active());
+
+    // A ball socket holds the ball 5 below the anchor while it swings.
+    world.set_running(true);
+    ball->set("AssemblyLinearVelocity", Vector3{20, 0, 0});
+    run(world, 1.0);
+    Vector3 p = position(ball);
+    CHECK_NEAR(std::sqrt(p.x * p.x + (p.y - 50) * (p.y - 50) + p.z * p.z), 5, 0.02);
+
+    // An attachment moved to another part moves the joint's end.
+    auto other = part(ws.get(), {10, 45, 0}, {1, 1, 1});
+    a1->set_parent(other.get());
+    CHECK(active());
+    // Removing a part during Play takes its joints with it, safely.
+    other->set_parent(nullptr);
+    CHECK(!active());
+    run(world, 0.1);
+    a1->set_parent(ball.get());
+    CHECK(active());
+    socket->set_parent(nullptr);
+    run(world, 0.1);
+    CHECK(is_finite_y(ball));
+}
+
 int main() {
     test_touched_and_touch_ended();
     test_can_touch_and_can_collide();
@@ -979,6 +1215,11 @@ int main() {
     test_hollow_union_collision();
     test_mesh_part_collision();
     test_motor_transform();
+    test_rod_and_hinge_pendulums();
+    test_spring();
+    test_rope();
+    test_hinge_limits();
+    test_moving_joint_rules();
     if (failures) {
         std::fprintf(stderr, "%d physics check(s) failed\n", failures);
         return 1;
