@@ -3,7 +3,7 @@
 // batches: each part's instance record carries the layer numbers of its
 // maps, and every draw binds the same array.
 //
-// Private to the renderer.
+// Public only because renderer.hpp holds one; nothing else uses it.
 #pragma once
 
 #include <SDL3/SDL_gpu.h>
