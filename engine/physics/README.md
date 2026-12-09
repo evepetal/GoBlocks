@@ -11,7 +11,7 @@ assemblies move, and anchored parts stay static.
 | `physics_world.cpp` | Watching the tree, regrouping parts into bodies, applying edits, writing results back. |
 | `assemblies.*` | Which parts are welded together and which is the root. No Jolt. |
 | `body_builder.*` | One assembly's Jolt shape, mass, centre of mass and inertia. |
-| `part_shapes.*` | One part's collision shape, including unions by CollisionFidelity. |
+| `part_shapes.*` | One part's collision shape, including unions and MeshParts by CollisionFidelity. |
 | `materials.*` | Per-material density, friction and elasticity. |
 | `limits.hpp` | The values allowed into Jolt; anything else freezes the part. |
 | `jolt_glue.hpp` | Jolt setup, layers, contact rules, type conversions. |

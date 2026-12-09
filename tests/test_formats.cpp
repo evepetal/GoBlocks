@@ -297,7 +297,7 @@ static void test_roblox_import() {
 
     Instance* statue = find(game, "Statue");
     CHECK(statue && statue->class_name() == "UnsupportedInstance");
-    CHECK(statue && statue->preserved()->original_class == "MeshPart");
+    CHECK(statue && statue->preserved()->original_class == "NotYetSupportedPart");
     const RawProperty* shared = raw(statue, "PhysicalConfigData");
     CHECK(shared && contains(shared->data, "bWVzaCBieXRlcyAAAQ==") && contains(shared->data, "inline=\"true\""));
 
@@ -314,14 +314,14 @@ static void test_roblox_import() {
     if (!r.import_report) return;
     const ImportReport& rep = *r.import_report;
     CHECK(rep.instance_count == 10);
-    CHECK(rep.unsupported_classes.at("MeshPart") == 1);
+    CHECK(rep.unsupported_classes.at("NotYetSupportedPart") == 1);
     CHECK(rep.online_classes.at("MarketplaceService") == 1);
     CHECK(rep.unsupported_properties.count("Part.TopSurfaceInput (token)"));
     CHECK(rep.unsupported_properties.count("Part.Tags (BinaryString)"));
     CHECK(rep.unsupported_properties.count("Script.Target (Ref)"));
     CHECK(rep.unreadable_values.count("Part.Material (token)"));
     std::string report_text = rep.to_text();
-    CHECK(contains(report_text, "MeshPart") && contains(report_text, "x2") == false);
+    CHECK(contains(report_text, "NotYetSupportedPart") && contains(report_text, "x2") == false);
 
     // Saving natively keeps every kept value, and opening that file brings
     // the converted values back with the same IDs.
@@ -331,14 +331,14 @@ static void test_roblox_import() {
     CHECK(contains(native, "features=\"attributes roblox-raw\""));
     CHECK(contains(native, "<Raw origin=\"roblox-xml\">"));
     CHECK(contains(native, "<BinaryString name=\"Tags\">SGVsbG8AV29ybGQ=</BinaryString>"));
-    CHECK(contains(native, "<Item class=\"MeshPart\""));
+    CHECK(contains(native, "<Item class=\"NotYetSupportedPart\""));
     LoadResult back = read_native_xml(native);
     Instance* g2 = back.roots[0].get();
     CHECK(back.warnings.empty());
     Instance* base2 = find(g2, "Base");
     CHECK(base2 && base2->id() == base->id() && raw(base2, "Tags"));
     Instance* statue2 = find(g2, "Statue");
-    CHECK(statue2 && statue2->preserved()->original_class == "MeshPart" && raw(statue2, "MeshContent"));
+    CHECK(statue2 && statue2->preserved()->original_class == "NotYetSupportedPart" && raw(statue2, "MeshContent"));
     CHECK(raw(find(g2, "Spin"), "Target"));
     Instance* roots2[] = {g2};
     CHECK(write_native_xml(roots2, FileKind::Place) == native);

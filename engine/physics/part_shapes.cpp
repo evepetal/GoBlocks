@@ -13,6 +13,7 @@
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
 #include <Jolt/Physics/Collision/Shape/StaticCompoundShape.h>
 
+#include "engine/geometry/mesh_file.hpp"
 #include "engine/modeling/operation_data.hpp"
 
 namespace goblocks::physics {
@@ -125,6 +126,28 @@ JPH::RefConst<JPH::Shape> operation_shape(const Instance& part, Vector3 size) {
     return r.IsValid() ? r.Get() : nullptr;
 }
 
+// A MeshPart: a box of Size for CollisionFidelity Box, otherwise the
+// convex hull of its mesh stretched to Size (docs/design/0015-mesh-import.md;
+// what Default does for meshes is undocumented, so it is a hull too).
+// Null means "use a box of Size": no mesh file, or Jolt refused the hull.
+// shortcut: PreciseConvexDecomposition is a single hull too; split meshes
+// into convex pieces like unions (collision_pieces) when a test place needs it.
+JPH::RefConst<JPH::Shape> mesh_part_shape(const Instance& part, Vector3 size) {
+    Value v = part.get("CollisionFidelity", Access::Engine);
+    auto* e = std::get_if<EnumValue>(&v);
+    if (e && e->value == Box) return nullptr;
+    Value id = part.get("MeshId", Access::Engine);
+    auto* content = std::get_if<std::string>(&id);
+    auto file = content ? geometry::find_mesh_file(*content) : nullptr;
+    if (!file) return nullptr;
+    auto ratio = [](float want, float have) { return have > 0 ? want / have : 1.0f; };
+    const Vector3 s{ratio(size.x, file->size.x), ratio(size.y, file->size.y), ratio(size.z, file->size.z)};
+    std::vector<Vector3> points;
+    points.reserve(file->mesh.positions.size());
+    for (Vector3 p : file->mesh.positions) points.push_back({p.x * s.x, p.y * s.y, p.z * s.z});
+    return hull_of(points);
+}
+
 int32_t part_type(const Instance& part) {
     if (part.is_a("WedgePart")) return 3;
     if (part.is_a("CornerWedgePart")) return 4;
@@ -147,6 +170,10 @@ PartShape make_part_shape(const Instance& part) {
 
     if (part.is_a("PartOperation")) {
         JPH::RefConst<JPH::Shape> shape = operation_shape(part, size);
+        return {shape ? shape : box(half)};
+    }
+    if (part.is_a("MeshPart")) {
+        JPH::RefConst<JPH::Shape> shape = mesh_part_shape(part, size);
         return {shape ? shape : box(half)};
     }
 

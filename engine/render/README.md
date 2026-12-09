@@ -1,7 +1,8 @@
 # engine/render: the 3D view
 
 Draws Workspace on the GPU: the five part shapes with their materials,
-unions and other solid-modelled parts, Jointed character bodies bent at
+unions and other solid-modelled parts, MeshParts and parts reshaped by a
+SpecialMesh (both through `MeshCache`, like unions), Jointed character bodies bent at
 their joints, the sky, the stud grid on the baseplate, and the on-screen
 interface laid out by `engine/gui` (drawn last, over everything). Also holds the editor's viewport camera. The editor's Viewport
 panel (`editor/viewport.cpp`) feeds it input and shows what it draws.

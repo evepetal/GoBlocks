@@ -122,6 +122,7 @@ private:
     void watch_one(const Instance& node);
     void watch_subtree(const Instance& root);
     void forget_subtree(const Instance& root);
+    void mark_dirty(const Instance* node);  // re-read a tracked instance at the next update
     void refresh(uint32_t id);
     void rebuild_lists();
 

@@ -136,6 +136,11 @@ void Editor::insert_part(int shape) {
     Instance* p = add_instance("Part", service("Workspace"), true);
     if (!p) return;
     p->set("Shape", EnumValue{"PartType", shape});
+    rest_in_view(p);
+    checkpoint("Insert Part");
+}
+
+void Editor::rest_in_view(Instance* p) {
     CFrame at;
     at.pos = Vector3{0, 4, 0};
     // Rest it on whatever the middle of the view looks at, so a new part
@@ -153,7 +158,6 @@ void Editor::insert_part(int shape) {
         }
     }
     p->set("CFrame", at);
-    checkpoint("Insert Part");
 }
 
 void Editor::insert_gui(const char* class_name) {

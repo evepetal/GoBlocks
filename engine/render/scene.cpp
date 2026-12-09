@@ -8,6 +8,7 @@
 
 #include "engine/characters/body_skin.hpp"
 #include "engine/core/instance.hpp"
+#include "engine/geometry/mesh_file.hpp"
 #include "engine/modeling/operation_data.hpp"
 #include "engine/modeling/solid_modeling.hpp"
 
@@ -44,9 +45,112 @@ PartShape shape_of(const Instance& part) {
         const int v = get_or<EnumValue>(part, "Shape", EnumValue{"PartType", 1}).value;
         if (v >= 0 && v < kPartShapeCount) return PartShape(v);
     }
-    // Trusses, meshes and unions are drawn as their boxes until their own
-    // geometry lands (trusses and meshes later in M1, unions in M4).
+    // Trusses are drawn as their boxes until their own geometry lands.
+    // Unions and meshes get their own mesh from MeshCache instead.
     return PartShape::Block;
+}
+
+// ---- MeshParts and SpecialMeshes (docs/design/0015-mesh-import.md) ----
+
+// How a part with a mesh of its own (other than a union) is drawn: a base
+// mesh stretched per axis by `scale`, moved by `offset` and tinted.
+struct MeshLook {
+    bool any = false;  // false: the part has no MeshPart mesh or SpecialMesh
+    std::shared_ptr<const geometry::MeshFile> file;  // the file mesh, when it is one
+    int mesh_type = -1;  // Enum.MeshType of a SpecialMesh; -1 for a MeshPart
+    goblocks::Vector3 scale{1, 1, 1}, offset;
+    Color3 tint{1, 1, 1};
+};
+
+// Enum.MeshType values.
+enum MeshType { kHead = 0, kTorso = 1, kWedgeMesh = 2, kSphere = 3, kCylinderMesh = 4, kFileMesh = 5, kCornerWedgeMesh = 11 };
+
+// The first FileMesh or SpecialMesh child, as Studio uses.
+const Instance* mesh_child(const Instance& part) {
+    for (const auto& c : part.children())
+        if (c->is_a("FileMesh")) return c.get();
+    return nullptr;
+}
+
+MeshLook mesh_look(const Instance& part) {
+    MeshLook look;
+    const Color3 color = get_or<Color3>(part, "Color", Color3{0.64f, 0.64f, 0.65f});
+    look.tint = color;
+    if (part.is_a("MeshPart")) {
+        // A MeshPart draws its own mesh, stretched to fill Size.
+        look.file = geometry::find_mesh_file(get_or<std::string>(part, "MeshId", ""));
+        look.any = look.file != nullptr;
+        if (look.any) {
+            const goblocks::Vector3 size = get_or<goblocks::Vector3>(part, "Size", {4, 1, 2});
+            auto ratio = [](float want, float have) { return have > 0 ? want / have : 1.0f; };
+            look.scale = {ratio(size.x, look.file->size.x), ratio(size.y, look.file->size.y),
+                          ratio(size.z, look.file->size.z)};
+        }
+        return look;
+    }
+    const Instance* m = mesh_child(part);
+    if (!m) return look;
+    look.any = true;
+    look.mesh_type = m->is_a("SpecialMesh") ? get_or<EnumValue>(*m, "MeshType", EnumValue{"MeshType", 0}).value : kFileMesh;
+    look.offset = get_or<goblocks::Vector3>(*m, "Offset", {});
+    const goblocks::Vector3 scale = get_or<goblocks::Vector3>(*m, "Scale", {1, 1, 1});
+    const goblocks::Vector3 vc = get_or<goblocks::Vector3>(*m, "VertexColor", {1, 1, 1});
+    look.tint = {color.r * vc.x, color.g * vc.y, color.b * vc.z};
+    if (look.mesh_type == kFileMesh) {
+        // A file mesh keeps its own size, times Scale; Size does not stretch it.
+        look.file = geometry::find_mesh_file(get_or<std::string>(*m, "MeshId", ""));
+        look.any = look.file != nullptr;
+        look.scale = scale;
+    } else {
+        // The built-in shapes fill Size, times Scale.
+        const goblocks::Vector3 size = get_or<goblocks::Vector3>(part, "Size", {4, 1, 2});
+        look.scale = {size.x * scale.x, size.y * scale.y, size.z * scale.z};
+    }
+    return look;
+}
+
+// The mesh a MeshLook draws, in the part's frame in studs.
+geometry::Mesh build_look_mesh(const MeshLook& look) {
+    geometry::Mesh m;
+    if (look.file) {
+        m = look.file->mesh;
+    } else {
+        // Shapes at size 1, stretched below. Studio's Head is a rounded
+        // upright cylinder; a plain upright cylinder stands in for it.
+        // Torso and the deprecated ramps draw as bricks.
+        PartShape shape = PartShape::Block;
+        switch (look.mesh_type) {
+            case kHead:
+            case kCylinderMesh: shape = PartShape::Cylinder; break;
+            case kSphere: shape = PartShape::Ball; break;
+            case kWedgeMesh: shape = PartShape::Wedge; break;
+            case kCornerWedgeMesh: shape = PartShape::CornerWedge; break;
+            default: break;
+        }
+        m = geometry::make_part_mesh(shape, goblocks::Vector3{1, 1, 1});
+        if (look.mesh_type == kHead) {
+            // Stand the cylinder up: a quarter turn about Z takes X to Y.
+            auto turn = [](goblocks::Vector3& v) { v = {-v.y, v.x, v.z}; };
+            for (auto& p : m.positions) turn(p);
+            for (auto& n : m.normals) turn(n);
+        }
+    }
+    const goblocks::Vector3 s = look.scale;
+    // Normals of a stretched surface are divided by the stretch, not
+    // multiplied, then made unit length again. A tiny floor keeps a flat
+    // (zero) axis from dividing by zero.
+    auto safe = [](float v) { return std::abs(v) < 1e-6f ? (v < 0 ? -1e-6f : 1e-6f) : v; };
+    for (auto& p : m.positions) p = {p.x * s.x + look.offset.x, p.y * s.y + look.offset.y, p.z * s.z + look.offset.z};
+    for (auto& n : m.normals) {
+        const Vec3 v = normalize(Vec3{n.x / safe(s.x), n.y / safe(s.y), n.z / safe(s.z)});
+        n = {v.x, v.y, v.z};
+    }
+    for (auto& c : m.colors) c = {c.r * look.tint.r, c.g * look.tint.g, c.b * look.tint.b};
+    // A negative scale on one (or three) axes mirrors the mesh, turning its
+    // triangles inside out: swap two corners of each back.
+    if (s.x * s.y * s.z < 0)
+        for (size_t i = 0; i + 2 < m.indices.size(); i += 3) std::swap(m.indices[i + 1], m.indices[i + 2]);
+    return m;
 }
 
 void collect(const Instance& root, SceneParts& out, MeshCache* meshes) {
@@ -93,9 +197,17 @@ bool read_part(const Instance& c, MeshCache* meshes, PartDraw* out, Detail detai
     d.material = get_or<EnumValue>(c, "Material", EnumValue{"Material", 256}).value;
     d.cast_shadow = get_or<bool>(c, "CastShadow", true);
     if (c.is_a("SpawnLocation")) d.mark = TopMark::Spawn;
-    if (meshes && c.is_a("PartOperation")) {
+    if (meshes && (c.is_a("PartOperation") || c.is_a("MeshPart") || mesh_child(c))) {
         d.mesh = meshes->get(c, detail);
         if (d.mesh) d.color = {1, 1, 1};  // the mesh carries the colours
+        if (d.mesh && !c.is_a("PartOperation")) {
+            // A SpecialMesh can be bigger than its part, or moved off it by
+            // Offset: grow the box culling and picking use to cover it.
+            Vec3 half = d.size * 0.5f;
+            for (const auto& p : d.mesh->positions)
+                half = {std::max(half.x, std::abs(p.x)), std::max(half.y, std::abs(p.y)), std::max(half.z, std::abs(p.z))};
+            d.size = half * 2.0f;
+        }
     }
     if (const characters::BodySkin* skin = characters::find_body_skin(c)) {
         // Share ownership with the engine-data slot, so the skin outlives
@@ -186,12 +298,24 @@ float distance_to_box(Vec3 p, Vec3 lo, Vec3 hi) {
 }
 
 std::shared_ptr<const geometry::Mesh> MeshCache::get(const Instance& part, Detail detail) {
-    const auto data = modeling::operation_data(part);
+    std::shared_ptr<const void> data = modeling::operation_data(part);
     const goblocks::Vector3 size = get_or<goblocks::Vector3>(part, "Size", {4, 1, 2});
     const Color3 color = get_or<Color3>(part, "Color", Color3{});
-    const std::vector<float> key = {size.x, size.y, size.z, color.r, color.g, color.b,
-                                    float(get_or<bool>(part, "UsePartColor", false)),
-                                    number(part, "SmoothingAngle", 0)};
+    std::vector<float> key = {size.x, size.y, size.z, color.r, color.g, color.b,
+                              float(get_or<bool>(part, "UsePartColor", false)),
+                              number(part, "SmoothingAngle", 0)};
+    if (!data) {
+        // A MeshPart or a part with a SpecialMesh: the file mesh is the
+        // shared geometry, and how it is stretched and tinted is the key.
+        const MeshLook look = mesh_look(part);
+        if (!look.any) {
+            entries_.erase(&part);
+            return nullptr;
+        }
+        data = look.file;
+        key.insert(key.end(), {1, float(look.mesh_type), look.scale.x, look.scale.y, look.scale.z, look.offset.x,
+                               look.offset.y, look.offset.z, look.tint.r, look.tint.g, look.tint.b});
+    }
     Entry& e = entries_[&part];
     e.used = true;
     const bool changed = e.key != key || e.data != data;
@@ -223,7 +347,12 @@ void MeshCache::build(const Instance& part, Entry& e, int level) {
     const goblocks::Vector3 size = get_or<goblocks::Vector3>(part, "Size", {4, 1, 2});
     const double tolerance = detail_tolerance(Detail(level), to_vec(size));
     const std::shared_ptr<const geometry::Mesh> finer = level > 0 ? e.meshes[level - 1] : nullptr;
-    if (level > 0 && (!finer || tolerance <= 0)) {
+    // shortcut: MeshParts and SpecialMeshes are drawn at full detail at
+    // every level; simplify them like unions once RenderFidelity is settled.
+    const bool look_mesh = !modeling::operation_data(part);
+    if (look_mesh) {
+        e.meshes[level] = level > 0 ? finer : std::make_shared<const geometry::Mesh>(build_look_mesh(mesh_look(part)));
+    } else if (level > 0 && (!finer || tolerance <= 0)) {
         e.meshes[level] = finer;  // nothing to simplify
     } else {
         auto mesh = modeling::mesh_for(part, tolerance);

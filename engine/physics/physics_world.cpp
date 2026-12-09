@@ -44,7 +44,7 @@ bool is_joint(const Instance& i) { return i.is_a("JointInstance") || i.is_a("Wel
 bool rebuilds_body(const std::string& prop) {
     static const std::unordered_set<std::string> props = {
         "Size", "Shape", "Anchored", "CanCollide", "Massless", "CustomPhysicalProperties",
-        "Material", "RootPriority", "CollisionFidelity"};
+        "Material", "RootPriority", "CollisionFidelity", "MeshId"};
     return props.count(prop) != 0;
 }
 
