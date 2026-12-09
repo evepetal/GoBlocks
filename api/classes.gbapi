@@ -1215,3 +1215,11 @@ class UITextSizeConstraint : UIConstraint
 class UIScale : UIComponent
   @Behavior
   Scale float = 1
+
+class UIGradient : UIComponent
+  @Appearance
+  Color ColorSequence = 255,255,255
+  Transparency NumberSequence = 0
+  Offset Vector2 = 0,0
+  Rotation float = 0
+  Enabled bool = true

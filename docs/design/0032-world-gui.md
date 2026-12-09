@@ -1,6 +1,6 @@
 # 0032: BillboardGui, SurfaceGui and UIGradient
 
-- **Status:** Accepted (step 1 done)
+- **Status:** Done (both steps)
 - **Module:** `engine/gui` (layout), `engine/render` (drawing), `editor` (wiring); step 2 also `engine/core`
 - **Pull request:** the one that adds this note; each step gets its own
 
@@ -72,15 +72,21 @@ Step 1, `BillboardGui` and `SurfaceGui` (`engine/gui/world_gui.cpp`):
 
 Step 2, `UIGradient`:
 
-- `engine/core` gains `ColorSequence` and `NumberSequence` values (they
-  exist today only as Luau types), with `.gbapi`, place file and script
-  support. This merges first.
+- `ColorSequence` and `NumberSequence` values were already in
+  `engine/core` (added for particles), so only the `UIGradient` class was
+  needed there.
 - A gradient applies to its parent's background, image and text (and to a
-  `UIStroke` when it is the stroke's child). Each quad that has one
-  carries an index into a per-frame storage buffer of gradients (up to 8
-  colour and 8 transparency keys each, `Rotation`, `Offset`); `gui.frag`
-  works out the position along the gradient from the pixel's place in the
-  object's box and multiplies colour and opacity.
+  `UIStroke` when it is the stroke's child, over the stroke's box). Layout
+  records each one in `GuiDrawList::gradients` and marks the quads it
+  tints. The renderer puts the gradients in the quad buffer after the
+  quads (all 20 keypoints a sequence can have, `Rotation`, `Offset`), and
+  `gui.frag` reads them as a storage buffer: it works out the position
+  along the gradient from the pixel's place in the object's box and
+  multiplies colour and opacity. Uniforms were too small (4 KB).
+- Guesses, flagged for probe 13: the border (`BorderSizePixel`) is not
+  tinted; a rotated gradient is worked out in the box's own 0..1 space, so
+  it stretches with the box; `Rotation` turns clockwise; `Offset` moves
+  the gradient by a share of the box's size; colours blend in sRGB.
 
 ## Choices made
 

@@ -91,4 +91,12 @@ assert(Enum.Material.Plastic.Value == 256 and Enum.Material.Plastic.EnumType == 
 assert(tostring(Enum.Material.Plastic) == "Enum.Material.Plastic")
 assert(#Enum.NormalId:GetEnumItems() == 6 and Enum.NormalId:FromValue(1) == Enum.NormalId.Top)
 assert(typeof(Enum.Material.Plastic) == "EnumItem")
+-- UIGradient's sequence properties: set from script, read back.
+local g = Instance.new("UIGradient")
+assert(typeof(g.Color) == "ColorSequence" and #g.Color.Keypoints == 2)
+g.Color = ColorSequence.new(Color3.new(1, 0, 0), Color3.new(0, 0, 1))
+assert(g.Color.Keypoints[1].Value.R == 1 and g.Color.Keypoints[2].Value.B == 1)
+g.Transparency = NumberSequence.new(0.25, 1)
+assert(g.Transparency.Keypoints[1].Value == 0.25 and g.Transparency.Keypoints[2].Time == 1)
+assert(not pcall(function() g.Color = 5 end))
 print("done")
