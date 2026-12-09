@@ -160,6 +160,16 @@ constexpr float kGridLift = 0.04f;
 
 Vec4 v4(Vec3 v, float w) { return {v.x, v.y, v.z, w}; }
 
+// A world point through a view-projection matrix, before the divide by w
+// (w tells whether it is in front of the camera).
+Vec4 clip_point(const Mat4& m, Vec3 p) {
+    auto row = [&](int r) { return m.m[r] * p.x + m.m[4 + r] * p.y + m.m[8 + r] * p.z + m.m[12 + r]; };
+    return {row(0), row(1), row(2), row(3)};
+}
+
+// The distance the sky writes into the scene image's alpha (kSkyDistance in
+// shaders/common.glsl).
+constexpr float kSkyDistance = 60000.0f;
 Vec3 vec(goblocks::Vector3 v) { return {v.x, v.y, v.z}; }
 
 SkyParams sky_params(const SceneLighting& l) {
@@ -257,7 +267,7 @@ bool Renderer::init(SDL_GPUDevice* device, std::string* error) {
                                                  SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET)
                         ? SDL_GPU_TEXTUREFORMAT_D32_FLOAT
                         : SDL_GPU_TEXTUREFORMAT_D24_UNORM;
-    samples_ = SDL_GPUTextureSupportsSampleCount(device, kColorFormat, SDL_GPU_SAMPLECOUNT_4) &&
+    samples_ = SDL_GPUTextureSupportsSampleCount(device, PostEffectPasses::kSceneFormat, SDL_GPU_SAMPLECOUNT_4) &&
                        SDL_GPUTextureSupportsSampleCount(device, depth_format_, SDL_GPU_SAMPLECOUNT_4)
                    ? SDL_GPU_SAMPLECOUNT_4
                    : SDL_GPU_SAMPLECOUNT_1;
@@ -276,11 +286,12 @@ bool Renderer::init(SDL_GPUDevice* device, std::string* error) {
     SDL_GPUShader* skin_shadow_vs =
         shader(bytes(kSkinned_shadowVert), sizeof kSkinned_shadowVert, SDL_GPU_SHADERSTAGE_VERTEX, 1, 0, error, 1);
     SDL_GPUShader* gui_vs = shader(bytes(kGuiVert), sizeof kGuiVert, SDL_GPU_SHADERSTAGE_VERTEX, 1, 0, error);
-    SDL_GPUShader* gui_fs = shader(bytes(kGuiFrag), sizeof kGuiFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 1, error);
+    SDL_GPUShader* gui_fs = shader(bytes(kGuiFrag), sizeof kGuiFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 1, error);
     SDL_GPUShader* particle_vs =
         shader(bytes(kParticleVert), sizeof kParticleVert, SDL_GPU_SHADERSTAGE_VERTEX, 1, 0, error);
     SDL_GPUShader* particle_fs =
         shader(bytes(kParticleFrag), sizeof kParticleFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 0, error);
+    bool shaders_ok_post = true;  // set false if the post-effect passes fail
     const bool shaders_ok = sky_vs && sky_fs && part_vs && part_fs && grid_vs && grid_fs && shadow_vs && shadow_fs &&
                             skin_vs && skin_shadow_vs && gui_vs && gui_fs && particle_vs && particle_fs;
 
@@ -291,16 +302,24 @@ bool Renderer::init(SDL_GPUDevice* device, std::string* error) {
                          ? SDL_GPU_TEXTUREFORMAT_D32_FLOAT
                          : SDL_GPU_TEXTUREFORMAT_D16_UNORM;
 
+    // The scene image holds each pixel's distance in alpha (post_effects.hpp),
+    // so blended draws (see-through parts, the grid) mix colour by their
+    // alpha but leave the stored alpha as it was.
     SDL_GPUColorTargetDescription opaque_target{};
-    opaque_target.format = kColorFormat;
+    opaque_target.format = PostEffectPasses::kSceneFormat;
     SDL_GPUColorTargetDescription blend_target = opaque_target;
     blend_target.blend_state.enable_blend = true;
     blend_target.blend_state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_SRC_ALPHA;
     blend_target.blend_state.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
     blend_target.blend_state.color_blend_op = SDL_GPU_BLENDOP_ADD;
-    blend_target.blend_state.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
-    blend_target.blend_state.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+    blend_target.blend_state.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ZERO;
+    blend_target.blend_state.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
     blend_target.blend_state.alpha_blend_op = SDL_GPU_BLENDOP_ADD;
+    // The interface is blended normally onto the finished 8-bit picture.
+    SDL_GPUColorTargetDescription gui_target = blend_target;
+    gui_target.format = kColorFormat;
+    gui_target.blend_state.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+    gui_target.blend_state.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
 
     auto base_info = [&](SDL_GPUShader* vs, SDL_GPUShader* fs, const SDL_GPUColorTargetDescription* target) {
         SDL_GPUGraphicsPipelineCreateInfo p{};
@@ -422,22 +441,30 @@ bool Renderer::init(SDL_GPUDevice* device, std::string* error) {
         skin_shadow_pipeline_ = SDL_CreateGPUGraphicsPipeline(device, &skin_shadow);
 
         // Interface: one GuiInstance per instance and no mesh (gui.vert
-        // makes the corners), blended, depth ignored, drawn last.
+        // makes the corners), blended onto the finished picture after the
+        // post effects, so blur and bloom never touch it.
         SDL_GPUVertexBufferDescription gui_buffer{};
         gui_buffer.slot = 0;
         gui_buffer.pitch = sizeof(GuiInstance);
         gui_buffer.input_rate = SDL_GPU_VERTEXINPUTRATE_INSTANCE;
         SDL_GPUVertexAttribute gui_attrs[5]{};
         for (Uint32 i = 0; i < 5; ++i) gui_attrs[i] = {i, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, i * 16};
-        SDL_GPUGraphicsPipelineCreateInfo gui = base_info(gui_vs, gui_fs, &blend_target);
+        SDL_GPUGraphicsPipelineCreateInfo gui = base_info(gui_vs, gui_fs, &gui_target);
+        gui.multisample_state.sample_count = SDL_GPU_SAMPLECOUNT_1;
+        gui.target_info.has_depth_stencil_target = false;
         gui.vertex_input_state.vertex_buffer_descriptions = &gui_buffer;
         gui.vertex_input_state.num_vertex_buffers = 1;
         gui.vertex_input_state.vertex_attributes = gui_attrs;
         gui.vertex_input_state.num_vertex_attributes = 5;
         gui_pipeline_ = SDL_CreateGPUGraphicsPipeline(device, &gui);
-        // World interfaces that are not AlwaysOnTop: tested against the
+        // World interfaces (BillboardGui, SurfaceGui) are part of the scene:
+        // drawn into the scene image, so post effects apply to them.
+        // AlwaysOnTop ones ignore depth; the rest are tested against the
         // scene's depth, without writing it.
-        SDL_GPUGraphicsPipelineCreateInfo gui_depth = gui;
+        SDL_GPUGraphicsPipelineCreateInfo world_gui = base_info(gui_vs, gui_fs, &blend_target);
+        world_gui.vertex_input_state = gui.vertex_input_state;
+        world_gui_pipeline_ = SDL_CreateGPUGraphicsPipeline(device, &world_gui);
+        SDL_GPUGraphicsPipelineCreateInfo gui_depth = world_gui;
         gui_depth.depth_stencil_state.enable_depth_test = true;
         gui_depth.depth_stencil_state.enable_depth_write = false;
         gui_depth.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_GREATER_OR_EQUAL;  // reversed depth
@@ -464,13 +491,15 @@ bool Renderer::init(SDL_GPUDevice* device, std::string* error) {
         particle.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_GREATER;  // reversed depth
         particle_pipeline_ = SDL_CreateGPUGraphicsPipeline(device, &particle);
     }
+    // The post effects draw with the sky's full-screen triangle.
+    if (shaders_ok && !post_.init(device, sky_vs, kColorFormat, error)) shaders_ok_post = false;
     for (SDL_GPUShader* s :
          {sky_vs, sky_fs, part_vs, part_fs, grid_vs, grid_fs, shadow_vs, shadow_fs, skin_vs, skin_shadow_vs, gui_vs,
           gui_fs, particle_vs, particle_fs})
         if (s) SDL_ReleaseGPUShader(device, s);
     if (!sky_pipeline_ || !part_pipeline_ || !part_blend_pipeline_ || !grid_pipeline_ || !shadow_pipeline_ ||
         !skin_pipeline_ || !skin_blend_pipeline_ || !skin_shadow_pipeline_ || !gui_pipeline_ ||
-        !gui_depth_pipeline_ || !particle_pipeline_) {
+        !world_gui_pipeline_ || !gui_depth_pipeline_ || !shaders_ok_post || !particle_pipeline_) {
         if (error && error->empty()) *error = std::string("could not create the 3D pipelines: ") + SDL_GetError();
         release();
         return false;
@@ -675,7 +704,7 @@ void Renderer::release() {
     skin_meshes_.clear();
     for (SDL_GPUGraphicsPipeline** p : {&sky_pipeline_, &part_pipeline_, &part_blend_pipeline_, &grid_pipeline_,
                                         &shadow_pipeline_, &skin_pipeline_, &skin_blend_pipeline_,
-                                        &skin_shadow_pipeline_, &gui_pipeline_, &gui_depth_pipeline_,
+                                        &skin_shadow_pipeline_, &gui_pipeline_, &world_gui_pipeline_, &gui_depth_pipeline_,
                                         &particle_pipeline_})
         if (*p) SDL_ReleaseGPUGraphicsPipeline(device_, *p), *p = nullptr;
     if (shadow_map_) SDL_ReleaseGPUTexture(device_, shadow_map_), shadow_map_ = nullptr;
@@ -695,8 +724,9 @@ void Renderer::release() {
     if (instance_upload_) SDL_ReleaseGPUTransferBuffer(device_, instance_upload_), instance_upload_ = nullptr;
     if (bone_upload_) SDL_ReleaseGPUTransferBuffer(device_, bone_upload_), bone_upload_ = nullptr;
     bone_capacity_ = 0;
-    for (SDL_GPUTexture** t : {&color_, &color_msaa_, &depth_})
+    for (SDL_GPUTexture** t : {&color_, &scene_, &scene_msaa_, &depth_})
         if (*t) SDL_ReleaseGPUTexture(device_, *t), *t = nullptr;
+    post_.release();
     instance_capacity_ = 0;
     width_ = height_ = 0;
     device_ = nullptr;
@@ -704,7 +734,7 @@ void Renderer::release() {
 
 bool Renderer::ensure_targets(int width, int height) {
     if (color_ && width == width_ && height == height_) return true;
-    for (SDL_GPUTexture** t : {&color_, &color_msaa_, &depth_})
+    for (SDL_GPUTexture** t : {&color_, &scene_, &scene_msaa_, &depth_})
         if (*t) SDL_ReleaseGPUTexture(device_, *t), *t = nullptr;
     SDL_GPUTextureCreateInfo info{};
     info.type = SDL_GPU_TEXTURETYPE_2D;
@@ -715,19 +745,22 @@ bool Renderer::ensure_targets(int width, int height) {
     info.format = kColorFormat;
     info.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
     color_ = SDL_CreateGPUTexture(device_, &info);
+    info.format = PostEffectPasses::kSceneFormat;
+    scene_ = SDL_CreateGPUTexture(device_, &info);
     if (samples_ != SDL_GPU_SAMPLECOUNT_1) {
         info.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
         info.sample_count = samples_;
-        color_msaa_ = SDL_CreateGPUTexture(device_, &info);
+        scene_msaa_ = SDL_CreateGPUTexture(device_, &info);
     }
     info.format = depth_format_;
     info.usage = SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET;
     info.sample_count = samples_;
     depth_ = SDL_CreateGPUTexture(device_, &info);
-    if (!color_ || !depth_ || (samples_ != SDL_GPU_SAMPLECOUNT_1 && !color_msaa_)) {
+    if (!color_ || !scene_ || !depth_ || (samples_ != SDL_GPU_SAMPLECOUNT_1 && !scene_msaa_) ||
+        !post_.ensure_size(width, height)) {
         // Out of memory or a lost device: drop everything and try again next
         // frame, so the view goes blank instead of drawing with a null target.
-        for (SDL_GPUTexture** t : {&color_, &color_msaa_, &depth_})
+        for (SDL_GPUTexture** t : {&color_, &scene_, &scene_msaa_, &depth_})
             if (*t) SDL_ReleaseGPUTexture(device_, *t), *t = nullptr;
         width_ = height_ = 0;
         return false;
@@ -1120,14 +1153,14 @@ SDL_GPUTexture* Renderer::render(SDL_GPUCommandBuffer* cmd, int width, int heigh
     }
 
     SDL_GPUColorTargetInfo target{};
-    target.clear_color = SDL_FColor{0.5f, 0.6f, 0.7f, 1.0f};
+    target.clear_color = SDL_FColor{0.5f, 0.6f, 0.7f, kSkyDistance};  // the sky covers it anyway
     target.load_op = SDL_GPU_LOADOP_CLEAR;
-    if (color_msaa_) {
-        target.texture = color_msaa_;
-        target.resolve_texture = color_;
+    if (scene_msaa_) {
+        target.texture = scene_msaa_;
+        target.resolve_texture = scene_;
         target.store_op = SDL_GPU_STOREOP_RESOLVE;
     } else {
-        target.texture = color_;
+        target.texture = scene_;
         target.store_op = SDL_GPU_STOREOP_STORE;
     }
     SDL_GPUDepthStencilTargetInfo depth{};
@@ -1191,9 +1224,12 @@ SDL_GPUTexture* Renderer::render(SDL_GPUCommandBuffer* cmd, int width, int heigh
     if (!transparent.empty()) {
         // Back to front, so plain and skinned parts take turns: switch
         // pipelines only when the kind changes, and rebind what the new
-        // pipeline reads each time.
+        // pipeline reads each time. light_color.w tells part.frag these are
+        // see-through, so it writes coverage rather than distance in alpha.
+        LightUniforms see_through = lu;
+        see_through.light_color.w = 1;
         SDL_PushGPUVertexUniformData(cmd, 0, &view_projection, sizeof view_projection);
-        SDL_PushGPUFragmentUniformData(cmd, 0, &lu, sizeof lu);
+        SDL_PushGPUFragmentUniformData(cmd, 0, &see_through, sizeof see_through);
         int bound = -1;  // 0: plain blend pipeline, 1: skinned
         for (size_t i = 0; i < transparent.size(); ++i) {
             const PartDraw& d = *transparent[i];
@@ -1221,9 +1257,6 @@ SDL_GPUTexture* Renderer::render(SDL_GPUCommandBuffer* cmd, int width, int heigh
             SDL_DrawGPUIndexedPrimitives(pass, s.index_count, 1, s.first_index, s.vertex_offset, instance);
         }
     }
-    // The interfaces, each in its own order (engine/gui already sorted
-    // them back to front): world interfaces far first, then the screen
-    // interface over everything.
     // Particles after the transparent parts, already sorted among
     // themselves (design note 0020 says why not with the parts).
     if (particle_count > 0) {
@@ -1233,51 +1266,82 @@ SDL_GPUTexture* Renderer::render(SDL_GPUCommandBuffer* cmd, int width, int heigh
         SDL_BindGPUVertexBuffers(pass, 0, &pb, 1);
         SDL_DrawGPUPrimitives(pass, 6, Uint32(particle_count), 0, 0);
     }
-    // The interface goes over everything, in its own order (engine/gui
-    // already sorted it back to front).
-    if (gui_count > 0) {
-        const float scale = frame.gui_scale > 0 ? frame.gui_scale : 1;
-        const float gui_w = float(width) / scale, gui_h = float(height) / scale;
-        SDL_GPUBufferBinding gb{gui_instances_, 0};
-        size_t base = 0;  // the list's first quad in the instance buffer
-        // One draw per run of quads that read the same texture: the glyph
-        // atlas for fills and letters, or one image. Runs keep list order.
-        auto draw_list = [&](const gui::GuiDrawList& list, const Mat4& to_clip, SDL_GPUGraphicsPipeline* pipeline) {
-            const size_t n = list.quads.size();
-            if (n == 0) return;
-            SDL_BindGPUGraphicsPipeline(pass, pipeline);
-            SDL_PushGPUVertexUniformData(cmd, 0, &to_clip, sizeof to_clip);
-            SDL_BindGPUVertexBuffers(pass, 0, &gb, 1);
-            auto texture_of = [&](size_t i) {
-                const uint32_t id = list.quads[i].image;
-                if (!id) return glyph_atlas_;
-                auto it = gui_images_.find(id);
-                return it == gui_images_.end() ? static_cast<SDL_GPUTexture*>(nullptr) : it->second;
-            };
-            for (size_t first = 0; first < n;) {
-                SDL_GPUTexture* t = texture_of(first);
-                size_t last = first + 1;
-                while (last < n && texture_of(last) == t) ++last;
-                if (t) {  // an image that failed to upload is skipped
-                    const SDL_GPUTextureSamplerBinding b{t, glyph_sampler_};
-                    SDL_BindGPUFragmentSamplers(pass, 0, &b, 1);
-                    SDL_DrawGPUPrimitives(pass, 6, Uint32(last - first), 0, Uint32(base + first));
-                }
-                first = last;
-            }
-            base += n;
+    // The interfaces, each in its own order (engine/gui already sorted
+    // them back to front): world interfaces far first, into the scene
+    // image; then, after the post effects, the screen interface over
+    // everything. Their quads sit in the instance buffer in that order.
+    const float scale = frame.gui_scale > 0 ? frame.gui_scale : 1;
+    const float gui_w = float(width) / scale, gui_h = float(height) / scale;
+    SDL_GPUBufferBinding gb{gui_instances_, 0};
+    size_t base = 0;  // the list's first quad in the instance buffer
+    // One draw per run of quads that read the same texture: the glyph
+    // atlas for fills and letters, or one image. Runs keep list order.
+    // `linear` turns gui.frag's sRGB colours linear for the scene image.
+    auto draw_list = [&](SDL_GPURenderPass* into, const gui::GuiDrawList& list, const Mat4& to_clip,
+                         SDL_GPUGraphicsPipeline* pipeline, bool linear) {
+        const size_t n = list.quads.size();
+        if (n == 0) return;
+        SDL_BindGPUGraphicsPipeline(into, pipeline);
+        SDL_PushGPUVertexUniformData(cmd, 0, &to_clip, sizeof to_clip);
+        const Vec4 output{linear ? 1.0f : 0.0f, 0, 0, 0};
+        SDL_PushGPUFragmentUniformData(cmd, 0, &output, sizeof output);
+        SDL_BindGPUVertexBuffers(into, 0, &gb, 1);
+        auto texture_of = [&](size_t i) {
+            const uint32_t id = list.quads[i].image;
+            if (!id) return glyph_atlas_;
+            auto it = gui_images_.find(id);
+            return it == gui_images_.end() ? static_cast<SDL_GPUTexture*>(nullptr) : it->second;
         };
-        if (frame.world_gui)
-            for (const gui::WorldGui& w : *frame.world_gui) {
-                Mat4 to_clip;
-                if (world_gui_to_clip(w, view_projection, gui_w, gui_h, &to_clip))
-                    draw_list(w.list, to_clip, w.always_on_top ? gui_pipeline_ : gui_depth_pipeline_);
-                else
-                    base += w.list.quads.size();  // behind the camera: skipped
+        for (size_t first = 0; first < n;) {
+            SDL_GPUTexture* t = texture_of(first);
+            size_t last = first + 1;
+            while (last < n && texture_of(last) == t) ++last;
+            if (t) {  // an image that failed to upload is skipped
+                const SDL_GPUTextureSamplerBinding b{t, glyph_sampler_};
+                SDL_BindGPUFragmentSamplers(into, 0, &b, 1);
+                SDL_DrawGPUPrimitives(into, 6, Uint32(last - first), 0, Uint32(base + first));
             }
-        if (frame.gui) draw_list(*frame.gui, screen_to_clip(gui_w, gui_h), gui_pipeline_);
-    }
+            first = last;
+        }
+        base += n;
+    };
+    if (gui_count > 0 && frame.world_gui)
+        for (const gui::WorldGui& w : *frame.world_gui) {
+            Mat4 to_clip;
+            if (world_gui_to_clip(w, view_projection, gui_w, gui_h, &to_clip))
+                draw_list(pass, w.list, to_clip, w.always_on_top ? world_gui_pipeline_ : gui_depth_pipeline_, true);
+            else
+                base += w.list.quads.size();  // behind the camera: skipped
+        }
     SDL_EndGPURenderPass(pass);
+
+    // Post effects, from the scene image into the picture the editor shows.
+    PostFrame post;
+    post.effects = frame.post;
+    if (frame.post.sun_rays && light.day > 0) {
+        // The sun's place on screen, from a point far along its direction.
+        const Vec3 far_sun = eye + light.sun * 1000.0f;
+        const Vec4 clip = clip_point(view_projection, far_sun);
+        if (clip.w > 0) {
+            post.sun_u = clip.x / clip.w * 0.5f + 0.5f;
+            post.sun_v = 0.5f - clip.y / clip.w * 0.5f;
+            // Fade the rays out as the sun leaves the screen and as it sets.
+            const float off = std::max(std::abs(post.sun_u - 0.5f), std::abs(post.sun_v - 0.5f)) - 0.5f;
+            post.sun_weight = std::clamp(1 - off * 2, 0.0f, 1.0f) * light.day;
+            post.sun_color = light.light_color;
+        }
+    }
+    post_.run(cmd, scene_, color_, post);
+
+    if (gui_count > 0 && frame.gui && !frame.gui->quads.empty()) {
+        SDL_GPUColorTargetInfo over{};
+        over.texture = color_;
+        over.load_op = SDL_GPU_LOADOP_LOAD;
+        over.store_op = SDL_GPU_STOREOP_STORE;
+        SDL_GPURenderPass* gui_pass = SDL_BeginGPURenderPass(cmd, &over, 1, nullptr);
+        draw_list(gui_pass, *frame.gui, screen_to_clip(gui_w, gui_h), gui_pipeline_, false);
+        SDL_EndGPURenderPass(gui_pass);
+    }
     return color_;
 }
 

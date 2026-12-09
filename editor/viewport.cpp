@@ -168,8 +168,8 @@ void Editor::viewport_input(float width, float height, float origin_x, float ori
         if (settings_.boolean("camera.zoom_to_cursor")) in.zoom_direction = pointer_ray().direction;
     }
     // Keys move the camera while the view has focus, but never while typing
-    // or holding Ctrl (Ctrl+S and friends are editor shortcuts).
-    if ((focused || looking_) && !io.WantTextInput && !io.KeyCtrl) {
+    // or holding Ctrl or Alt (Ctrl+S and friends are editor shortcuts).
+    if ((focused || looking_) && !io.WantTextInput && !io.KeyCtrl && !io.KeyAlt) {
         in.forward = ImGui::IsKeyDown(ImGuiKey_W);
         in.back = ImGui::IsKeyDown(ImGuiKey_S);
         in.left = ImGui::IsKeyDown(ImGuiKey_A);
@@ -293,6 +293,7 @@ void Editor::render_viewport(SDL_GPUCommandBuffer* cmd) {
     frame.grid = render::find_grid_plane(*ws);
     frame.show_grid = settings_.boolean("view.grid");
     frame.lighting = render::read_lighting(service("Lighting"));
+    frame.post = render::read_post_effects(service("Lighting"), place_camera(ws));
     // Sun shadows: the parts the sun's view can see may cast, including
     // ones outside the camera's view (a tower behind the camera still
     // shadows the ground in front of it).

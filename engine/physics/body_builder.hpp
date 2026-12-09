@@ -30,7 +30,8 @@ struct BuiltBody {
     std::vector<PartReport> reports;  // same order as assembly.parts
 };
 
-// Every part in `assembly` must pass is_simulable.
-BuiltBody build_body(const Assembly& assembly);
+// Every part in `assembly` must pass is_simulable. `groups` turns each
+// part's CollisionGroup name into the id its Surface carries.
+BuiltBody build_body(const Assembly& assembly, const CollisionGroups& groups);
 
 }  // namespace goblocks::physics

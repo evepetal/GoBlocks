@@ -26,7 +26,7 @@ struct PartMass {
 
 }  // namespace
 
-BuiltBody build_body(const Assembly& assembly) {
+BuiltBody build_body(const Assembly& assembly, const CollisionGroups& groups) {
     BuiltBody out;
     const size_t n = assembly.parts.size();
     // Massless is ignored when every part is massless, so the assembly
@@ -41,6 +41,10 @@ BuiltBody build_body(const Assembly& assembly) {
         auto surface = std::make_unique<jolt::Surface>();
         surface->props = effective_properties(part);
         surface->can_collide = get_bool(part, "CanCollide", true);
+        surface->can_touch = get_bool(part, "CanTouch", true);
+        Value group = part.get("CollisionGroup", Access::Engine);
+        if (auto* name = std::get_if<std::string>(&group)) surface->group = groups.id_of(*name);
+        surface->part = &part;
         // Shapes are made fresh per part, so the user value is ours alone.
         // Contact rules look the Surface up on the leaf shape that touched,
         // so a union's compound of hulls tags each hull too.

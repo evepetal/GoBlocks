@@ -289,7 +289,12 @@ void ParticleSystem::quads(const ParticleView& view, std::vector<ParticleQuad>* 
             const Vec3 r = (right * c + up * s) * (size / 2);
             const Vec3 u = (up * c - right * s) * (size / 2);
 
-            const Vec3 color = sample(e.color, t) * std::max(e.brightness, 0.0f);
+            // The scene image is linear light (post effects come after), and
+            // Color3 values are sRGB, so turn them linear the way
+            // common.glsl's to_linear does, then let Brightness scale the light.
+            const Vec3 srgb = sample(e.color, t);
+            const Vec3 color = Vec3{std::pow(srgb.x, 2.2f), std::pow(srgb.y, 2.2f), std::pow(srgb.z, 2.2f)} *
+                               std::max(e.brightness, 0.0f);
             Sorted q{dot(pos - view.position, pos - view.position), {}};
             q.quad = {{pos.x, pos.y, pos.z}, std::clamp(e.light_emission, 0.0f, 1.0f),
                       {r.x, r.y, r.z}, 0, {u.x, u.y, u.z}, 0,

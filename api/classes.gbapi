@@ -210,6 +210,9 @@ class Workspace : Model service nocreate
   GlobalWind Vector3 = 0,0,0
   AirDensity float = 0.0012
   TouchesUseCollisionGroups bool = false !noscript
+  # The collision group table (engine/core/collision_groups.hpp). Scripts
+  # change it through the group methods, never directly.
+  CollisionGroups string = "" !hidden !noscript
 
 class Camera : PVInstance
   @Data
@@ -618,6 +621,10 @@ class AnimationTrack : Instance nocreate
 
 # Frame events and the context scripts run in (engine/script/run_service.cpp).
 class RunService : Instance service nocreate
+
+# Collision group methods for older scripts; they edit Workspace's table
+# (engine/script/collision_groups_api.cpp).
+class PhysicsService : Instance service nocreate
 
 class Players : Instance service nocreate
   @Data

@@ -193,16 +193,16 @@ void Editor::delete_selection() {
     checkpoint("Delete");
 }
 
-void Editor::group_selection() {
+void Editor::group_selection(const char* container) {
     std::vector<Instance*> parts;
     for (Instance* s : selection_)
         if (s->parent() && s->parent() != game_.get()) parts.push_back(s);
     if (parts.empty()) return;
-    Instance* model = add_instance("Model", parts.front()->parent(), false);
+    Instance* model = add_instance(container, parts.front()->parent(), false);
     if (!model) return;
     for (Instance* p : parts) p->set_parent(model);
     selection_ = {model};
-    checkpoint("Group");
+    checkpoint(std::string(container) == "Folder" ? "Group as Folder" : "Group");
 }
 
 void Editor::set_on_selection(const char* prop, const Value& v) {

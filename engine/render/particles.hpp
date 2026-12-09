@@ -62,7 +62,7 @@ struct EmitterDraw {
 
 // One particle as the GPU draws it: a quad centred on center, spanning
 // center +- right +- up (both already half the size, rotated and facing the
-// way Orientation asks). colour is premultiplied by alpha; glow is the
+// way Orientation asks). colour is linear and premultiplied by alpha; glow is the
 // LightEmission blend (0 normal, 1 adds light). 64 bytes, as particle.vert
 // reads it.
 struct ParticleQuad {
