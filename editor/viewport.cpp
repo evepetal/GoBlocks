@@ -117,8 +117,11 @@ void Editor::draw_viewport() {
 
 void Editor::viewport_input(float width, float height, float origin_x, float origin_y) {
     ImGuiIO& io = ImGui::GetIO();
-    const bool hovered = ImGui::IsItemHovered();
     const bool focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
+    // The hotbar draws over the view; a press on it is not a press in the world.
+    const bool over_view = ImGui::IsItemHovered();
+    const bool over_bar = playing() && play_hotbar(width, height, origin_x, origin_y, over_view, focused);
+    const bool hovered = over_view && !over_bar;
     const float aspect = width / std::max(height, 1.0f);
     auto pointer_ray = [&] {
         const float nx = (io.MousePos.x - origin_x) / width * 2 - 1;

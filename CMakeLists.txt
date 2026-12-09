@@ -308,6 +308,7 @@ if(GOBLOCKS_BUILD_EDITOR)
     target_link_libraries(goblocks_editor PUBLIC goblocks_sound)  # own line, for the same reason
     # Script tabs (own lines, for clean merges like clipboard.cpp above).
     target_sources(goblocks_editor PRIVATE editor/script_editor.cpp editor/code_view.cpp)
+    target_sources(goblocks_editor PRIVATE editor/hotbar.cpp)  # own line, for clean merges
     target_link_libraries(goblocks_editor PUBLIC goblocks_codeedit)
     target_compile_definitions(goblocks_editor PRIVATE
         GOBLOCKS_VERSION="${PROJECT_VERSION}" GOBLOCKS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")

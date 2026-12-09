@@ -7,6 +7,7 @@ activated by a click. Design: `docs/design/0017-tools-and-hotbar.md`.
 | --- | --- |
 | `backpack.hpp` | `equip_tool`, `unequip_tools`, `equipped_tool`, `backpack_of`, and `ToolHost`. Start here. |
 | `equip.cpp` | The Instance-level rules: moving the tool and welding its Handle to the hand. No scripting. |
+| `hotbar.cpp` | `Hotbar`: which tool is in which of the nine slots, and what pressing a slot does. The editor draws it. |
 | `tool_host.cpp` | The Luau side: `Humanoid:EquipTool`, `Humanoid:UnequipTools`, `Tool:Activate` and the Tool events. |
 
 ## Rules
