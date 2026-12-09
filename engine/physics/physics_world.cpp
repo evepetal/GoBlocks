@@ -1,0 +1,674 @@
+// PhysicsWorld on Jolt. Reading order: small helpers, then the Impl
+// (watching the tree, joints, regrouping parts into bodies, applying
+// edits, simulating, writing results back), then the public methods.
+// Jolt setup and contact rules live in jolt_glue.hpp, shapes and mass in
+// body_builder.cpp.
+#include "physics_world.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <thread>
+#include <unordered_map>
+#include <unordered_set>
+
+#include <Jolt/Jolt.h>
+
+#include <Jolt/Core/JobSystemThreadPool.h>
+#include <Jolt/Core/TempAllocator.h>
+#include <Jolt/Physics/Body/BodyCreationSettings.h>
+#include <Jolt/Physics/PhysicsSystem.h>
+
+#include "assemblies.hpp"
+#include "body_builder.hpp"
+#include "cframe_math.hpp"
+#include "jolt_glue.hpp"
+#include "limits.hpp"
+
+namespace goblocks::physics {
+
+namespace {
+
+using namespace jolt;
+
+template <class T>
+T get_or(const Instance& inst, const char* prop, T fallback) {
+    Value v = inst.get(prop, Access::Engine);
+    if (auto* x = std::get_if<T>(&v)) return *x;
+    return fallback;
+}
+
+bool is_joint(const Instance& i) { return i.is_a("JointInstance") || i.is_a("WeldConstraint"); }
+
+// Properties that change a part's shape, mass or contact rules: the body
+// holding it has to be rebuilt.
+bool rebuilds_body(const std::string& prop) {
+    static const std::unordered_set<std::string> props = {
+        "Size", "Shape", "Anchored", "CanCollide", "Massless", "CustomPhysicalProperties",
+        "Material", "RootPriority"};
+    return props.count(prop) != 0;
+}
+
+bool changes_joint(const std::string& prop) {
+    return prop == "Part0" || prop == "Part1" || prop == "Enabled" || prop == "C0" || prop == "C1";
+}
+
+}  // namespace
+
+// ---------------------------------------------------------------- Impl
+
+struct PhysicsWorld::Impl {
+    // One Jolt body: one assembly.
+    struct BodyRecord {
+        JPH::BodyID id;  // invalid if Jolt refused it (body limit, bad shape)
+        Assembly assembly;
+        BuiltBody built;
+        bool awake_last_step = false;
+        bool needs_write = true;  // derived properties not written yet
+    };
+
+    struct Watched {
+        std::shared_ptr<Instance> keep;  // a part may not vanish while we hold its body
+        std::vector<Connection> connections;
+        uint64_t order = 0;  // when it was found: keeps grouping stable
+    };
+
+    // What a joint last contributed. Recomputed only when it is dirty.
+    struct JointState {
+        Instance* part0 = nullptr;
+        Instance* part1 = nullptr;
+        bool active = false;
+        CFrame offset;  // part1 in part0's space
+    };
+
+    // The write in progress, so its own Changed echo is ignored while any
+    // other change a handler makes meanwhile is still seen.
+    struct Echo {
+        Instance* inst = nullptr;
+        const char* prop = nullptr;
+        const Value* value = nullptr;
+    };
+
+    static constexpr JPH::uint kMaxBodies = 65536;
+
+    explicit Impl(std::shared_ptr<Instance> ws) : workspace(std::move(ws)) {
+        init_jolt_once();
+        // Scratch memory for each update. Big scenes that outgrow it fall back
+        // to malloc instead of failing.
+        temp = std::make_unique<JPH::TempAllocatorImplWithMallocFallback>(16 * 1024 * 1024);
+        unsigned hw = std::max(1u, std::thread::hardware_concurrency());
+        int threads = static_cast<int>(std::min(hw - 1, 4u));
+        jobs = std::make_unique<JPH::JobSystemThreadPool>(JPH::cMaxPhysicsJobs, JPH::cMaxPhysicsBarriers, threads);
+        // Limits: bodies (one per assembly, so per anchored part too), body
+        // mutexes (0 = Jolt's default), body pairs, contact constraints.
+        system.Init(kMaxBodies, 0, 65536, 20480, broad_layers, object_vs_broad, object_vs_object);
+        system.SetSimShapeFilter(&can_collide_filter);
+        system.SetCombineFriction(combine_friction);
+        system.SetCombineRestitution(combine_elasticity);
+
+        // Sleep at the speed Roblox's sleep system uses (0.33 studs/s,
+        // see research/optimization.md) rather than Jolt's metre default.
+        JPH::PhysicsSettings settings = system.GetPhysicsSettings();
+        settings.mPointVelocitySleepThreshold = 0.33f;
+        system.SetPhysicsSettings(settings);
+        update_gravity();
+        watch(*workspace);
+    }
+
+    ~Impl() {
+        for (auto& [ptr, record] : bodies) destroy_body(*record);
+        for (auto& [inst, w] : watched)
+            for (auto& c : w.connections) c.disconnect();
+    }
+
+    // ---- watching the tree ----
+
+    bool in_workspace(const Instance* inst) const {
+        for (const Instance* a = inst; a; a = a->parent())
+            if (a == workspace.get()) return true;
+        return false;
+    }
+
+    void watch(Instance& inst) {
+        if (watched.count(&inst)) return;
+        Watched& w = watched[&inst];
+        w.keep = inst.shared_from_this();
+        w.order = next_order++;
+        Instance* self = &inst;
+        w.connections.push_back(inst.child_added().connect([this](Instance* child) {
+            if (in_workspace(child)) watch(*child);
+        }));
+        w.connections.push_back(inst.changed().connect([this, self](const std::string& prop) {
+            on_changed(*self, prop);
+        }));
+        if (inst.is_a("BasePart")) {
+            part_set.insert(&inst);
+            seeds.insert(&inst);
+            mark_joints_of(&inst);
+        }
+        if (is_joint(inst)) dirty_joints.insert(&inst);
+        for (const auto& child : inst.children()) watch(*child);
+    }
+
+    void unwatch(Instance& inst) {
+        for (const auto& child : inst.children()) unwatch(*child);
+        auto it = watched.find(&inst);
+        if (it == watched.end()) return;
+        for (auto& c : it->second.connections) c.disconnect();
+        if (part_set.erase(&inst)) {
+            // Its body's other parts regroup without it.
+            // Its body is retired; the body's other parts regroup without it.
+            if (auto b = body_of.find(&inst); b != body_of.end()) {
+                retired.insert(b->second);
+                body_of.erase(b);
+            }
+            seeds.erase(&inst);
+            mark_joints_of(&inst);
+            pending_moves.erase(&inst);
+            pending_linear.erase(&inst);
+            pending_angular.erase(&inst);
+        }
+        if (is_joint(inst)) dirty_joints.insert(&inst);  // processed as removed
+        watched.erase(it);  // last: may release the instance
+    }
+
+    // The part needs regrouping: its body is rebuilt at the next sync.
+    void mark_stale(Instance* part) { seeds.insert(part); }
+
+    // Joints that name this part must be looked at again.
+    void mark_joints_of(Instance* part) {
+        auto it = joints_of_part.find(part);
+        if (it == joints_of_part.end()) return;
+        for (Instance* j : it->second) dirty_joints.insert(j);
+    }
+
+    void on_changed(Instance& inst, const std::string& prop) {
+        if (echo.inst == &inst && prop == echo.prop &&
+            values_equal(inst.get(prop, Access::Engine), *echo.value))
+            return;  // our own write-back
+        if (prop == "Parent") {
+            if (!in_workspace(&inst)) unwatch(inst);
+            return;
+        }
+        if (&inst == workspace.get() && prop == "Gravity") {
+            update_gravity();
+            return;
+        }
+        if (is_joint(inst)) {
+            if (changes_joint(prop)) {
+                weld_offsets.erase(&inst);  // a changed weld recaptures its offset
+                dirty_joints.insert(&inst);
+            }
+            return;
+        }
+        if (!part_set.count(&inst)) return;
+        if (rebuilds_body(prop)) {
+            mark_stale(&inst);
+        } else if (prop == "CFrame") {
+            if (running) {
+                pending_moves[&inst] = get_or<CFrame>(inst, "CFrame", {});
+            } else {
+                // Edit mode: only this part moves, and WeldConstraints
+                // touching it take the new offset.
+                mark_stale(&inst);
+                mark_joints_of(&inst);
+            }
+        } else if (prop == "AssemblyLinearVelocity") {
+            pending_linear[&inst] = get_or<Vector3>(inst, prop.c_str(), {});
+        } else if (prop == "AssemblyAngularVelocity") {
+            pending_angular[&inst] = get_or<Vector3>(inst, prop.c_str(), {});
+        }
+    }
+
+    void update_gravity() {
+        double g = get_or<double>(*workspace, "Gravity", 196.2);
+        if (!std::isfinite(g)) return;  // keep the last usable value
+        g = std::clamp(g, -double(kMaxGravity), double(kMaxGravity));
+        system.SetGravity(JPH::Vec3(0, -static_cast<float>(g), 0));
+        // Gravity changes wake every assembly, as they do in Roblox.
+        JPH::BodyInterface& bi = system.GetBodyInterface();
+        for (auto& [ptr, record] : bodies)
+            if (!record->assembly.anchored && !record->id.IsInvalid()) bi.ActivateBody(record->id);
+    }
+
+    // ---- joints ----
+
+    bool usable_part(Instance* p) const { return p && part_set.count(p) && is_simulable(*p); }
+
+    // Brings dirty joints up to date: which parts they link, at what offset,
+    // and whether they are active. Parts on either side of a change regroup.
+    void process_joints() {
+        std::unordered_set<Instance*> work;
+        work.swap(dirty_joints);
+        for (Instance* joint : work) {
+            JointState& state = joint_states[joint];
+            bool was_active = state.active;
+            for (Instance* p : {state.part0, state.part1}) {
+                if (!p) continue;
+                if (was_active) seeds.insert(p);
+                if (auto it = joints_of_part.find(p); it != joints_of_part.end()) {
+                    it->second.erase(joint);
+                    if (it->second.empty()) joints_of_part.erase(it);
+                }
+            }
+            if (!watched.count(joint)) {  // left the place
+                joint_states.erase(joint);
+                weld_offsets.erase(joint);
+                continue;
+            }
+            JointState next;
+            next.part0 = ref_target(get_or<InstanceRef>(*joint, "Part0", {}));
+            next.part1 = ref_target(get_or<InstanceRef>(*joint, "Part1", {}));
+            for (Instance* p : {next.part0, next.part1})
+                if (p) joints_of_part[p].insert(joint);
+            next.active = get_or<bool>(*joint, "Enabled", true) && next.part0 != next.part1 &&
+                          usable_part(next.part0) && usable_part(next.part1);
+            if (next.active) {
+                if (joint->is_a("JointInstance")) {
+                    // Part1 = Part0 * C0 * C1:Inverse()
+                    next.offset = mul(get_or<CFrame>(*joint, "C0", {}), inverse(get_or<CFrame>(*joint, "C1", {})));
+                } else {
+                    // WeldConstraint: the offset the parts have now. In run
+                    // mode it is captured once, when the weld becomes active.
+                    CFrame now = mul(inverse(get_or<CFrame>(*next.part0, "CFrame", {})),
+                                     get_or<CFrame>(*next.part1, "CFrame", {}));
+                    next.offset = running ? weld_offsets.try_emplace(joint, now).first->second : now;
+                }
+                next.active = is_finite(next.offset) && within_world(next.offset.pos);
+            }
+            if (!next.active) weld_offsets.erase(joint);
+            if (next.active) {
+                seeds.insert(next.part0);
+                seeds.insert(next.part1);
+            }
+            state = next;
+            active_writes.insert(joint);
+        }
+    }
+
+    // ---- regrouping parts into bodies ----
+
+    // Rebuilds only the bodies a change touched: the seeds, every part that
+    // shared a body with them, and every part linked to those by an active
+    // joint. Untouched bodies stay as they are, so a change costs time in
+    // proportion to the assemblies it affects, not the whole place.
+    void regroup() {
+        if (seeds.empty() && retired.empty()) return;
+        std::vector<Instance*> queue(seeds.begin(), seeds.end());
+        seeds.clear();
+        std::unordered_set<Instance*> affected;
+        std::unordered_set<BodyRecord*> doomed;
+        for (BodyRecord* r : retired)
+            if (doomed.insert(r).second)
+                for (Instance* q : r->assembly.parts) queue.push_back(q);
+        retired.clear();
+        while (!queue.empty()) {
+            Instance* p = queue.back();
+            queue.pop_back();
+            if (auto b = body_of.find(p); b != body_of.end() && doomed.insert(b->second).second)
+                for (Instance* q : b->second->assembly.parts) queue.push_back(q);
+            if (affected.count(p) || !usable_part(p)) continue;
+            affected.insert(p);
+            if (auto js = joints_of_part.find(p); js != joints_of_part.end())
+                for (Instance* j : js->second) {
+                    const JointState& s = joint_states[j];
+                    if (s.active) queue.push_back(s.part0 == p ? s.part1 : s.part0);
+                }
+        }
+
+        std::vector<Instance*> parts(affected.begin(), affected.end());
+        std::sort(parts.begin(), parts.end(),
+                  [this](Instance* a, Instance* b) { return watched.at(a).order < watched.at(b).order; });
+        std::vector<RigidLink> links;
+        std::unordered_set<Instance*> seen_joints;
+        for (Instance* p : parts)
+            if (auto js = joints_of_part.find(p); js != joints_of_part.end())
+                for (Instance* j : js->second) {
+                    const JointState& s = joint_states[j];
+                    if (s.active && seen_joints.insert(j).second) links.push_back({s.part0, s.part1, s.offset});
+                }
+
+        JPH::BodyInterface& bi = system.GetBodyInterface();
+        std::vector<std::unique_ptr<BodyRecord>> created;
+        for (Assembly& a : build_assemblies(parts, links)) {
+            // Keep the motion an assembly had before it was rebuilt.
+            JPH::Vec3 linear = JPH::Vec3::sZero(), angular = JPH::Vec3::sZero();
+            if (auto b = body_of.find(a.root); b != body_of.end() && !b->second->id.IsInvalid() &&
+                                               !b->second->assembly.anchored) {
+                linear = bi.GetLinearVelocity(b->second->id);
+                angular = bi.GetAngularVelocity(b->second->id);
+            }
+            created.push_back(create_body(std::move(a), linear, angular));
+        }
+        for (BodyRecord* old : doomed) {
+            for (Instance* p : old->assembly.parts) {
+                auto b = body_of.find(p);
+                if (b != body_of.end() && b->second == old) body_of.erase(b);
+            }
+            destroy_body(*old);
+            bodies.erase(old);
+        }
+        for (auto& record : created) {
+            for (Instance* p : record->assembly.parts) body_of[p] = record.get();
+            BodyRecord* key = record.get();
+            bodies.emplace(key, std::move(record));
+        }
+        last_regroup = parts.size();
+    }
+
+    void destroy_body(BodyRecord& record) {
+        if (record.id.IsInvalid()) return;
+        JPH::BodyInterface& bi = system.GetBodyInterface();
+        bi.RemoveBody(record.id);
+        bi.DestroyBody(record.id);
+        record.id = JPH::BodyID();
+    }
+
+    std::unique_ptr<BodyRecord> create_body(Assembly assembly, JPH::Vec3 linear, JPH::Vec3 angular) {
+        auto record = std::make_unique<BodyRecord>();
+        record->built = build_body(assembly);
+        record->assembly = std::move(assembly);
+        if (!record->built.shape) {
+            report("A part's collision shape could not be built; it will not simulate.");
+            return record;
+        }
+        const Assembly& a = record->assembly;
+        CFrame root_cf = get_or<CFrame>(*a.root, "CFrame", {});
+        JPH::BodyCreationSettings settings(record->built.shape, to_jolt(root_cf.pos), rotation_to_jolt(root_cf),
+                                           a.anchored ? JPH::EMotionType::Static : JPH::EMotionType::Dynamic,
+                                           a.anchored ? layers::kStatic : layers::kMoving);
+        if (!a.anchored) {
+            settings.mOverrideMassProperties = JPH::EOverrideMassProperties::MassAndInertiaProvided;
+            settings.mMassPropertiesOverride.mMass = std::max(record->built.mass, 1e-6f);
+            settings.mMassPropertiesOverride.mInertia = record->built.inertia;
+            settings.mLinearVelocity = linear;
+            settings.mAngularVelocity = angular;
+            settings.mMaxLinearVelocity = kMaxSpeed;
+            settings.mMaxAngularVelocity = kMaxAngularSpeed;
+            // Roblox applies no air drag unless asked to.
+            settings.mLinearDamping = 0;
+            settings.mAngularDamping = 0;
+        }
+        settings.mUserData = reinterpret_cast<JPH::uint64>(record.get());
+        // Only simulate in run mode; in edit mode bodies exist for queries.
+        JPH::EActivation activation =
+            running && !a.anchored ? JPH::EActivation::Activate : JPH::EActivation::DontActivate;
+        record->id = system.GetBodyInterface().CreateAndAddBody(settings, activation);
+        if (record->id.IsInvalid())
+            report("Too many separate assemblies (limit " + std::to_string(kMaxBodies) +
+                   "); some parts will not simulate.");
+        return record;
+    }
+
+    // Says something once (per world) on the message signal.
+    void report(const std::string& text) {
+        if (reported.insert(text).second) messages.fire(text);
+    }
+
+    // ---- applying edits ----
+
+    // Moves an assembly so that `part` ends up at `cf` (run-mode writes).
+    void move_assembly(Instance* part, const CFrame& cf) {
+        auto it = body_of.find(part);
+        if (it == body_of.end()) {
+            mark_stale(part);  // a frozen part that may be usable again
+            return;
+        }
+        BodyRecord& r = *it->second;
+        auto at = std::find(r.assembly.parts.begin(), r.assembly.parts.end(), part);
+        CFrame root_cf = mul(cf, inverse(r.assembly.offsets[at - r.assembly.parts.begin()]));
+        if (!is_finite(root_cf) || !within_world(root_cf.pos) || r.id.IsInvalid()) {
+            mark_stale(part);  // regrouping leaves an unusable part out
+            return;
+        }
+        JPH::BodyInterface& bi = system.GetBodyInterface();
+        bool anchored = r.assembly.anchored;
+        bi.SetPositionAndRotation(r.id, to_jolt(root_cf.pos), rotation_to_jolt(root_cf),
+                                  anchored ? JPH::EActivation::DontActivate : JPH::EActivation::Activate);
+        if (anchored) {
+            // Moving a static body does not wake what rests on it; do that by hand.
+            JPH::AABox box = bi.GetTransformedShape(r.id).GetWorldSpaceBounds();
+            box.ExpandBy(JPH::Vec3::sReplicate(0.1f));
+            bi.ActivateBodiesInAABox(box, {}, {});
+        }
+        r.needs_write = true;
+    }
+
+    void apply_velocity(Instance* part, Vector3 v, bool linear) {
+        auto it = body_of.find(part);
+        if (it == body_of.end() || it->second->assembly.anchored || it->second->id.IsInvalid()) return;
+        if (!is_finite(v)) return;  // ignore NaN and infinity
+        v = clamp_length(v, linear ? kMaxSpeed : kMaxAngularSpeed);
+        JPH::BodyInterface& bi = system.GetBodyInterface();
+        if (linear) bi.SetLinearVelocity(it->second->id, to_jolt(v));
+        else bi.SetAngularVelocity(it->second->id, to_jolt(v));
+        if (running) bi.ActivateBody(it->second->id);
+        it->second->needs_write = true;
+    }
+
+    // Everything changed since the last call becomes real: joints, bodies,
+    // moves and velocities, then derived properties are written. Changes
+    // that handlers make during those writes wait for the next call.
+    void apply_pending() {
+        if (applying) return;  // a Changed handler called back into the world
+        applying = true;
+        process_joints();
+        regroup();
+        auto moves = std::move(pending_moves);
+        auto linear = std::move(pending_linear);
+        auto angular = std::move(pending_angular);
+        pending_moves.clear();
+        pending_linear.clear();
+        pending_angular.clear();
+        for (auto& [part, cf] : moves) move_assembly(part, cf);
+        // A move to an unusable CFrame marks the part stale; take it out of
+        // its body now, before the simulation writes a pose over the value.
+        regroup();
+        for (auto& [part, v] : linear) apply_velocity(part, v, true);
+        for (auto& [part, v] : angular) apply_velocity(part, v, false);
+        write_pending();
+        applying = false;
+    }
+
+    // ---- writing results back to instances ----
+
+    // Writes with engine access. Only the echo of this exact write is
+    // ignored by on_changed; anything a handler changes meanwhile counts.
+    void write(Instance& inst, const char* prop, const Value& v) {
+        Echo saved = echo;
+        echo = {&inst, prop, &v};
+        try {
+            inst.set(prop, v, Access::Engine);
+        } catch (...) {
+            echo = saved;
+            throw;
+        }
+        echo = saved;
+    }
+
+    // A part may have left the place (or its body been replaced) while a
+    // handler ran; only write to parts this body still owns.
+    bool owns(const BodyRecord& r, Instance* part) const {
+        auto it = body_of.find(part);
+        return it != body_of.end() && it->second == &r && watched.count(part);
+    }
+
+    void write_pending() {
+        std::vector<Instance*> joints(active_writes.begin(), active_writes.end());
+        active_writes.clear();
+        for (Instance* j : joints) {
+            auto s = joint_states.find(j);
+            if (s != joint_states.end() && watched.count(j)) write(*j, "Active", s->second.active);
+        }
+        std::vector<BodyRecord*> records;
+        for (auto& [ptr, record] : bodies)
+            if (record->needs_write) records.push_back(ptr);
+        for (BodyRecord* r : records) {
+            if (!bodies.count(r)) continue;
+            r->needs_write = false;
+            write_assembly_properties(*r, /*with_cframes=*/running, /*with_part_reports=*/true);
+        }
+    }
+
+    void write_assembly_properties(BodyRecord& r, bool with_cframes, bool with_part_reports) {
+        if (r.id.IsInvalid()) return;
+        JPH::BodyInterface& bi = system.GetBodyInterface();
+        JPH::RVec3 pos;
+        JPH::Quat rot;
+        bi.GetPositionAndRotation(r.id, pos, rot);
+        CFrame root_cf = cframe_from_jolt(pos, rot);
+        Vector3 linear{}, angular{};
+        if (!r.assembly.anchored) {
+            linear = from_jolt(bi.GetLinearVelocity(r.id));
+            angular = from_jolt(bi.GetAngularVelocity(r.id));
+        }
+        Vector3 com_world = point_to_world(root_cf, from_jolt(r.built.centre_of_mass));
+        // Each write runs Changed handlers, which may move parts out of this
+        // body or out of the place, so ownership is checked between writes.
+        const std::vector<Instance*>& parts = r.assembly.parts;
+        for (size_t i = 0; i < parts.size(); ++i) {
+            Instance* part = parts[i];
+            if (!owns(r, part)) continue;
+            if (with_part_reports) {
+                const PartReport& rep = r.built.reports[i];
+                write(*part, "Mass", rep.mass);
+                write(*part, "CenterOfMass", rep.centre);
+                write(*part, "CurrentPhysicalProperties", std::optional<PhysicalProperties>(rep.props));
+            }
+            if (!owns(r, part)) continue;
+            if (with_cframes) write(*part, "CFrame", mul(root_cf, r.assembly.offsets[i]));
+            if (!owns(r, part)) continue;
+            write(*part, "AssemblyLinearVelocity", linear);
+            write(*part, "AssemblyAngularVelocity", angular);
+            write(*part, "AssemblyMass", static_cast<double>(r.built.mass));
+            write(*part, "AssemblyCenterOfMass", com_world);
+            write(*part, "AssemblyRootPart", InstanceRef{r.assembly.root});
+        }
+    }
+
+    // ---- simulating ----
+
+    void simulate(double dt) {
+        accumulator += dt;
+        // The small epsilon stops 1/60 s from rounding down to 3.999 steps.
+        int steps = static_cast<int>(accumulator * kStepsPerSecond + 1e-6);
+        if (steps <= 0) return;
+        if (steps > kMaxStepsPerFrame) {
+            steps = kMaxStepsPerFrame;
+            accumulator = 0;  // drop the backlog instead of spiralling
+        } else {
+            accumulator -= steps / kStepsPerSecond;
+        }
+        // One Update with N collision steps is N fixed 1/240 s steps.
+        system.Update(static_cast<float>(steps / kStepsPerSecond), steps, temp.get(), jobs.get());
+
+        JPH::BodyInterface& bi = system.GetBodyInterface();
+        std::vector<BodyRecord*> records;
+        for (auto& [ptr, record] : bodies)
+            if (!record->assembly.anchored && !record->id.IsInvalid()) records.push_back(ptr);
+        // Bodies are only created or destroyed in apply_pending, which a
+        // handler cannot re-enter, so these pointers stay valid.
+        applying = true;
+        for (BodyRecord* r : records) {
+            bool awake = bi.IsActive(r->id);
+            // A body that fell asleep this step still needs its last pose written.
+            if (awake || r->awake_last_step) write_assembly_properties(*r, true, false);
+            r->awake_last_step = awake;
+        }
+        applying = false;
+    }
+
+    // ---- state ----
+    std::shared_ptr<Instance> workspace;
+    bool running = false;
+    bool applying = false;
+    Echo echo;
+    double accumulator = 0;
+    uint64_t next_order = 0;
+    size_t last_regroup = 0;
+
+    std::unordered_map<Instance*, Watched> watched;
+    std::unordered_set<Instance*> part_set;  // watched BaseParts
+    std::unordered_map<Instance*, JointState> joint_states;
+    std::unordered_map<Instance*, std::unordered_set<Instance*>> joints_of_part;  // part -> joints naming it
+    std::unordered_set<Instance*> dirty_joints;
+    std::unordered_set<Instance*> active_writes;  // joints whose Active to write
+    std::unordered_set<Instance*> seeds;          // parts to regroup
+    std::unordered_set<BodyRecord*> retired;      // bodies that lost a part to unwatch
+    std::unordered_map<BodyRecord*, std::unique_ptr<BodyRecord>> bodies;
+    std::unordered_map<Instance*, BodyRecord*> body_of;  // part -> its body
+    std::unordered_map<Instance*, CFrame> weld_offsets;  // WeldConstraint offsets captured in run mode
+    std::unordered_map<Instance*, CFrame> pending_moves;
+    std::unordered_map<Instance*, Vector3> pending_linear;
+    std::unordered_map<Instance*, Vector3> pending_angular;
+    std::unordered_set<std::string> reported;
+
+    Signal<double> pre_simulation;
+    Signal<double> post_simulation;
+    Signal<const std::string&> messages;
+
+    BroadPhaseLayers broad_layers;
+    ObjectVsBroadPhase object_vs_broad;
+    ObjectVsObject object_vs_object;
+    CanCollideFilter can_collide_filter;
+    std::unique_ptr<JPH::TempAllocatorImplWithMallocFallback> temp;
+    std::unique_ptr<JPH::JobSystemThreadPool> jobs;
+    JPH::PhysicsSystem system;
+};
+
+// ---------------------------------------------------------------- public
+
+PhysicsWorld::PhysicsWorld(std::shared_ptr<Instance> workspace)
+    : impl_(std::make_unique<Impl>(std::move(workspace))) {}
+
+PhysicsWorld::~PhysicsWorld() = default;
+
+void PhysicsWorld::set_running(bool running) {
+    if (impl_->running == running) return;
+    impl_->running = running;
+    impl_->accumulator = 0;
+    impl_->weld_offsets.clear();
+    impl_->pending_moves.clear();
+    // Rebuild everything: run mode snaps Welds into place and captures
+    // WeldConstraint offsets; edit mode puts bodies to sleep.
+    for (auto& [joint, state] : impl_->joint_states) impl_->dirty_joints.insert(joint);
+    for (Instance* p : impl_->part_set) impl_->seeds.insert(p);
+    impl_->apply_pending();
+}
+
+bool PhysicsWorld::running() const { return impl_->running; }
+
+void PhysicsWorld::sync() { impl_->apply_pending(); }
+
+void PhysicsWorld::step(double dt) {
+    if (!impl_->running) {
+        impl_->apply_pending();
+        return;
+    }
+    impl_->pre_simulation.fire(dt);
+    impl_->apply_pending();
+    impl_->simulate(dt);
+    impl_->post_simulation.fire(dt);
+}
+
+Signal<double>& PhysicsWorld::pre_simulation() { return impl_->pre_simulation; }
+Signal<double>& PhysicsWorld::post_simulation() { return impl_->post_simulation; }
+Signal<const std::string&>& PhysicsWorld::messages() { return impl_->messages; }
+
+size_t PhysicsWorld::body_count() const { return impl_->bodies.size(); }
+
+size_t PhysicsWorld::last_regroup_size() const { return impl_->last_regroup; }
+
+bool PhysicsWorld::is_awake(Instance& part) {
+    impl_->apply_pending();
+    auto it = impl_->body_of.find(&part);
+    return it != impl_->body_of.end() && !it->second->id.IsInvalid() &&
+           impl_->system.GetBodyInterface().IsActive(it->second->id);
+}
+
+bool PhysicsWorld::is_simulated(Instance& part) {
+    impl_->apply_pending();
+    auto it = impl_->body_of.find(&part);
+    return it != impl_->body_of.end() && !it->second->id.IsInvalid();
+}
+
+}  // namespace goblocks::physics

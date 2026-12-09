@@ -1,0 +1,398 @@
+// Tests for rigid-body physics (engine/physics).
+#include <cmath>
+#include <numbers>
+#include <cstdio>
+#include <limits>
+#include <string>
+#include <vector>
+
+#include "../engine/physics/assemblies.hpp"
+#include "../engine/physics/limits.hpp"
+#include "../engine/physics/materials.hpp"
+#include "../engine/physics/physics_world.hpp"
+
+using namespace goblocks;
+using physics::PhysicsWorld;
+
+static int failures = 0;
+#define CHECK(cond)                                                        \
+    do {                                                                   \
+        if (!(cond)) {                                                     \
+            std::fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); \
+            ++failures;                                                    \
+        }                                                                  \
+    } while (0)
+#define CHECK_NEAR(a, b, tol)                                                          \
+    do {                                                                               \
+        double a_ = (a), b_ = (b);                                                     \
+        if (!(std::fabs(a_ - b_) <= (tol))) {                                          \
+            std::fprintf(stderr, "FAIL %s:%d: %s = %g, expected %g\n", __FILE__, __LINE__, #a, a_, b_); \
+            ++failures;                                                                \
+        }                                                                              \
+    } while (0)
+
+static std::shared_ptr<Instance> make(const char* cls, Instance* parent = nullptr) {
+    auto i = Instance::create(cls, Access::Engine);
+    if (parent) i->set_parent(parent);
+    return i;
+}
+
+static std::shared_ptr<Instance> part(Instance* parent, Vector3 pos, Vector3 size, const char* cls = "Part") {
+    auto p = make(cls);
+    CFrame cf;
+    cf.pos = pos;
+    p->set("CFrame", cf);
+    p->set("Size", size);
+    if (parent) p->set_parent(parent);
+    return p;
+}
+
+static Vector3 position(const std::shared_ptr<Instance>& p) { return std::get<CFrame>(p->get("CFrame")).pos; }
+static double number(const std::shared_ptr<Instance>& p, const char* prop) { return std::get<double>(p->get(prop)); }
+static bool is_finite_y(const std::shared_ptr<Instance>& p) { return std::isfinite(std::get<CFrame>(p->get("CFrame")).pos.y); }
+static Vector3 vec(const std::shared_ptr<Instance>& p, const char* prop) { return std::get<Vector3>(p->get(prop)); }
+
+static void run(PhysicsWorld& world, double seconds) {
+    for (int i = 0, n = static_cast<int>(std::lround(seconds * 60)); i < n; ++i) world.step(1.0 / 60);
+}
+
+// Material defaults and the weighted contact average.
+static void test_materials() {
+    PhysicalProperties plastic = physics::material_properties(256);
+    CHECK_NEAR(plastic.density, 0.7, 1e-6);
+    CHECK_NEAR(physics::material_properties(1088).density, 7.85, 1e-6);  // Metal
+    CHECK_NEAR(physics::material_properties(999999).density, 0.7, 1e-6);  // unknown: Plastic
+    CHECK_NEAR(physics::combine(0.2f, 1, 0.6f, 3), 0.5, 1e-6);
+    CHECK_NEAR(physics::combine(0.2f, 0, 0.6f, 0), 0.4, 1e-6);
+
+    auto p = make("Part");
+    p->set("Material", EnumValue{"Material", 1088});
+    CHECK_NEAR(physics::effective_properties(*p).density, 7.85, 1e-6);
+    p->set("CustomPhysicalProperties", std::optional<PhysicalProperties>(PhysicalProperties{2, 0.1f, 0.9f, 1, 1}));
+    CHECK_NEAR(physics::effective_properties(*p).density, 2, 1e-6);
+    // Out-of-range values are clamped as PhysicalProperties.new would.
+    p->set("CustomPhysicalProperties", std::optional<PhysicalProperties>(PhysicalProperties{0, 5, 3, 1, 1}));
+    PhysicalProperties c = physics::effective_properties(*p);
+    CHECK(c.density > 0 && c.friction == 2 && c.elasticity == 1);
+}
+
+// Root choice and offsets, without Jolt.
+static void test_assemblies() {
+    auto small = part(nullptr, {0, 0, 0}, {1, 1, 1});
+    auto big = part(nullptr, {5, 0, 0}, {8, 1, 8});
+    auto loose = part(nullptr, {0, 9, 0}, {1, 1, 1});
+    CHECK(physics::choose_root({small.get(), big.get()}) == big.get());
+    small->set("RootPriority", int64_t{1});
+    CHECK(physics::choose_root({small.get(), big.get()}) == small.get());
+    big->set("Massless", true);
+    small->set("RootPriority", int64_t{0});
+    CHECK(physics::choose_root({small.get(), big.get()}) == small.get());
+    small->set("Anchored", true);
+    CHECK(physics::choose_root({big.get(), small.get()}) == small.get());
+
+    CFrame offset;
+    offset.pos = {5, 0, 0};
+    auto list = physics::build_assemblies({small.get(), big.get(), loose.get()},
+                                          {{small.get(), big.get(), offset}});
+    CHECK(list.size() == 2);
+    CHECK(list[0].root == small.get() && list[0].anchored && list[0].parts.size() == 2);
+    CHECK(list[0].parts[1] == big.get() && list[0].offsets[1].pos.x == 5);
+    CHECK(list[1].parts.size() == 1 && list[1].root == loose.get() && !list[1].anchored);
+}
+
+// Derived mass properties are filled in without simulating.
+static void test_mass_properties() {
+    auto ws = make("Workspace");
+    auto block = part(ws.get(), {0, 10, 0}, {4, 1, 2});
+    auto ball = part(ws.get(), {10, 10, 0}, {2, 3, 4});
+    ball->set("Shape", EnumValue{"PartType", 0});
+    auto wedge = part(ws.get(), {20, 10, 0}, {2, 2, 2}, "WedgePart");
+    PhysicsWorld world(ws);
+    world.sync();
+    CHECK(world.body_count() == 3);
+    CHECK_NEAR(number(block, "Mass"), 0.7 * 8, 1e-3);
+    CHECK_NEAR(number(ball, "Mass"), 0.7 * 4.0 / 3.0 * std::numbers::pi, 1e-2);  // diameter 2: smallest axis
+    CHECK_NEAR(number(wedge, "Mass"), 0.7 * 4, 1e-3);                 // half of a 2x2x2 box
+    CHECK_NEAR(number(block, "AssemblyMass"), 5.6, 1e-3);
+    // A wedge is heavier at the back and the bottom.
+    Vector3 com = vec(wedge, "CenterOfMass");
+    CHECK(com.z > 0.1 && com.y < -0.1);
+    CHECK(std::get<InstanceRef>(block->get("AssemblyRootPart")).get() == block.get());
+
+    block->set("CustomPhysicalProperties", std::optional<PhysicalProperties>(PhysicalProperties{2, 0.3f, 0.5f, 1, 1}));
+    world.sync();
+    CHECK_NEAR(number(block, "Mass"), 16, 1e-3);
+}
+
+static void test_free_fall_and_edit_mode() {
+    auto ws = make("Workspace");
+    auto p = part(ws.get(), {0, 500, 0}, {2, 2, 2});
+    PhysicsWorld world(ws);
+    run(world, 1.0);  // edit mode: nothing moves
+    CHECK_NEAR(position(p).y, 500, 1e-6);
+    CHECK(!world.is_awake(*p));
+
+    world.set_running(true);
+    run(world, 1.0);
+    // y = 500 - g t^2 / 2 with g = 196.2; fixed steps add a small error.
+    CHECK_NEAR(position(p).y, 500 - 98.1, 1.0);
+    CHECK_NEAR(vec(p, "AssemblyLinearVelocity").y, -196.2, 1.0);
+
+    // Workspace.Gravity is read live.
+    ws->set("Gravity", 0.0);
+    p->set("AssemblyLinearVelocity", Vector3{10, 0, 0});
+    double y = position(p).y;
+    run(world, 1.0);
+    CHECK_NEAR(position(p).x, 10, 0.2);
+    CHECK_NEAR(position(p).y, y, 1e-3);
+}
+
+static void test_anchored_and_can_collide() {
+    auto ws = make("Workspace");
+    auto floor = part(ws.get(), {0, 0, 0}, {64, 2, 64});
+    floor->set("Anchored", true);
+    auto box = part(ws.get(), {0, 5, 0}, {2, 2, 2});
+    auto ghost = part(ws.get(), {10, 5, 0}, {2, 2, 2});
+    ghost->set("CanCollide", false);
+    PhysicsWorld world(ws);
+    world.set_running(true);
+    run(world, 2.0);
+    CHECK_NEAR(position(floor).y, 0, 1e-6);
+    CHECK_NEAR(position(box).y, 2, 0.1);    // resting on top: floor top 1 + half height 1
+    CHECK(position(ghost).y < -20);         // fell straight through
+    CHECK(!world.is_awake(*floor));
+
+    // Unanchoring a resting part's support makes them fall together.
+    floor->set("Anchored", false);
+    run(world, 0.5);
+    CHECK(position(floor).y < -5 && position(box).y < -3);
+}
+
+static void test_weld_constraint() {
+    auto ws = make("Workspace");
+    auto a = part(ws.get(), {0, 100, 0}, {2, 2, 2});
+    auto b = part(ws.get(), {3, 100, 0}, {2, 2, 2});
+    b->set("Massless", true);
+    auto weld = make("WeldConstraint", ws.get());
+    weld->set("Part0", InstanceRef(a));
+    weld->set("Part1", InstanceRef(b));
+    PhysicsWorld world(ws);
+    world.sync();
+    CHECK(world.body_count() == 1);
+    CHECK(std::get<bool>(weld->get("Active")));
+    CHECK_NEAR(number(a, "AssemblyMass"), 0.7 * 8, 1e-3);  // b is massless
+    CHECK_NEAR(number(b, "Mass"), 0.7 * 8, 1e-3);          // but still reports its own mass
+    CHECK_NEAR(vec(b, "AssemblyCenterOfMass").x, 0, 1e-3);
+
+    b->set("Massless", false);
+    world.sync();
+    CHECK_NEAR(number(a, "AssemblyMass"), 11.2, 1e-3);
+    CHECK_NEAR(vec(a, "AssemblyCenterOfMass").x, 1.5, 1e-3);
+
+    world.set_running(true);
+    run(world, 0.5);
+    CHECK(position(a).y < 90);
+    CHECK_NEAR(position(b).x - position(a).x, 3, 1e-3);
+    CHECK_NEAR(position(b).y, position(a).y, 1e-3);
+
+    // Run mode: moving one welded part carries the other along.
+    CFrame to;
+    to.pos = {50, 200, 0};
+    a->set("CFrame", to);
+    world.sync();
+    CHECK_NEAR(position(b).x, 53, 1e-3);
+    CHECK_NEAR(position(b).y, 200, 1e-3);
+
+    // Disabling the weld splits the assembly.
+    weld->set("Enabled", false);
+    world.sync();
+    CHECK(world.body_count() == 2);
+    CHECK(!std::get<bool>(weld->get("Active")));
+}
+
+static void test_weld_snaps_and_anchors() {
+    auto ws = make("Workspace");
+    auto anchor = part(ws.get(), {0, 50, 0}, {2, 2, 2});
+    anchor->set("Anchored", true);
+    auto hanging = part(ws.get(), {40, 0, 0}, {2, 2, 2});
+    auto weld = make("Weld", ws.get());
+    CFrame c0;
+    c0.pos = {0, -3, 0};
+    weld->set("C0", c0);
+    weld->set("Part0", InstanceRef(anchor));
+    weld->set("Part1", InstanceRef(hanging));
+    PhysicsWorld world(ws);
+    world.set_running(true);
+    // Part1 = Part0 * C0 * C1:Inverse(): snapped under the anchored part.
+    CHECK_NEAR(position(hanging).x, 0, 1e-4);
+    CHECK_NEAR(position(hanging).y, 47, 1e-4);
+    run(world, 1.0);
+    CHECK_NEAR(position(hanging).y, 47, 1e-4);  // held up by an anchored assembly
+    CHECK(std::get<InstanceRef>(hanging->get("AssemblyRootPart")).get() == anchor.get());
+
+    // Removing the anchor from the place frees the hanging part.
+    anchor->set_parent(nullptr);
+    run(world, 0.5);
+    CHECK(position(hanging).y < 40);
+    CHECK(!std::get<bool>(weld->get("Active")));
+}
+
+// PreSimulation sees the old positions, PostSimulation the new ones.
+static void test_frame_order() {
+    auto ws = make("Workspace");
+    auto p = part(ws.get(), {0, 100, 0}, {2, 2, 2});
+    PhysicsWorld world(ws);
+    world.set_running(true);
+    std::vector<std::string> log;
+    double before = 0, after = 0;
+    world.pre_simulation().connect([&](double) {
+        log.push_back("pre");
+        before = position(p).y;
+    });
+    world.post_simulation().connect([&](double) {
+        log.push_back("post");
+        after = position(p).y;
+    });
+    world.step(1.0 / 60);
+    CHECK((log == std::vector<std::string>{"pre", "post"}));
+    CHECK(before == 100 && after < 100);
+
+    // A velocity set in PreSimulation applies in the same frame.
+    world.pre_simulation().connect([&](double) { p->set("AssemblyLinearVelocity", Vector3{0, 60, 0}); });
+    double y = position(p).y;
+    world.step(1.0 / 60);
+    CHECK(position(p).y > y);
+}
+
+// Edits made from a Changed handler while the world writes results back
+// must still reach the world (a kill-plane script, a trigger that anchors).
+static void test_handler_edits_during_write_back() {
+    auto ws = make("Workspace");
+    auto faller = part(ws.get(), {0, 100, 0}, {2, 2, 2});
+    auto other = part(ws.get(), {10, 100, 0}, {2, 2, 2});
+    PhysicsWorld world(ws);
+    world.set_running(true);
+    faller->changed().connect([&](const std::string& prop) {
+        if (prop != "CFrame" || !faller->parent()) return;
+        if (position(faller).y < 80) {
+            faller->set_parent(nullptr);  // kill plane
+            other->set("Anchored", true);
+        }
+    });
+    run(world, 1.0);
+    CHECK(!faller->parent());
+    CHECK(world.body_count() == 1);
+    CHECK(!world.is_simulated(*faller));
+    double frozen = position(faller).y;
+    double anchored_at = position(other).y;
+    run(world, 0.5);
+    CHECK(position(faller).y == frozen);      // no longer simulated
+    CHECK(position(other).y == anchored_at);  // anchored from the handler: stopped
+    CHECK(!world.is_awake(*other));
+}
+
+// NaN, infinity and huge values from scripts never reach Jolt.
+static void test_bad_values() {
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    const float inf = std::numeric_limits<float>::infinity();
+    auto ws = make("Workspace");
+    auto good = part(ws.get(), {0, 100, 0}, {2, 2, 2});
+    auto a = part(ws.get(), {10, 100, 0}, {2, 2, 2});
+    auto b = part(ws.get(), {20, 100, 0}, {2, 2, 2});
+    auto c = part(ws.get(), {30, 100, 0}, {2, 2, 2});
+    auto welded = part(ws.get(), {40, 100, 0}, {2, 2, 2});
+    auto weld = make("Weld", ws.get());
+    weld->set("Part0", InstanceRef(good));
+    weld->set("Part1", InstanceRef(welded));
+    CFrame bad_c1;
+    bad_c1.pos = {nan, 0, 0};
+    weld->set("C1", bad_c1);
+    PhysicsWorld world(ws);
+    world.set_running(true);
+    CHECK(!std::get<bool>(weld->get("Active")));
+
+    CFrame far;
+    far.pos = {1e30f, 0, 0};
+    a->set("CFrame", far);
+    b->set("Size", Vector3{-5, inf, 1e30f});
+    c->set("Size", Vector3{nan, 1, 1});
+    good->set("AssemblyLinearVelocity", Vector3{nan, inf, 0});
+    ws->set("Gravity", static_cast<double>(nan));
+    run(world, 0.5);
+    CHECK(!world.is_simulated(*a));
+    CHECK(!world.is_simulated(*b));
+    CHECK(!world.is_simulated(*c));
+    CHECK(position(b).y == 100);  // frozen where it was
+    CHECK(world.is_simulated(*good));
+    CHECK(position(good).y < 100 && is_finite_y(good));  // gravity kept its last good value
+
+    CFrame nan_cf;
+    nan_cf.pos = {nan, 0, 0};
+    good->set("CFrame", nan_cf);
+    run(world, 0.1);
+    CHECK(!world.is_simulated(*good));
+
+    // Usable values bring a part back.
+    b->set("Size", Vector3{2, 2, 2});
+    run(world, 0.1);
+    CHECK(world.is_simulated(*b));
+    // Huge but finite velocities are capped, not passed through.
+    b->set("AssemblyLinearVelocity", Vector3{1e30f, 0, 0});
+    world.step(1.0 / 60);
+    CHECK(vec(b, "AssemblyLinearVelocity").x <= physics::kMaxSpeed + 1);
+}
+
+// One edit regroups only its own assembly, not every part in the place.
+static void test_edits_stay_local() {
+    auto ws = make("Workspace");
+    std::vector<std::shared_ptr<Instance>> parts;
+    for (int i = 0; i < 2000; ++i) {
+        auto p = part(ws.get(), {float(i % 50) * 3, 0, float(i / 50) * 3}, {2, 2, 2});
+        p->set("Anchored", true);
+        parts.push_back(p);
+    }
+    PhysicsWorld world(ws);
+    world.sync();
+    CHECK(world.body_count() == 2000);
+    CFrame moved;
+    moved.pos = {500, 0, 0};
+    parts[1234]->set("CFrame", moved);
+    world.sync();
+    CHECK(world.last_regroup_size() == 1);
+    world.set_running(true);
+    part(ws.get(), {0, 50, 0}, {1, 1, 1});
+    world.step(1.0 / 60);
+    CHECK(world.last_regroup_size() == 1);
+    CHECK(world.body_count() == 2001);
+}
+
+// Roblox parts fall faster than Jolt's default 500 studs/s cap.
+static void test_fast_falls() {
+    auto ws = make("Workspace");
+    auto p = part(ws.get(), {0, 5000, 0}, {2, 2, 2});
+    PhysicsWorld world(ws);
+    world.set_running(true);
+    run(world, 4.0);
+    CHECK(vec(p, "AssemblyLinearVelocity").y < -700);
+}
+
+int main() {
+    test_materials();
+    test_assemblies();
+    test_mass_properties();
+    test_free_fall_and_edit_mode();
+    test_anchored_and_can_collide();
+    test_weld_constraint();
+    test_weld_snaps_and_anchors();
+    test_frame_order();
+    test_handler_edits_during_write_back();
+    test_bad_values();
+    test_edits_stay_local();
+    test_fast_falls();
+    if (failures) {
+        std::fprintf(stderr, "%d physics check(s) failed\n", failures);
+        return 1;
+    }
+    std::puts("physics: all checks passed");
+    return 0;
+}

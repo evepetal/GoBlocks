@@ -149,6 +149,23 @@ else()
 endif()
 goblocks_warnings(goblocks_plugins)
 
+# Rigid-body physics on Jolt (MIT). Jolt is linked privately: nothing
+# outside engine/physics sees its headers or build flags.
+include(cmake/Jolt.cmake)
+add_library(goblocks_physics STATIC
+    engine/physics/materials.cpp
+    engine/physics/assemblies.cpp
+    engine/physics/part_shapes.cpp
+    engine/physics/body_builder.cpp
+    engine/physics/physics_world.cpp)
+target_link_libraries(goblocks_physics PUBLIC goblocks_core PRIVATE Jolt)
+if(MSVC)
+    target_compile_options(goblocks_physics PRIVATE /W4)
+else()
+    target_compile_options(goblocks_physics PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+goblocks_warnings(goblocks_physics)
+
 add_executable(goblocks app/main.cpp)
 target_link_libraries(goblocks PRIVATE goblocks_core goblocks_formats)
 target_compile_definitions(goblocks PRIVATE GOBLOCKS_VERSION="${PROJECT_VERSION}")
@@ -264,6 +281,11 @@ if(GOBLOCKS_BUILD_TESTS)
     target_link_libraries(test_plugins PRIVATE goblocks_plugins)
     goblocks_warnings(test_plugins)
     add_test(NAME plugins COMMAND test_plugins)
+
+    add_executable(test_physics tests/test_physics.cpp)
+    target_link_libraries(test_physics PRIVATE goblocks_physics)
+    goblocks_warnings(test_physics)
+    add_test(NAME physics COMMAND test_physics)
     add_test(NAME self_test COMMAND goblocks --self-test)
     if(GOBLOCKS_BUILD_EDITOR)
         # Opens the real editor offscreen. Skips (77) where there is no GPU,

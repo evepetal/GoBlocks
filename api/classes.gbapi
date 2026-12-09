@@ -280,6 +280,22 @@ class Attachment : Instance
   @Appearance
   Visible bool = false
 
+# Joints that hold two parts at a fixed offset, given by C0 and C1:
+# Part1.CFrame = Part0.CFrame * C0 * C1:Inverse(). engine/physics joins the
+# two parts into one assembly.
+class JointInstance : Instance abstract
+  @Behavior
+  Enabled bool = true
+  Active bool !ro !nosave
+  @Parts
+  Part0 Ref<BasePart> = nil
+  Part1 Ref<BasePart> = nil
+  @Data
+  C0 CFrame = identity
+  C1 CFrame = identity
+
+class Weld : JointInstance
+
 class WeldConstraint : Instance
   @Behavior
   Enabled bool = true

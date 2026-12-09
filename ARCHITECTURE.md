@@ -16,6 +16,8 @@ engine/core   Value · Reflection · Instance  <──────────�
      │                         object model's change signals
      ├──────> engine/plugins   PluginHost, Plugin, Selection,
      │                         ChangeHistoryService (uses engine/history)
+     ├──────> engine/physics   PhysicsWorld: parts and welds simulated
+     │                         with Jolt, also fed by change signals
      ├──────> engine/formats   open and save place and model files
      │                         (native .gbpx/.gbmx, Roblox XML import)
      ▼
@@ -59,6 +61,7 @@ player, command-line tools).
 | `engine/geometry/` | Geometry with no instances or GPU in it. `mesh.hpp` (the triangle mesh the renderer draws), `primitives.*` (Block, Ball, Cylinder, Wedge, CornerWedge meshes), `solid.*` (closed solids and booleans, wrapping Manifold), `cframe_math.hpp`. | `solid.hpp` |
 | `engine/modeling/` | Solid modelling on instances: `solid_modeling.*` (Union, Intersect, Negate, Separate, the mesh for any part) and `operation_data.*` (each operation's stored geometry and source parts). | `solid_modeling.hpp` |
 | `engine/script/` | Luau scripting: the sandboxed VM, the task scheduler, and everything scripts can see (Instance, Enum, data types, globals). | `script_vm.hpp` |
+| `engine/physics/` | Rigid-body physics on Jolt (`PhysicsWorld`): assemblies, mass, Anchored, CanCollide, welds, the simulation step. Jolt stays inside this folder. | `physics_world.hpp` |
 | `engine/history/` | Undo and redo for one place (`History`): records property, attribute and parent changes, groups them into steps with waypoints or recordings. | `history.hpp` |
 | `engine/formats/` | Place and model files: the native XML format, Roblox XML import and the import report. Specified in `docs/file-format.md`. | `files.hpp` |
 | `docs/` | Specifications: `file-format.md` (every format GoBlocks reads or writes). | |
@@ -308,6 +311,67 @@ plugin store, no installing by id and no auto-update: GoBlocks is offline.
   global, `Selection` and `ChangeHistoryService` services and Plugin
   Security checks), dock widgets, plugin menus and `GetMouse`.
 
+## Physics (`engine/physics`)
+
+`PhysicsWorld` watches one Workspace the way History watches a place:
+through ChildAdded and Changed, so nothing that edits parts reports to it.
+Jolt is linked privately; no header outside this folder includes it.
+
+| File | Job |
+| --- | --- |
+| `physics_world.hpp/.cpp` | The world: mirroring parts into bodies, the frame step, writing results back. |
+| `jolt_glue.hpp` | Jolt's one-time setup, collision layers, the per-part contact rules and type conversions. |
+| `body_builder.hpp/.cpp` | One assembly's Jolt shape, mass, centre of mass and inertia. |
+| `limits.hpp` | The values the simulation accepts (finite, within a million studs, size and speed caps) and the checks that keep everything else out of Jolt. |
+| `assemblies.hpp/.cpp` | Which parts are welded together, which is the root, where each sits relative to it. No Jolt. |
+| `part_shapes.hpp/.cpp` | One part's Jolt collision shape from its class, Shape and Size. |
+| `materials.hpp/.cpp` | Default density, friction and elasticity per Material; CustomPhysicalProperties; combining two surfaces. |
+| `cframe_math.hpp` | Compose, invert and apply CFrames. |
+
+- **One assembly, one body.** Parts joined by an enabled Weld or
+  WeldConstraint form an assembly (union-find over the joints). The root
+  is Anchored first, then not Massless, then highest RootPriority, then
+  largest. An assembly with any Anchored part is a static body.
+- **Offsets come from the joints.** A Weld places Part1 at
+  Part0 * C0 * C1⁻¹ (and snaps it there in run mode). A WeldConstraint keeps
+  the offset its parts had: in edit mode that is wherever they are now, in
+  run mode the offset when it became active.
+- **Mass is ours, not Jolt's.** Each part's mass is density × volume;
+  Massless parts add nothing unless every part is massless. The world sums
+  mass, centre of mass and inertia itself and hands them to Jolt, since
+  Jolt assumes one density per body.
+- **CanCollide and contact rules are per part**, but a welded assembly is
+  one body, so each part's shape carries a small `Surface` record. A shape
+  filter drops contacts with non-colliding parts, and friction and
+  elasticity combine per touching pair (weighted average).
+- **Edit and run modes.** Edit mode keeps bodies and the derived
+  properties (Mass, CenterOfMass, CurrentPhysicalProperties, AssemblyMass,
+  AssemblyCenterOfMass, AssemblyRootPart, joint Active) current but never
+  simulates; moving a part moves only that part. Run mode simulates, and
+  writing a part's CFrame moves its whole assembly.
+- **Frame order** (`step(dt)`): PreSimulation → apply pending edits →
+  fixed 240 Hz steps (at most 8 a frame) → write CFrames and velocities
+  back → PostSimulation. PreAnimation runs before and Heartbeat after;
+  the caller (play mode, later) owns those.
+- **Rebuilds are lazy and local.** A change marks the part (or joint)
+  dirty; the next `sync()` or `step()` regroups only the parts it touches:
+  the part, whatever shared its body, and whatever active joints link to
+  those. Untouched bodies stay, so moving one part in a 20,000-part place
+  rebuilds one body. Rebuilt bodies keep their velocity.
+- **Bad values stay out of Jolt.** A part whose CFrame or Size is NaN,
+  infinite or more than a million studs out has no body and stays frozen
+  until its values are usable again. Non-finite velocities and Gravity
+  are ignored, and large ones are capped (`limits.hpp`).
+- **Handlers can edit during write-back.** Writes suppress only their own
+  Changed echo. Anything a handler changes meanwhile (removing a part,
+  anchoring another) is queued and applied at the next sync.
+- **Known differences**: write-backs go through `Instance::set`, so
+  Changed fires for simulation-driven CFrame changes (Roblox does not
+  fire it for those); a quiet engine write in `engine/core` would fix it.
+  For the same reason History would record simulated CFrames, so play
+  mode must pause or detach History while it runs. Unions collide as a
+  box of their Size until `engine/geometry` lands.
+
 ## The editor (`editor/`)
 
 | File | Job |
@@ -418,7 +482,8 @@ re-read what changed.
 | Make an editor action undoable | nothing to record by hand: change the instances, then call `history.set_waypoint("Action name")` |
 | Show plugin toolbars or actions differently | the editor's ribbon code, reading `PluginHost::plugins()`; nothing in `engine/plugins` |
 | Support a new plugin file type | register a `ModelLoader` for its extension with `PluginHost::set_model_loader` |
-| Add a third-party library | `cmake/Dependencies.cmake` (pinned tag or commit) and its licence in `THIRD_PARTY_NOTICES.md` |
+| Change how parts collide or weigh | `engine/physics/part_shapes.cpp` (shapes) or `materials.cpp` (densities, friction) |
+| Add a third-party library | `cmake/Dependencies.cmake` (pinned tag or commit; engine libraries get their own file, like `cmake/Jolt.cmake`) and its licence in `THIRD_PARTY_NOTICES.md` |
 
 ## Conventions
 
@@ -434,7 +499,8 @@ re-read what changed.
 ## Coming next
 
 Later milestones add folders here as they land: play mode (M3, on top of
-`engine/script`) and the Luau side of plugins (M5). Each gets its own folder
-under `engine/` and a row in the tables above. Solid modelling (M4) is in
-`engine/geometry` and `engine/modeling`; the Model tab buttons that call it
-are still to be added in `editor/actions.cpp`.
+`engine/script`; physics is already in `engine/physics`) and the Luau side
+of plugins (M5). Each gets its own folder under `engine/` and a row in the
+tables above. Solid modelling (M4) is in `engine/geometry` and
+`engine/modeling`; the Model tab buttons that call it are still to be
+added in `editor/actions.cpp`.
