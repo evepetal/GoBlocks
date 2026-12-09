@@ -41,7 +41,7 @@ tools::ToolResult Editor::run_tools(float width, float height, float origin_x, f
     f.input.cancel = ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsMouseClicked(ImGuiMouseButton_Right);
     f.input.mods = {io.KeyCtrl, io.KeyShift};
     f.selection = &selection_;
-    f.scene = &scene_;
+    f.scene = &scene_.parts();
     f.history = history_.get();
     // The same rule as a click in the viewport: locked parts cannot be
     // grabbed, and a part inside a Model drags the Model unless Alt is held.

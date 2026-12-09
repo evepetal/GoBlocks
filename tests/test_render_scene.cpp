@@ -1,0 +1,180 @@
+// Checks the render scene kept between frames: that it follows the tree as
+// parts are added, changed, moved and removed, and that culling through the
+// spatial grid keeps exactly the parts a one-by-one frustum test keeps.
+#include <algorithm>
+#include <random>
+#include <set>
+
+#include "check.hpp"
+#include "engine/core/instance.hpp"
+#include "engine/render/render_scene.hpp"
+
+using namespace goblocks;
+using namespace goblocks::render;
+
+namespace {
+Instance* add(const char* cls, Instance* parent, Vec3 pos = {}, Vec3 size = {4, 4, 4}) {
+    auto i = Instance::create(cls, Access::Engine);
+    if (i->is_a("BasePart")) {
+        CFrame cf;
+        cf.pos = {pos.x, pos.y, pos.z};
+        i->set("CFrame", cf);
+        i->set("Size", goblocks::Vector3{size.x, size.y, size.z});
+    }
+    i->set_parent(parent);
+    return i.get();
+}
+
+size_t count(const SceneParts& s) { return s.opaque.size() + s.transparent.size(); }
+
+std::set<const Instance*> sources(const SceneParts& s) {
+    std::set<const Instance*> out;
+    for (const auto& d : s.opaque) out.insert(d.source);
+    for (const auto& d : s.transparent) out.insert(d.source);
+    return out;
+}
+
+// A camera at the origin looking down -Z, 90 degrees wide, square picture.
+Mat4 camera_vp(Vec3 pos = {}) {
+    return perspective(kPi / 2, 1, 0.5f, 1000) *
+           view_from_axes(pos, {1, 0, 0}, {0, 1, 0}, {0, 0, 1});
+}
+
+void test_frustum() {
+    const Frustum f = Frustum::from(camera_vp());
+    CHECK(f.test_box({-1, -1, -11}, {1, 1, -9}) == Overlap::Inside);   // straight ahead
+    CHECK(f.test_box({-1, -1, 9}, {1, 1, 11}) == Overlap::Outside);    // behind
+    CHECK(f.test_box({-0.1f, -0.1f, -1}, {0.1f, 0.1f, 0}) == Overlap::Crosses);  // across the near plane (z = -0.5)
+    CHECK(f.test_box({50, -1, -11}, {52, 1, -9}) == Overlap::Outside);  // far to the right
+    CHECK(f.test_box({8, -1, -11}, {14, 1, -9}) == Overlap::Crosses);   // across the right edge
+    CHECK(f.test_box({-1, -1, -2000}, {1, 1, -1500}) == Overlap::Outside);  // past the far plane
+}
+
+void test_grid() {
+    SpatialGrid g;
+    g.insert(0, {0, 0, -40}, {4, 4, -36});
+    g.insert(1, {0, 0, 36}, {4, 4, 40});          // behind the camera
+    g.insert(2, {-60, 0, -70}, {70, 4, -60});     // spans three cells along X
+    g.insert(3, {-1000, -8, -1000}, {1000, 0, 1000});  // large: its own list
+    CHECK(g.cell_count() > 0);
+    const Frustum f = Frustum::from(camera_vp());
+    std::vector<uint32_t> seen;
+    auto box = [](uint32_t, Vec3* lo, Vec3* hi) { *lo = {-1000, -8, -1000}, *hi = {1000, 0, 1000}; };
+    g.query(f, [&](uint32_t id, Overlap) { seen.push_back(id); }, box);
+    std::sort(seen.begin(), seen.end());
+    CHECK((seen == std::vector<uint32_t>{0, 2, 3}));  // 2 once, though in several cells
+    g.remove(2);
+    g.insert(0, {0, 0, 36}, {4, 4, 40});  // moved behind the camera
+    seen.clear();
+    g.query(f, [&](uint32_t id, Overlap) { seen.push_back(id); }, box);
+    CHECK((seen == std::vector<uint32_t>{3}));
+    g.clear();
+    CHECK(g.cell_count() == 0);
+}
+
+void test_follows_the_tree() {
+    auto game = Instance::create("DataModel", Access::Engine);
+    Instance* ws = add("Workspace", game.get());
+    Instance* a = add("Part", ws, {0, 0, -20});
+    Instance* model = add("Model", ws);
+    Instance* b = add("Part", model, {10, 0, -20});
+
+    RenderScene scene;
+    scene.attach(ws);
+    scene.update();
+    CHECK(count(scene.parts()) == 2);
+
+    // Added later, at any depth.
+    Instance* c = add("WedgePart", model, {-10, 0, -20});
+    scene.update();
+    CHECK(count(scene.parts()) == 3);
+
+    // A property change is picked up on the next update.
+    c->set("Transparency", 0.5);
+    scene.update();
+    CHECK(scene.parts().transparent.size() == 1);
+    c->set("Transparency", 1.0);  // fully transparent draws nothing
+    scene.update();
+    CHECK(count(scene.parts()) == 2);
+    c->set("Transparency", 0.0);
+    scene.update();
+    CHECK(count(scene.parts()) == 3);
+
+    // Removing a Model removes the parts in it.
+    auto keep = model->shared_from_this();
+    model->set_parent(nullptr);
+    scene.update();
+    CHECK((sources(scene.parts()) == std::set<const Instance*>{a}));
+    // And putting it back brings them back.
+    model->set_parent(ws);
+    scene.update();
+    CHECK((sources(scene.parts()) == std::set<const Instance*>{a, b, c}));
+
+    // Culling follows moves.
+    SceneParts seen;
+    scene.cull(camera_vp(), &seen);
+    CHECK(count(seen) == 3);
+    CFrame behind;
+    behind.pos = {0, 0, 50};
+    a->set("CFrame", behind);
+    scene.update();
+    scene.cull(camera_vp(), &seen);
+    CHECK((sources(seen) == std::set<const Instance*>{b, c}));
+
+    // Attaching again to the same Workspace is free and changes nothing.
+    scene.attach(ws);
+    scene.update();
+    CHECK(count(scene.parts()) == 3);
+
+    // The Workspace going away empties the scene without touching freed memory.
+    keep.reset();
+    game.reset();
+    scene.update();
+    CHECK(count(scene.parts()) == 0);
+}
+
+// The grid must keep exactly what testing every part on its own keeps.
+void test_cull_matches_brute_force() {
+    auto game = Instance::create("DataModel", Access::Engine);
+    Instance* ws = add("Workspace", game.get());
+    add("Part", ws, {0, -8, 0}, {2048, 16, 2048});  // baseplate, in the large list
+    std::mt19937 rng(7);
+    std::uniform_real_distribution<float> pos(-600, 600), size(0.5f, 90);
+    for (int i = 0; i < 3000; ++i) add("Part", ws, {pos(rng), pos(rng) * 0.2f, pos(rng)}, {size(rng), size(rng), size(rng)});
+
+    RenderScene scene;
+    scene.attach(ws);
+    scene.update();
+    CHECK(count(scene.parts()) == 3001);
+
+    const Vec3 eyes[] = {{0, 20, 0}, {300, 50, 200}, {-700, 5, 700}};
+    for (const Vec3 eye : eyes) {
+        const Mat4 vp = camera_vp(eye);
+        const Frustum f = Frustum::from(vp);
+        std::set<const Instance*> expected;
+        for (const auto& d : scene.parts().opaque) {
+            Vec3 lo, hi;
+            part_box(d, &lo, &hi);
+            if (f.test_box(lo, hi) != Overlap::Outside) expected.insert(d.source);
+        }
+        SceneParts seen;
+        scene.cull(vp, &seen);
+        CHECK(sources(seen) == expected);
+        CHECK(count(seen) == expected.size());  // nothing twice
+        CHECK(scene.last_cull().kept < scene.last_cull().parts);  // something was culled
+        // Whole cells in view need no test per part.
+        CHECK(scene.last_cull().tested < scene.last_cull().kept);
+        std::fprintf(stderr, "eye %.0f,%.0f,%.0f: %zu of %zu kept, %zu tested one by one\n", eye.x, eye.y, eye.z,
+                     scene.last_cull().kept, scene.last_cull().parts, scene.last_cull().tested);
+    }
+}
+}  // namespace
+
+int main() {
+    test_frustum();
+    test_grid();
+    test_follows_the_tree();
+    test_cull_matches_brute_force();
+    if (failures) std::fprintf(stderr, "%d failure(s)\n", failures);
+    return failures ? 1 : 0;
+}

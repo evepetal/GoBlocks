@@ -24,6 +24,7 @@
 
 #include "engine/core/instance.hpp"
 #include "engine/render/camera.hpp"
+#include "engine/render/render_scene.hpp"
 #include "engine/render/renderer.hpp"
 #include "engine/history/history.hpp"
 #include "engine/physics/physics_world.hpp"
@@ -130,8 +131,8 @@ private:
     // which the Viewport panel shows as an image.
     render::Renderer renderer_;
     render::EditorCamera camera_;
-    render::SceneParts scene_;  // this frame's parts, also used for clicking
-    render::MeshCache meshes_;  // unions' meshes, rebuilt only when they change
+    render::RenderScene scene_;     // Workspace's parts, kept between frames; also used for clicking
+    render::SceneParts visible_;    // this frame's parts after culling, reused to save allocations
     int view_width_ = 0, view_height_ = 0;  // pixels, set while drawing the panel
     bool show_grid_ = true;
     bool looking_ = false, panning_ = false;  // a right / middle drag started in the view

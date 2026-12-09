@@ -7,7 +7,9 @@ panel (`editor/viewport.cpp`) feeds it input and shows what it draws.
 
 | File | What it holds |
 | --- | --- |
-| `scene.hpp/.cpp` | Reads the place into `PartDraw` lists. The only file that touches instances. Start here. |
+| `scene.hpp/.cpp` | Reads the place into `PartDraw` lists. With `render_scene.*`, the only files that touch instances. Start here. |
+| `render_scene.hpp/.cpp` | Keeps the parts between frames, re-reading only what changed, and culls them to the camera through a spatial grid. |
+| `frustum.hpp` | The camera's six view planes and the box test used for culling. |
 | `renderer.hpp/.cpp` | The SDL GPU code: pipelines, meshes, draw order. The only file that touches SDL. |
 | `camera.hpp/.cpp` | The Studio-style editor camera (plain maths). |
 | `materials.hpp/.cpp` | One row per `Enum.Material`: which pattern and how it is tuned. |
@@ -20,7 +22,9 @@ panel (`editor/viewport.cpp`) feeds it input and shows what it draws.
   `engine/modeling` (union meshes), plus SDL3 in `renderer.*` only
   (`modules.txt`). Everything but `renderer.*` runs without a GPU.
 - All art is procedural and original: no texture files.
-- Tests: `tests/test_camera.cpp`, `tests/test_scene.cpp`, and
+- Tests: `tests/test_camera.cpp`, `tests/test_scene.cpp`,
+  `tests/test_render_scene.cpp` (follows the tree; culling keeps exactly
+  what a part-by-part test keeps), and
   `tests/test_render.cpp` (draws offscreen and checks pixels; skipped
   without a Vulkan driver).
 - How it fits together, and where to make common changes, is in
@@ -31,3 +35,39 @@ panel (`editor/viewport.cpp`) feeds it input and shows what it draws.
 - A union's mesh is rebuilt and uploaded again whenever its Size changes, so
   dragging a resize handle on a union rebuilds it every frame. Fine for the
   sizes people build today; revisit if large unions feel slow to resize.
+
+## Design note: culling, instancing and CastShadow
+
+Steps 1 and 2 are done; 3 and 4 are next.
+
+1. **A render scene that lives between frames.** `RenderScene` watches the
+   Workspace through the instance signals (ChildAdded, ChildRemoved and
+   Changed) and keeps one `PartDraw` per part. A part is re-read only when
+   one of its properties changes, so a still place costs nothing to keep up
+   to date. Picking keeps using the full list.
+2. **A spatial grid for frustum culling.** Parts sit in a uniform grid of
+   64-stud cells, keyed by cell coordinates in a hash map, so the grid has
+   no edges and costs nothing where the place is empty. A part goes in
+   every cell its bounding box touches; parts bigger than 8 cells along any
+   axis (baseplates) go in a short "large" list that is tested on its own.
+   Every occupied cell is still visited once per frame, so culling costs
+   about one test per occupied cell rather than per part. If places grow to
+   hundreds of thousands of cells, a coarser second level on top of the
+   grid is the next step.
+   Each frame, whole cells are tested against the camera frustum, and only
+   the parts in cells that cross the frustum edge are tested one by one.
+   The grid is for drawing only: it does not look at CanQuery or CanTouch,
+   so queries and drawing stay independent (plan, "Culling"). A grid rather
+   than a BVH because parts move one at a time when they move (dragging,
+   physics), and moving a part in a grid is a remove and an insert with no
+   rebalancing.
+3. **Instanced drawing for everything that shares a shape.** The five part
+   shapes are already one instanced draw each. Unions that share the same
+   geometry (copies of one union) will share one uploaded mesh and one
+   instanced draw instead of one draw each.
+4. **Sun shadows, with CastShadow per part.** A shadow map from the sun,
+   drawn from the culled list. Parts with CastShadow off, and fully
+   transparent parts, are left out of the shadow pass but still receive
+   shadows.
+
+Each step is its own pull request, in this order.

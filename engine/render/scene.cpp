@@ -58,31 +58,8 @@ void collect(const Instance& root, SceneParts& out, MeshCache* meshes) {
         for (const auto& child : node.children()) {
             const Instance& c = *child;
             stack.push_back(&c);  // parts can hold parts, and Models hold everything
-            if (!c.is_a("BasePart")) continue;
             PartDraw d;
-            d.source = &c;
-            d.shape = shape_of(c);
-            const CFrame cf = get_or<CFrame>(c, "CFrame", CFrame{});
-            d.position = to_vec(cf.pos);
-            d.rotation = cf.rot;
-            d.size = part_render_size(d.shape, to_vec(get_or<goblocks::Vector3>(c, "Size", {4, 1, 2})));
-            const Color3 col = get_or<Color3>(c, "Color", Color3{0.64f, 0.64f, 0.65f});
-            d.color = {col.r, col.g, col.b};
-            d.transparency = std::clamp(number(c, "Transparency", 0), 0.0f, 1.0f);
-            d.reflectance = std::clamp(number(c, "Reflectance", 0), 0.0f, 1.0f);
-            d.material = get_or<EnumValue>(c, "Material", EnumValue{"Material", 256}).value;
-            if (c.is_a("SpawnLocation")) d.mark = TopMark::Spawn;
-            if (meshes && c.is_a("PartOperation")) {
-                d.mesh = meshes->get(c);
-                if (d.mesh) d.color = {1, 1, 1};  // the mesh carries the colours
-            }
-            if (c.is_a("NegateOperation")) {
-                // As in Studio: a see-through red, so it reads as a cutter.
-                d.color = {1.0f, 0.35f, 0.35f};
-                d.transparency = std::max(d.transparency, 0.5f);
-            }
-            // Fully transparent parts draw nothing, but their children still can.
-            if (d.transparency >= 1) continue;
+            if (!read_part(c, meshes, &d)) continue;
             (d.transparency > 0 ? out.transparent : out.opaque).push_back(d);
         }
     }
@@ -97,6 +74,41 @@ Vec3 world_half_extents(const std::array<float, 9>& r, Vec3 size) {
 }
 
 }  // namespace
+
+bool read_part(const Instance& c, MeshCache* meshes, PartDraw* out) {
+    if (!c.is_a("BasePart")) return false;
+    PartDraw& d = *out;
+    d = PartDraw{};
+    d.source = &c;
+    d.shape = shape_of(c);
+    const CFrame cf = get_or<CFrame>(c, "CFrame", CFrame{});
+    d.position = to_vec(cf.pos);
+    d.rotation = cf.rot;
+    d.size = part_render_size(d.shape, to_vec(get_or<goblocks::Vector3>(c, "Size", {4, 1, 2})));
+    const Color3 col = get_or<Color3>(c, "Color", Color3{0.64f, 0.64f, 0.65f});
+    d.color = {col.r, col.g, col.b};
+    d.transparency = std::clamp(number(c, "Transparency", 0), 0.0f, 1.0f);
+    d.reflectance = std::clamp(number(c, "Reflectance", 0), 0.0f, 1.0f);
+    d.material = get_or<EnumValue>(c, "Material", EnumValue{"Material", 256}).value;
+    if (c.is_a("SpawnLocation")) d.mark = TopMark::Spawn;
+    if (meshes && c.is_a("PartOperation")) {
+        d.mesh = meshes->get(c);
+        if (d.mesh) d.color = {1, 1, 1};  // the mesh carries the colours
+    }
+    if (c.is_a("NegateOperation")) {
+        // As in Studio: a see-through red, so it reads as a cutter.
+        d.color = {1.0f, 0.35f, 0.35f};
+        d.transparency = std::max(d.transparency, 0.5f);
+    }
+    // Fully transparent parts draw nothing (their children still can).
+    return d.transparency < 1;
+}
+
+void part_box(const PartDraw& d, Vec3* lo, Vec3* hi) {
+    const Vec3 half = world_half_extents(d.rotation, d.size);
+    *lo = d.position - half;
+    *hi = d.position + half;
+}
 
 Vec3 part_render_size(PartShape shape, Vec3 size) {
     switch (shape) {

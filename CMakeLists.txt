@@ -265,7 +265,7 @@ if(GOBLOCKS_BUILD_TESTS)
     goblocks_warnings(test_solid_modeling)
     add_test(NAME solid_modeling COMMAND test_solid_modeling)
 
-    foreach(t camera scene)
+    foreach(t camera scene render_scene)
         add_executable(test_${t} tests/test_${t}.cpp)
         target_link_libraries(test_${t} PRIVATE goblocks_render)
         goblocks_warnings(test_${t})

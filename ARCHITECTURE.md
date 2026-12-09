@@ -525,6 +525,8 @@ drive them with a scripted pointer (`tests/test_tools.cpp`).
 | File | Job |
 | --- | --- |
 | `scene.hpp/.cpp` | The only file that reads instances. Turns Workspace into `PartDraw` lists (opaque and transparent; unions and other operations carry their own mesh from `modeling::mesh_for`, cached in `MeshCache` until they change; NegateOperations are see-through red), finds the grid plane (top of the part named Baseplate), reads Lighting, and does click picking and focus bounds. Also the size rule for round shapes (`part_render_size`). |
+| `render_scene.hpp/.cpp` | `RenderScene`: the Workspace's parts kept between frames. It follows the tree through ChildAdded, ChildRemoved and Changed and re-reads only the parts that changed (with `read_part` from `scene.cpp`). Parts are filed in `SpatialGrid`, a hash map of 64-stud cells, and `cull` tests whole cells against the camera frustum (`frustum.hpp`) and only tests single parts in cells across the edge. The editor draws the culled list and clicks against the full list. |
+| `frustum.hpp` | The six view planes from a view-projection matrix, and the box-against-frustum test. |
 | `materials.hpp/.cpp` | One row per `Enum.Material`: which procedural pattern, its scale, contrast, roughness, highlight and glow. |
 | `camera.hpp/.cpp` | The Studio-style editor camera: WASD/QE, right-drag look, middle-drag pan, wheel zoom to the pointer, F focus, `,` `.` orbit. |
 | `render_math.hpp` | The few vector and matrix helpers the above need. |
@@ -537,9 +539,10 @@ back, Roblox's component order. Colours are sRGB in properties and lit in
 linear space in the shaders. All material art is procedural and original;
 there are no texture files.
 
-Parts are re-read from the tree every frame, which is fine at editor scene
-sizes; when property change signals land, the scene can cache and only
-re-read what changed.
+The editor reads parts through `RenderScene`, so a part is only re-read
+when one of its properties changes; `collect_parts` (read everything now)
+remains for tests and one-off reads. The grid is for drawing only and does
+not look at CanQuery or CanTouch, so queries and drawing stay independent.
 
 ## Where to make common changes
 

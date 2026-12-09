@@ -12,6 +12,7 @@
 #include "check.hpp"
 #include "engine/core/instance.hpp"
 #include "engine/modeling/solid_modeling.hpp"
+#include "engine/render/render_scene.hpp"
 #include "engine/render/renderer.hpp"
 
 using namespace goblocks;
@@ -100,8 +101,12 @@ int main() {
     camera.look_at({0, 16, 30}, {0, 0, -3});
     // Renders one workspace and reads the picture back as RGBA rows.
     auto draw = [&](Instance& workspace) {
-        MeshCache meshes;
-        const SceneParts parts = collect_parts(workspace, &meshes);
+        // Through the same path as the editor: a render scene, culled to the camera.
+        RenderScene scene;
+        scene.attach(&workspace);
+        scene.update();
+        SceneParts parts;
+        scene.cull(camera.projection(float(kWidth) / kHeight) * camera.view(), &parts);
         FrameInput frame;
         frame.parts = &parts;
         frame.grid = find_grid_plane(workspace);

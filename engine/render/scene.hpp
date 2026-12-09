@@ -2,9 +2,9 @@
 // in Workspace, the lighting, and where the stud grid goes.
 //
 // This is the only renderer file that knows about Instance and property
-// names; the GPU code (renderer.cpp) sees only the structs below. The lists
-// are rebuilt every frame, which is cheap at editor scene sizes and means
-// no change tracking is needed yet.
+// names; the GPU code (renderer.cpp) sees only the structs below.
+// collect_parts reads the whole place at once; the editor keeps a
+// RenderScene (render_scene.hpp) instead, which only re-reads what changed.
 #pragma once
 
 #include <array>
@@ -78,6 +78,14 @@ struct SceneParts {
     std::vector<PartDraw> opaque;
     std::vector<PartDraw> transparent;  // 0 < Transparency < 1, drawn after the opaque ones
 };
+
+// Reads one instance into *out. Returns false, and draws nothing, for
+// anything that is not a BasePart and for fully transparent parts. With a
+// cache, a union gets its own mesh.
+bool read_part(const Instance& part, MeshCache* meshes, PartDraw* out);
+
+// The world-space box around a part as drawn (rotation included).
+void part_box(const PartDraw& d, Vec3* lo, Vec3* hi);
 
 // Every BasePart under workspace, at any depth (Models and Folders
 // included). Fully transparent parts are left out.

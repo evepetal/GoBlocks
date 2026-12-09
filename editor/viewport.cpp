@@ -47,7 +47,8 @@ void Editor::draw_viewport() {
         view_height_ = int(size.y * scale.y);
 
         Instance* ws = service("Workspace");
-        scene_ = ws ? render::collect_parts(*ws, &meshes_) : render::SceneParts{};
+        scene_.attach(ws);  // free when it is the same Workspace as last frame
+        scene_.update();
 
         if (SDL_GPUTexture* tex = renderer_.prepare(view_width_, view_height_)) {
             ImGui::Image(ImTextureRef(ImTextureID(tex)), size);
@@ -79,7 +80,6 @@ void Editor::draw_viewport() {
     } else {
         // Panel hidden behind another tab: skip the 3D pass until it shows.
         view_width_ = view_height_ = 0;
-        scene_ = {};
     }
     ImGui::End();
     ImGui::PopStyleVar();
@@ -151,7 +151,7 @@ void Editor::viewport_input(float width, float height, float origin_x, float ori
     if (hovered && !used && ImGui::IsMouseReleased(ImGuiMouseButton_Left) &&
         ImGui::GetMouseDragDelta(ImGuiMouseButton_Left).x == 0 &&
         ImGui::GetMouseDragDelta(ImGuiMouseButton_Left).y == 0) {
-        const Instance* hit = render::pick_part(scene_, pointer_ray());
+        const Instance* hit = render::pick_part(scene_.parts(), pointer_ray());
         const bool additive = io.KeyShift || io.KeyCtrl;
         if (hit && !is_locked(hit)) {
             // Clicking a part inside a Model selects the whole Model, unless
@@ -192,7 +192,9 @@ void Editor::render_viewport(SDL_GPUCommandBuffer* cmd) {
     Instance* ws = service("Workspace");
     if (!ws) return;
     render::FrameInput frame;
-    frame.parts = &scene_;
+    // Only what the camera can see is sent to the GPU.
+    scene_.cull(camera_.projection(float(view_width_) / float(view_height_)) * camera_.view(), &visible_);
+    frame.parts = &visible_;
     frame.grid = render::find_grid_plane(*ws);
     frame.show_grid = show_grid_;
     frame.lighting = render::read_lighting(service("Lighting"));

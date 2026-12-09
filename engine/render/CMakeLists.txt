@@ -1,5 +1,5 @@
 # The renderer, in two libraries so most of it can be tested without a GPU:
-#   goblocks_render     camera, materials, scene reading (plain C++; part
+#   goblocks_render     camera, materials, scene reading and culling (plain C++; part
 #                       shapes come from engine/geometry, union meshes from
 #                       engine/modeling)
 #   goblocks_renderer   the SDL GPU drawing code and its shaders (editor builds)
@@ -7,6 +7,7 @@
 add_library(goblocks_render STATIC
     camera.cpp
     materials.cpp
+    render_scene.cpp
     scene.cpp)
 target_link_libraries(goblocks_render PUBLIC goblocks_core goblocks_geometry goblocks_modeling)
 goblocks_warnings(goblocks_render)
