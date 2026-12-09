@@ -18,8 +18,9 @@
 
 namespace goblocks::editor {
 
-int Editor::run() {
+int Editor::run(const std::filesystem::path& file) {
     if (!init()) return 1;
+    if (!file.empty()) open_path(file);
     while (running_) frame();
     shutdown();
     return 0;
@@ -114,6 +115,8 @@ void Editor::frame() {
         return;
     }
 
+    poll_dialogs();
+
     ImGui_ImplSDLGPU3_NewFrame();
     ImGui_ImplSDL3_NewFrame();
     ImGui::NewFrame();
@@ -125,6 +128,11 @@ void Editor::frame() {
     if (!io.WantTextInput && !tools_.dragging()) {
         if (ImGui::IsKeyPressed(ImGuiKey_Delete)) delete_selection();
         if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_K)) log_.clear();
+        if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_N)) build_place();
+        if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_O)) open_dialog();
+        if (io.KeyCtrl && !io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_S)) save();
+        if (io.KeyCtrl && io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_S)) save_dialog();
+        if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Q)) running_ = false;
         if (io.KeyCtrl && !io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_Z)) undo();
         if (io.KeyCtrl && (ImGui::IsKeyPressed(ImGuiKey_Y) || (io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_Z)))) redo();
         if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_G)) group_selection();

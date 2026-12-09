@@ -31,12 +31,12 @@ void Editor::draw_menu_bar() {
     if (!ImGui::BeginMainMenuBar()) return;
     if (ImGui::BeginMenu("File")) {
         if (ImGui::MenuItem("New Place", "Ctrl+N")) {
-            selection_.clear();
             build_place();
             log(LogLine::Info, "New place created.");
         }
-        ImGui::MenuItem("Open Place...", "Ctrl+O", false, false);
-        ImGui::MenuItem("Save Place", "Ctrl+S", false, false);
+        if (ImGui::MenuItem("Open...", "Ctrl+O")) open_dialog();
+        if (ImGui::MenuItem("Save", "Ctrl+S")) save();
+        if (ImGui::MenuItem("Save As...", "Ctrl+Shift+S")) save_dialog();
         ImGui::Separator();
         if (ImGui::MenuItem("Quit", "Ctrl+Q")) running_ = false;
         ImGui::EndMenu();

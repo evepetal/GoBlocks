@@ -16,6 +16,7 @@
 
 #include <SDL3/SDL.h>
 
+#include <filesystem>
 #include <memory>
 #include <string>
 #include <vector>
@@ -39,8 +40,9 @@ enum class Tool { Select, Move, Scale, Rotate, Transform };
 
 class Editor {
 public:
-    // Runs the editor until the window closes. Returns the process exit code.
-    int run();
+    // Runs the editor until the window closes, opening `file` first if one
+    // is given. Returns the process exit code.
+    int run(const std::filesystem::path& file = {});
 
     // Headless check for CI (self_test.cpp): opens the editor, draws a few
     // frames, exercises the main actions and checks that every panel drew.
@@ -53,7 +55,17 @@ private:
     void shutdown();
     void frame();
 
-    void build_place();
+    void build_place();  // a new place with a baseplate (actions.cpp)
+
+    // Files (files.cpp).
+    void set_place(std::shared_ptr<Instance> place, std::filesystem::path path);
+    bool open_path(const std::filesystem::path& path);  // a place replaces, a model inserts
+    bool save_place(std::filesystem::path path);         // .gbp falls back to .gbpx until M4
+    void save();                                         // to place_path_, or ask for one
+    void open_dialog();
+    void save_dialog();
+    void poll_dialogs();  // handles answers from the system file dialogs
+    void update_title();
     void default_layout(unsigned dockspace);
 
     // Panels and bars (toolbar.cpp and one file per panel).
@@ -116,6 +128,7 @@ private:
     Uint64 start_ticks_ = 0;
 
     std::shared_ptr<Instance> game_;
+    std::filesystem::path place_path_;  // where Save writes; empty until saved or opened
     // Undo and redo for game_. Recreated with each new place. Actions call
     // checkpoint() after they change the place; property edits are closed
     // into a step when the user lets go of the widget (see frame()).

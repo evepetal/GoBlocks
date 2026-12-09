@@ -10,17 +10,14 @@
 namespace goblocks::editor {
 
 void Editor::build_place() {
-    tools_.cancel();  // a drag in progress belongs to the old place's history
-    selection_.clear();
-    history_.reset();
-    game_ = Instance::create("DataModel", Access::Engine);
-    game_->set("Name", std::string("Place1"), Access::Engine);
+    auto game = Instance::create("DataModel", Access::Engine);
+    game->set("Name", std::string("Place1"), Access::Engine);
     auto add = [&](const char* cls, Instance* parent) {
         auto inst = Instance::create(cls, Access::Engine);
         inst->set_parent(parent);
         return inst.get();
     };
-    Instance* ws = add("Workspace", game_.get());
+    Instance* ws = add("Workspace", game.get());
     ws->set("CurrentCamera", InstanceRef(add("Camera", ws)), Access::Engine);
     Instance* base = add("Part", ws);
     base->set("Name", std::string("Baseplate"));
@@ -38,16 +35,14 @@ void Editor::build_place() {
     spawn->set("Anchored", true);
     for (const char* s : {"Players", "Lighting", "ReplicatedStorage", "ServerScriptService",
                           "ServerStorage", "StarterGui", "StarterPack"})
-        add(s, game_.get());
-    Instance* sp = add("StarterPlayer", game_.get());
+        add(s, game.get());
+    Instance* sp = add("StarterPlayer", game.get());
     add("StarterPlayerScripts", sp);
     add("StarterCharacterScripts", sp);
-    add("Teams", game_.get());
-    add("SoundService", game_.get());
+    add("Teams", game.get());
+    add("SoundService", game.get());
 
-    // Watch the place only now: building the starter place is not undoable.
-    history_ = std::make_unique<History>(game_);
-    history_->write_failed().connect([this](const std::string& why) { log(LogLine::Warning, "Undo: " + why); });
+    set_place(std::move(game), {});
 }
 
 void Editor::checkpoint(const std::string& step) {

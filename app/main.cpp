@@ -20,7 +20,7 @@
 using namespace goblocks;
 
 static void usage() {
-    std::puts("Usage: goblocks [--help | --version | --classes | --class NAME | --globals | --self-test | --editor-test]\n"
+    std::puts("Usage: goblocks [FILE | --help | --version | --classes | --class NAME | --globals | --self-test | --editor-test]\n"
               "       goblocks --check FILE           open a place or model and report what it holds\n"
               "       goblocks --convert FILE OUTPUT  open any supported file, save it as .gbpx or .gbmx");
 }
@@ -117,6 +117,11 @@ int main(int argc, char** argv) {
 #endif
     }
     std::string_view a = argv[1];
+#ifdef GOBLOCKS_HAS_EDITOR
+    // `goblocks place.gbpx` opens a file in the editor (the desktop file
+    // passes files this way).
+    if (!a.starts_with("-")) return goblocks::editor::Editor().run(argv[1]);
+#endif
     try {
         if (a == "--help" || a == "-h") { usage(); return 0; }
         if (a == "--version") { std::printf("GoBlocks %s\n", GOBLOCKS_VERSION); return 0; }

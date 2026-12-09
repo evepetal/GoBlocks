@@ -396,6 +396,7 @@ Jolt is linked privately; no header outside this folder includes it.
 | `editor.hpp` | The `Editor` class: all editor state in one place. |
 | `editor.cpp` | Opens the window and GPU device, runs the frame loop, renders, builds the default panel layout. |
 | `actions.cpp` | Every change to the place: new place, select, insert, delete, group, set a property on the selection, undo and redo. Panels call these; they do not change instances themselves. Each action ends with `checkpoint("Step name")`, which closes an undo step in the place's `History`. Property edits from the Properties panel close into a step when the user lets go of the widget. |
+| `files.cpp` | File > New, Open, Save and Save As, and `goblocks FILE`. Uses the system file dialogs; reading and writing is `engine/formats`. A place replaces the open one (with a fresh undo history), a model is inserted as one undo step, and a Roblox import report goes to Output. `.gbp` saves fall back to `.gbpx` until binary lands in M4. |
 | `toolbar.cpp` | Menu bar, ribbon tabs and buttons, command bar, status bar. |
 | `explorer.cpp` | Explorer panel: the instance tree, search, drag to reparent. |
 | `properties.cpp` | Properties panel: one widget per value type, grouped by category. |

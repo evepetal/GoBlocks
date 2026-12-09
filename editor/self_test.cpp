@@ -9,9 +9,12 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <string>
 
 #include "style.hpp"
+
+#include <SDL3/SDL.h>
 
 namespace goblocks::editor {
 namespace {
@@ -86,8 +89,39 @@ int Editor::run_self_test() {
     frame();
     check(service("StarterGui")->find_first_child("ScreenGui") != nullptr, "insert GUI");
 
+    // Save, start a new place, open the saved one: the part inserted above
+    // and the GUI come back.
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::temp_directory_path() / ("goblocks-editor-test-" + std::to_string(SDL_GetTicksNS()));
+    fs::create_directories(dir);
+    check(save_place(dir / "place.gbp"), "save (.gbp falls back to .gbpx)");
+    check(fs::exists(dir / "place.gbpx") && place_path_ == dir / "place.gbpx", "saved as place.gbpx");
+    const int saved_parts = count_parts(service("Workspace"));
+    build_place();
+    check(place_path_.empty(), "new place has no file");
+    check(open_path(dir / "place.gbpx"), "open saved place");
+    frame();
+    ws = service("Workspace");
+    check(ws && count_parts(ws) == saved_parts, "parts come back after reopening");
+    check(service("StarterGui")->find_first_child("ScreenGui") != nullptr, "GUI comes back after reopening");
+    check(ws && is_current_camera(ws->find_first_child("Camera")), "reopened place has a current camera");
+    check(history_ && !history_->can_undo(), "opening a place is not undoable");
+    check(!open_path(dir / "missing.gbpx"), "opening a missing file fails cleanly");
+    fs::remove_all(dir);
+
+#ifdef GOBLOCKS_SOURCE_DIR
+    // Importing a Roblox XML place: it opens, and saving asks for a new name.
+    const fs::path sample = fs::path(GOBLOCKS_SOURCE_DIR) / "tests/data/roblox/sample.rbxlx";
+    if (fs::exists(sample)) {
+        check(open_path(sample), "import Roblox XML place");
+        check(place_path_.empty(), "imported place does not save over the Roblox file");
+        frame();
+    }
+#endif
+
     for (const LogLine& l : log_)
-        if (l.level == LogLine::Error) check(false, "no errors in Output: " + l.text);
+        if (l.level == LogLine::Error && l.text.find("missing.gbpx") == std::string::npos)  // that one is expected
+            check(false, "no errors in Output: " + l.text);
 
     shutdown();
     std::printf("%s: %d failure%s\n", failures ? "FAILED" : "passed", failures, failures == 1 ? "" : "s");
