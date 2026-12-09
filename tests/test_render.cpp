@@ -14,6 +14,7 @@
 #include "engine/modeling/solid_modeling.hpp"
 #include "engine/render/render_scene.hpp"
 #include "engine/render/renderer.hpp"
+#include "engine/render/shadows.hpp"
 
 using namespace goblocks;
 using namespace goblocks::render;
@@ -74,6 +75,10 @@ int main() {
     neon->set("Material", EnumValue{"Material", 288});
     Instance* glass = add("Part", ws, {6, 4, 1}, {14, 2, 8}, {0.6f, 0.8f, 1.0f});
     glass->set("Transparency", 0.6);
+    // A pillar whose shadow falls on open baseplate. The default sun
+    // (ClockTime 14) shines from -X, up and +Z, so the shadow of its middle
+    // lands about (+3.5, 0, -3) from its foot.
+    Instance* pillar = add("Part", ws, {2, 12, 2}, {-26, 6, 14}, {0.8f, 0.8f, 0.8f});
     Instance* bricks = add("Part", ws, {8, 4, 1}, {-2, 2, 8}, {0.65f, 0.3f, 0.2f});
     bricks->set("Material", EnumValue{"Material", 848});
     // A union of a block and a ball, drawn from its own mesh with each
@@ -115,13 +120,16 @@ int main() {
         RenderScene scene;
         scene.attach(&workspace);
         scene.update();
-        SceneParts parts;
+        SceneParts parts, casters;
         scene.cull(camera.projection(float(kWidth) / kHeight) * camera.view(), &parts);
         FrameInput frame;
         frame.parts = &parts;
         frame.grid = find_grid_plane(workspace);
         frame.lighting = read_lighting(lighting.get());
         frame.camera = &camera;
+        frame.shadow = fit_shadow_view(camera, float(kWidth) / kHeight, frame.lighting.sun_direction);
+        scene.cull(frame.shadow.view_projection, &casters);
+        frame.casters = &casters;
 
         SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(device);
         SDL_GPUTexture* image = renderer.render(cmd, kWidth, kHeight, frame);
@@ -197,6 +205,19 @@ int main() {
     const Pixel grey = at({-40, 0, 0});  // baseplate
     std::fprintf(stderr, "baseplate %d %d %d\n", grey.r, grey.g, grey.b);
     CHECK(std::abs(grey.r - grey.g) < 20 && grey.r > 40 && grey.r < 200);
+
+    // Sun shadows: the ground behind the pillar is darker than open ground
+    // nearby, and the same with CastShadow off.
+    const Vec3 shade_spot{-22.5f, 0, 11}, open_spot{-30, 0, 8};
+    const Pixel shade = at(shade_spot), open = at(open_spot);
+    std::fprintf(stderr, "shadow %d %d %d, open ground %d %d %d\n", shade.r, shade.g, shade.b, open.r, open.g,
+                 open.b);
+    CHECK(shade.r + 15 < open.r);
+    pillar->set("CastShadow", false);
+    rgba = draw(*ws);
+    const Pixel unshaded = at(shade_spot);
+    std::fprintf(stderr, "CastShadow off %d %d %d\n", unshaded.r, unshaded.g, unshaded.b);
+    CHECK(std::abs(unshaded.r - at(open_spot).r) < 10);
 
     // A place with no plain shape but blocks: the union comes straight after
     // the blocks in the draw order and must still be drawn from its own mesh,

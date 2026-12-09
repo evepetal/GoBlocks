@@ -157,6 +157,7 @@ private:
     render::EditorCamera camera_;
     render::RenderScene scene_;     // Workspace's parts, kept between frames; also used for clicking
     render::SceneParts visible_;    // this frame's parts after culling, reused to save allocations
+    render::SceneParts casters_;    // parts in the sun's shadow map view, likewise
     int view_width_ = 0, view_height_ = 0;  // pixels, set while drawing the panel
     bool show_grid_ = true;
     bool looking_ = false, panning_ = false;  // a right / middle drag started in the view

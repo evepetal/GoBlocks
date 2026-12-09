@@ -46,6 +46,7 @@ struct PartDraw {
     float reflectance = 0;   // 0..1
     int32_t material = 256;  // Enum.Material value
     TopMark mark = TopMark::None;
+    bool cast_shadow = true;  // CastShadow
     // Unions, intersections and negations have a mesh of their own, in the
     // part's frame in studs with per-vertex colours. Null for the five
     // plain shapes, which share one mesh each. size stays the part's box
@@ -119,6 +120,7 @@ struct SceneLighting {
     Vec3 ambient{0.27f, 0.27f, 0.27f};
     Vec3 outdoor_ambient{0.27f, 0.27f, 0.27f};
     float brightness = 3;
+    bool global_shadows = true;  // Lighting.GlobalShadows: false turns sun shadows off
 };
 
 // Reads the Lighting service (Ambient, OutdoorAmbient, Brightness and

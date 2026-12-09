@@ -8,7 +8,8 @@ add_library(goblocks_render STATIC
     camera.cpp
     materials.cpp
     render_scene.cpp
-    scene.cpp)
+    scene.cpp
+    shadows.cpp)
 target_link_libraries(goblocks_render PUBLIC goblocks_core goblocks_geometry goblocks_modeling)
 goblocks_warnings(goblocks_render)
 if(NOT MSVC)
@@ -25,7 +26,9 @@ if(GOBLOCKS_BUILD_EDITOR)
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/part.vert
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/part.frag
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/grid.vert
-        ${CMAKE_CURRENT_SOURCE_DIR}/shaders/grid.frag)
+        ${CMAKE_CURRENT_SOURCE_DIR}/shaders/grid.frag
+        ${CMAKE_CURRENT_SOURCE_DIR}/shaders/shadow.vert
+        ${CMAKE_CURRENT_SOURCE_DIR}/shaders/shadow.frag)
     goblocks_warnings(goblocks_renderer)
     if(NOT MSVC)
         target_compile_options(goblocks_renderer PRIVATE -Wall -Wextra)

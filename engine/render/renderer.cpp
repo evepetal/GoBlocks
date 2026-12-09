@@ -14,6 +14,8 @@
 #include "shaders/grid.vert.h"
 #include "shaders/part.frag.h"
 #include "shaders/part.vert.h"
+#include "shaders/shadow.frag.h"
+#include "shaders/shadow.vert.h"
 #include "shaders/sky.frag.h"
 #include "shaders/sky.vert.h"
 
@@ -82,6 +84,8 @@ struct SkyUniforms {
 };
 struct LightUniforms {
     Vec4 sun, ambient, outdoor_ambient, camera;
+    Mat4 shadow;         // world to shadow map
+    Vec4 shadow_params;  // on, studs per texel, 1 / depth range, shadow distance
 };
 struct GridUniforms {
     Mat4 view_projection;
@@ -98,7 +102,7 @@ Vec4 v4(Vec3 v, float w) { return {v.x, v.y, v.z, w}; }
 }  // namespace
 
 SDL_GPUShader* Renderer::shader(const unsigned char* code, size_t size, SDL_GPUShaderStage stage,
-                                Uint32 uniform_buffers, std::string* error) {
+                                Uint32 uniform_buffers, Uint32 samplers, std::string* error) {
     SDL_GPUShaderCreateInfo info{};
     info.code = code;
     info.code_size = size;
@@ -106,6 +110,7 @@ SDL_GPUShader* Renderer::shader(const unsigned char* code, size_t size, SDL_GPUS
     info.format = SDL_GPU_SHADERFORMAT_SPIRV;
     info.stage = stage;
     info.num_uniform_buffers = uniform_buffers;
+    info.num_samplers = samplers;
     SDL_GPUShader* s = SDL_CreateGPUShader(device_, &info);
     if (!s && error) *error = std::string("could not create a shader: ") + SDL_GetError();
     return s;
@@ -131,13 +136,22 @@ bool Renderer::init(SDL_GPUDevice* device, std::string* error) {
                    : SDL_GPU_SAMPLECOUNT_1;
 
     auto bytes = [](const uint32_t* words) { return reinterpret_cast<const unsigned char*>(words); };
-    SDL_GPUShader* sky_vs = shader(bytes(kSkyVert), sizeof kSkyVert, SDL_GPU_SHADERSTAGE_VERTEX, 0, error);
-    SDL_GPUShader* sky_fs = shader(bytes(kSkyFrag), sizeof kSkyFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, 1, error);
-    SDL_GPUShader* part_vs = shader(bytes(kPartVert), sizeof kPartVert, SDL_GPU_SHADERSTAGE_VERTEX, 1, error);
-    SDL_GPUShader* part_fs = shader(bytes(kPartFrag), sizeof kPartFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, 1, error);
-    SDL_GPUShader* grid_vs = shader(bytes(kGridVert), sizeof kGridVert, SDL_GPU_SHADERSTAGE_VERTEX, 1, error);
-    SDL_GPUShader* grid_fs = shader(bytes(kGridFrag), sizeof kGridFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, 1, error);
-    const bool shaders_ok = sky_vs && sky_fs && part_vs && part_fs && grid_vs && grid_fs;
+    SDL_GPUShader* sky_vs = shader(bytes(kSkyVert), sizeof kSkyVert, SDL_GPU_SHADERSTAGE_VERTEX, 0, 0, error);
+    SDL_GPUShader* sky_fs = shader(bytes(kSkyFrag), sizeof kSkyFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 0, error);
+    SDL_GPUShader* part_vs = shader(bytes(kPartVert), sizeof kPartVert, SDL_GPU_SHADERSTAGE_VERTEX, 1, 0, error);
+    SDL_GPUShader* part_fs = shader(bytes(kPartFrag), sizeof kPartFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 1, error);
+    SDL_GPUShader* grid_vs = shader(bytes(kGridVert), sizeof kGridVert, SDL_GPU_SHADERSTAGE_VERTEX, 1, 0, error);
+    SDL_GPUShader* grid_fs = shader(bytes(kGridFrag), sizeof kGridFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 0, error);
+    SDL_GPUShader* shadow_vs = shader(bytes(kShadowVert), sizeof kShadowVert, SDL_GPU_SHADERSTAGE_VERTEX, 1, 0, error);
+    SDL_GPUShader* shadow_fs = shader(bytes(kShadowFrag), sizeof kShadowFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 0, error);
+    const bool shaders_ok = sky_vs && sky_fs && part_vs && part_fs && grid_vs && grid_fs && shadow_vs && shadow_fs;
+
+    // The shadow map must be both a depth target and sampled.
+    shadow_format_ = SDL_GPUTextureSupportsFormat(device, SDL_GPU_TEXTUREFORMAT_D32_FLOAT, SDL_GPU_TEXTURETYPE_2D,
+                                                  SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET |
+                                                      SDL_GPU_TEXTUREUSAGE_SAMPLER)
+                         ? SDL_GPU_TEXTUREFORMAT_D32_FLOAT
+                         : SDL_GPU_TEXTUREFORMAT_D16_UNORM;
 
     SDL_GPUColorTargetDescription opaque_target{};
     opaque_target.format = kColorFormat;
@@ -208,11 +222,52 @@ bool Renderer::init(SDL_GPUDevice* device, std::string* error) {
         grid.depth_stencil_state.enable_depth_write = false;
         grid.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_LESS_OR_EQUAL;
         grid_pipeline_ = SDL_CreateGPUGraphicsPipeline(device, &grid);
+
+        // Shadow casters: the part vertex layout, position only, depth only.
+        // Both faces are drawn (thin parts have no inside to rely on), and
+        // the depth is pushed back a little, more on steep slopes, so lit
+        // surfaces do not shadow themselves.
+        SDL_GPUVertexAttribute shadow_attrs[5] = {attrs[0], attrs[2], attrs[3], attrs[4], attrs[5]};
+        SDL_GPUGraphicsPipelineCreateInfo sh{};
+        sh.vertex_shader = shadow_vs;
+        sh.fragment_shader = shadow_fs;
+        sh.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
+        sh.vertex_input_state = part.vertex_input_state;
+        sh.vertex_input_state.vertex_attributes = shadow_attrs;
+        sh.vertex_input_state.num_vertex_attributes = 5;
+        sh.rasterizer_state.fill_mode = SDL_GPU_FILLMODE_FILL;
+        sh.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
+        sh.rasterizer_state.enable_depth_bias = true;
+        sh.rasterizer_state.depth_bias_constant_factor = 2.0f;
+        sh.rasterizer_state.depth_bias_slope_factor = 2.0f;
+        sh.depth_stencil_state.enable_depth_test = true;
+        sh.depth_stencil_state.enable_depth_write = true;
+        sh.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_LESS;
+        sh.target_info.depth_stencil_format = shadow_format_;
+        sh.target_info.has_depth_stencil_target = true;
+        shadow_pipeline_ = SDL_CreateGPUGraphicsPipeline(device, &sh);
     }
-    for (SDL_GPUShader* s : {sky_vs, sky_fs, part_vs, part_fs, grid_vs, grid_fs})
+    for (SDL_GPUShader* s : {sky_vs, sky_fs, part_vs, part_fs, grid_vs, grid_fs, shadow_vs, shadow_fs})
         if (s) SDL_ReleaseGPUShader(device, s);
-    if (!sky_pipeline_ || !part_pipeline_ || !part_blend_pipeline_ || !grid_pipeline_) {
+    if (!sky_pipeline_ || !part_pipeline_ || !part_blend_pipeline_ || !grid_pipeline_ || !shadow_pipeline_) {
         if (error && error->empty()) *error = std::string("could not create the 3D pipelines: ") + SDL_GetError();
+        release();
+        return false;
+    }
+
+    // The sampler compares a looked-up depth with the map in hardware and
+    // filters the 2x2 results, which is what sampler2DShadow in part.frag
+    // expects. Outside the map, clamping keeps lookups on the edge.
+    SDL_GPUSamplerCreateInfo si{};
+    si.min_filter = SDL_GPU_FILTER_LINEAR;
+    si.mag_filter = SDL_GPU_FILTER_LINEAR;
+    si.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_NEAREST;
+    si.address_mode_u = si.address_mode_v = si.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+    si.enable_compare = true;
+    si.compare_op = SDL_GPU_COMPAREOP_LESS_OR_EQUAL;
+    shadow_sampler_ = SDL_CreateGPUSampler(device, &si);
+    if (!shadow_sampler_ || !ensure_shadow_map()) {
+        if (error) *error = std::string("could not create the shadow map: ") + SDL_GetError();
         release();
         return false;
     }
@@ -333,8 +388,11 @@ void Renderer::release() {
         if (own.indices) SDL_ReleaseGPUBuffer(device_, own.indices);
     }
     own_meshes_.clear();
-    for (SDL_GPUGraphicsPipeline** p : {&sky_pipeline_, &part_pipeline_, &part_blend_pipeline_, &grid_pipeline_})
+    for (SDL_GPUGraphicsPipeline** p :
+         {&sky_pipeline_, &part_pipeline_, &part_blend_pipeline_, &grid_pipeline_, &shadow_pipeline_})
         if (*p) SDL_ReleaseGPUGraphicsPipeline(device_, *p), *p = nullptr;
+    if (shadow_map_) SDL_ReleaseGPUTexture(device_, shadow_map_), shadow_map_ = nullptr;
+    if (shadow_sampler_) SDL_ReleaseGPUSampler(device_, shadow_sampler_), shadow_sampler_ = nullptr;
     for (SDL_GPUBuffer** b : {&mesh_vertices_, &mesh_indices_, &instances_})
         if (*b) SDL_ReleaseGPUBuffer(device_, *b), *b = nullptr;
     if (instance_upload_) SDL_ReleaseGPUTransferBuffer(device_, instance_upload_), instance_upload_ = nullptr;
@@ -380,6 +438,51 @@ bool Renderer::ensure_targets(int width, int height) {
     return true;
 }
 
+bool Renderer::ensure_shadow_map() {
+    if (shadow_map_) return true;
+    SDL_GPUTextureCreateInfo info{};
+    info.type = SDL_GPU_TEXTURETYPE_2D;
+    info.format = shadow_format_;
+    info.usage = SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
+    info.width = info.height = Uint32(kShadowMapSize);
+    info.layer_count_or_depth = 1;
+    info.num_levels = 1;
+    shadow_map_ = SDL_CreateGPUTexture(device_, &info);
+    return shadow_map_ != nullptr;
+}
+
+// Parts sorted so equal shapes, then equal union meshes, sit together.
+static void sort_for_batching(std::vector<const PartDraw*>& parts) {
+    auto order = [](const PartDraw* d) { return d->mesh ? kPartShapeCount : int(d->shape); };
+    std::stable_sort(parts.begin(), parts.end(), [&](const PartDraw* a, const PartDraw* b) {
+        if (order(a) != order(b)) return order(a) < order(b);
+        return std::less<>()(a->mesh.get(), b->mesh.get());  // null for plain shapes, so no effect there
+    });
+}
+
+// Draws parts sorted by sort_for_batching whose instance records start at
+// first_instance: one instanced draw per shape, then one per union mesh.
+// Expects the shape meshes and instance buffer to be bound.
+void Renderer::draw_batched(SDL_GPURenderPass* pass, const std::vector<const PartDraw*>& parts, Uint32 first_instance) {
+    size_t first = 0;
+    while (first < parts.size() && !parts[first]->mesh) {
+        size_t last = first;
+        // A run stops at the first part with its own mesh too: a union reports
+        // Block as its shape, so blocks alone would otherwise swallow it.
+        while (last < parts.size() && !parts[last]->mesh && parts[last]->shape == parts[first]->shape) ++last;
+        const ShapeRange& s = shapes_[int(parts[first]->shape)];
+        SDL_DrawGPUIndexedPrimitives(pass, s.index_count, Uint32(last - first), s.first_index, s.vertex_offset,
+                                     first_instance + Uint32(first));
+        first = last;
+    }
+    while (first < parts.size()) {
+        size_t last = first;
+        while (last < parts.size() && parts[last]->mesh == parts[first]->mesh) ++last;
+        draw_own_mesh(pass, *parts[first], first_instance + Uint32(first), Uint32(last - first));
+        first = last;
+    }
+}
+
 bool Renderer::ensure_instance_capacity(size_t count) {
     if (count <= instance_capacity_) return true;
     size_t cap = std::max<size_t>(256, instance_capacity_);
@@ -419,11 +522,14 @@ SDL_GPUTexture* Renderer::render(SDL_GPUCommandBuffer* cmd, int width, int heigh
     for (const PartDraw& d : frame.parts->opaque) opaque.push_back(&d);
     // Parts with their own mesh go last, grouped by mesh, so copies of one
     // union (which share a mesh, see MeshCache) are one instanced draw too.
-    auto order = [](const PartDraw* d) { return d->mesh ? kPartShapeCount : int(d->shape); };
-    std::stable_sort(opaque.begin(), opaque.end(), [&](const PartDraw* a, const PartDraw* b) {
-        if (order(a) != order(b)) return order(a) < order(b);
-        return std::less<>()(a->mesh.get(), b->mesh.get());  // null for plain shapes, so no effect there
-    });
+    sort_for_batching(opaque);
+    // Shadow casters: opaque parts with CastShadow on, batched the same way.
+    std::vector<const PartDraw*> casters;
+    const bool shadows = frame.casters != nullptr;
+    if (shadows)
+        for (const PartDraw& d : frame.casters->opaque)
+            if (d.cast_shadow) casters.push_back(&d);
+    sort_for_batching(casters);
     for (const PartDraw& d : frame.parts->transparent) transparent.push_back(&d);
     const Vec3 eye = cam.position();
     std::sort(transparent.begin(), transparent.end(), [&](const PartDraw* a, const PartDraw* b) {
@@ -431,7 +537,9 @@ SDL_GPUTexture* Renderer::render(SDL_GPUCommandBuffer* cmd, int width, int heigh
     });
 
     // If the instance upload fails, draw the sky and grid but no parts.
-    size_t count = opaque.size() + transparent.size();
+    // Instance records: the camera's opaque parts, its transparent parts,
+    // then the shadow casters.
+    size_t count = opaque.size() + transparent.size() + casters.size();
     auto* dst = count > 0 && ensure_instance_capacity(count)
                     ? static_cast<PartInstance*>(SDL_MapGPUTransferBuffer(device_, instance_upload_, true))
                     : nullptr;
@@ -439,21 +547,47 @@ SDL_GPUTexture* Renderer::render(SDL_GPUCommandBuffer* cmd, int width, int heigh
         count = 0;
         opaque.clear();
         transparent.clear();
+        casters.clear();
     } else {
         size_t i = 0;
         for (const PartDraw* d : opaque) dst[i++] = make_instance(*d);
         for (const PartDraw* d : transparent) dst[i++] = make_instance(*d);
+        for (const PartDraw* d : casters) dst[i++] = make_instance(*d);
         SDL_UnmapGPUTransferBuffer(device_, instance_upload_);
         SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
         SDL_GPUTransferBufferLocation src{instance_upload_, 0};
         SDL_GPUBufferRegion region{instances_, 0, Uint32(count * sizeof(PartInstance))};
         SDL_UploadToGPUBuffer(copy, &src, &region, true);
-        for (const auto* list : {&opaque, &transparent})
+        for (const auto* list : {&opaque, &transparent, &casters})
             for (const PartDraw* d : *list)
                 if (d->mesh) upload_own_mesh(copy, d->mesh);
         SDL_EndGPUCopyPass(copy);
     }
     release_unused_meshes();
+
+    SDL_GPUBufferBinding vbufs[2] = {{mesh_vertices_, 0}, {instances_, 0}};
+    SDL_GPUBufferBinding ibuf{mesh_indices_, 0};
+
+    // The shadow map, cleared even with nothing to cast, so last frame's
+    // shadows never linger.
+    {
+        SDL_GPUDepthStencilTargetInfo sm{};
+        sm.texture = shadow_map_;
+        sm.clear_depth = 1.0f;
+        sm.load_op = SDL_GPU_LOADOP_CLEAR;
+        sm.store_op = SDL_GPU_STOREOP_STORE;
+        sm.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
+        sm.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
+        SDL_GPURenderPass* shadow_pass = SDL_BeginGPURenderPass(cmd, nullptr, 0, &sm);
+        if (!casters.empty()) {
+            SDL_BindGPUGraphicsPipeline(shadow_pass, shadow_pipeline_);
+            SDL_PushGPUVertexUniformData(cmd, 0, &frame.shadow.view_projection, sizeof(Mat4));
+            SDL_BindGPUVertexBuffers(shadow_pass, 0, vbufs, 2);
+            SDL_BindGPUIndexBuffer(shadow_pass, &ibuf, SDL_GPU_INDEXELEMENTSIZE_32BIT);
+            draw_batched(shadow_pass, casters, Uint32(opaque.size() + transparent.size()));
+        }
+        SDL_EndGPURenderPass(shadow_pass);
+    }
 
     SDL_GPUColorTargetInfo target{};
     target.clear_color = SDL_FColor{0.5f, 0.6f, 0.7f, 1.0f};
@@ -483,34 +617,24 @@ SDL_GPUTexture* Renderer::render(SDL_GPUCommandBuffer* cmd, int width, int heigh
     SDL_PushGPUFragmentUniformData(cmd, 0, &sky, sizeof sky);
     SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
 
-    const LightUniforms lu{v4(light.sun_direction, light.brightness), v4(light.ambient, 0),
-                           v4(light.outdoor_ambient, 0), v4(eye, frame.time)};
+    // The shadow terms: on/off, the map's texel size and depth range in
+    // studs (for the shader's bias), and how far shadows reach.
+
+    const LightUniforms lu{v4(light.sun_direction, light.brightness),
+                           v4(light.ambient, 0),
+                           v4(light.outdoor_ambient, 0),
+                           v4(eye, frame.time),
+                           frame.shadow.view_projection,
+                           {shadows ? 1.0f : 0.0f, frame.shadow.texel, 1 / frame.shadow.depth_range, kShadowDistance}};
+    const SDL_GPUTextureSamplerBinding shadow_binding{shadow_map_, shadow_sampler_};
     SDL_PushGPUVertexUniformData(cmd, 0, &view_projection, sizeof view_projection);
     SDL_PushGPUFragmentUniformData(cmd, 0, &lu, sizeof lu);
-    SDL_GPUBufferBinding vbufs[2] = {{mesh_vertices_, 0}, {instances_, 0}};
-    SDL_GPUBufferBinding ibuf{mesh_indices_, 0};
-    if (count > 0) {
+    if (!opaque.empty()) {
         SDL_BindGPUGraphicsPipeline(pass, part_pipeline_);
+        SDL_BindGPUFragmentSamplers(pass, 0, &shadow_binding, 1);
         SDL_BindGPUVertexBuffers(pass, 0, vbufs, 2);
         SDL_BindGPUIndexBuffer(pass, &ibuf, SDL_GPU_INDEXELEMENTSIZE_32BIT);
-        size_t first = 0;
-        while (first < opaque.size() && !opaque[first]->mesh) {
-            size_t last = first;
-            // A run stops at the first part with its own mesh too: a union reports
-            // Block as its shape, so blocks alone would otherwise swallow it.
-            while (last < opaque.size() && !opaque[last]->mesh && opaque[last]->shape == opaque[first]->shape)
-                ++last;
-            const ShapeRange& s = shapes_[int(opaque[first]->shape)];
-            SDL_DrawGPUIndexedPrimitives(pass, s.index_count, Uint32(last - first), s.first_index, s.vertex_offset,
-                                         Uint32(first));
-            first = last;
-        }
-        while (first < opaque.size()) {
-            size_t last = first;
-            while (last < opaque.size() && opaque[last]->mesh == opaque[first]->mesh) ++last;
-            draw_own_mesh(pass, *opaque[first], Uint32(first), Uint32(last - first));
-            first = last;
-        }
+        draw_batched(pass, opaque, 0);
     }
 
     if (frame.show_grid) {
@@ -525,6 +649,7 @@ SDL_GPUTexture* Renderer::render(SDL_GPUCommandBuffer* cmd, int width, int heigh
 
     if (!transparent.empty()) {
         SDL_BindGPUGraphicsPipeline(pass, part_blend_pipeline_);
+        SDL_BindGPUFragmentSamplers(pass, 0, &shadow_binding, 1);
         SDL_PushGPUVertexUniformData(cmd, 0, &view_projection, sizeof view_projection);
         SDL_PushGPUFragmentUniformData(cmd, 0, &lu, sizeof lu);
         SDL_BindGPUVertexBuffers(pass, 0, vbufs, 2);

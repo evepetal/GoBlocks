@@ -90,6 +90,7 @@ bool read_part(const Instance& c, MeshCache* meshes, PartDraw* out) {
     d.transparency = std::clamp(number(c, "Transparency", 0), 0.0f, 1.0f);
     d.reflectance = std::clamp(number(c, "Reflectance", 0), 0.0f, 1.0f);
     d.material = get_or<EnumValue>(c, "Material", EnumValue{"Material", 256}).value;
+    d.cast_shadow = get_or<bool>(c, "CastShadow", true);
     if (c.is_a("SpawnLocation")) d.mark = TopMark::Spawn;
     if (meshes && c.is_a("PartOperation")) {
         d.mesh = meshes->get(c);
@@ -198,6 +199,7 @@ SceneLighting read_lighting(const Instance* lighting) {
     l.ambient = {a.r, a.g, a.b};
     l.outdoor_ambient = {o.r, o.g, o.b};
     l.brightness = number(*lighting, "Brightness", 3);
+    l.global_shadows = get_or<bool>(*lighting, "GlobalShadows", true);
     // ClockTime 6 is sunrise in the east (+X), 12 is noon, 18 sunset in the
     // west. The sun's path leans toward +Z so noon light is not straight down.
     const float clock = number(*lighting, "ClockTime", 14);

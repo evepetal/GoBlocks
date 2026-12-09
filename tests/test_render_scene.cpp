@@ -8,6 +8,7 @@
 #include "check.hpp"
 #include "engine/core/instance.hpp"
 #include "engine/render/render_scene.hpp"
+#include "engine/render/shadows.hpp"
 
 using namespace goblocks;
 using namespace goblocks::render;
@@ -168,9 +169,36 @@ void test_cull_matches_brute_force() {
                      scene.last_cull().kept, scene.last_cull().parts, scene.last_cull().tested);
     }
 }
+// The sun's shadow map must cover everything the camera sees out to the
+// shadow distance, from any camera direction and sun height.
+void test_shadow_view() {
+    EditorCamera cam;
+    const Vec3 suns[] = {{0.3f, 0.8f, 0.5f}, {-0.46f, 0.8f, 0.41f}, {0, 1, 0}, {0.95f, 0.05f, 0}};
+    const Vec3 targets[] = {{0, 0, -50}, {100, -20, 30}, {0, 300, 1}};
+    for (const Vec3 sun : suns)
+        for (const Vec3 target : targets) {
+            cam.look_at({10, 20, 30}, target);
+            const ShadowView v = fit_shadow_view(cam, 16.0f / 9.0f, normalize(sun));
+            CHECK(v.texel > 0 && v.depth_range > 0);
+            // Points inside the camera's view, near and at the shadow distance.
+            const float t = std::tan(cam.fov_y_degrees * kPi / 360.0f);
+            for (const float d : {cam.near_z, kShadowDistance * 0.5f, kShadowDistance})
+                for (const float sx : {-1.0f, 1.0f})
+                    for (const float sy : {-1.0f, 1.0f}) {
+                        const Vec3 p = cam.position() + cam.look_vector() * d +
+                                       cam.right_vector() * (sx * t * 16.0f / 9.0f * d) + cam.up_vector() * (sy * t * d);
+                        const Vec3 c = transform_point(v.view_projection, p);
+                        CHECK(std::abs(c.x) <= 1 && std::abs(c.y) <= 1 && c.z >= 0 && c.z <= 1);
+                        // And a point 400 studs toward the sun from it, where a tall
+                        // caster's top could be, is still in front of the map's near plane.
+                        CHECK(transform_point(v.view_projection, p + normalize(sun) * 400).z >= 0);
+                    }
+        }
+}
 }  // namespace
 
 int main() {
+    test_shadow_view();
     test_frustum();
     test_grid();
     test_follows_the_tree();

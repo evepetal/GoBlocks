@@ -196,12 +196,21 @@ void Editor::render_viewport(SDL_GPUCommandBuffer* cmd) {
     Instance* ws = service("Workspace");
     if (!ws) return;
     render::FrameInput frame;
+    const float aspect = float(view_width_) / float(view_height_);
     // Only what the camera can see is sent to the GPU.
-    scene_.cull(camera_.projection(float(view_width_) / float(view_height_)) * camera_.view(), &visible_);
+    scene_.cull(camera_.projection(aspect) * camera_.view(), &visible_);
     frame.parts = &visible_;
     frame.grid = render::find_grid_plane(*ws);
     frame.show_grid = show_grid_;
     frame.lighting = render::read_lighting(service("Lighting"));
+    // Sun shadows: the parts the sun's view can see may cast, including
+    // ones outside the camera's view (a tower behind the camera still
+    // shadows the ground in front of it).
+    if (frame.lighting.global_shadows) {
+        frame.shadow = render::fit_shadow_view(camera_, aspect, frame.lighting.sun_direction);
+        scene_.cull(frame.shadow.view_projection, &casters_);
+        frame.casters = &casters_;
+    }
     frame.camera = &camera_;
     frame.time = float(SDL_GetTicks() - start_ticks_) / 1000.0f;
     renderer_.render(cmd, view_width_, view_height_, frame);

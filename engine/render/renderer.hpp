@@ -6,8 +6,9 @@
 // Dear ImGui and of the window, so tests can render without one.
 //
 // Per frame: scene.cpp builds the draw lists, then render() uploads one
-// instance record per part and issues one instanced draw per shape for
-// opaque parts and one draw per transparent part, back to front.
+// instance record per part, draws the shadow casters into the sun's shadow
+// map, and then issues one instanced draw per shape (and per union mesh)
+// for opaque parts and one draw per transparent part, back to front.
 #pragma once
 
 #include <SDL3/SDL_gpu.h>
@@ -18,6 +19,7 @@
 
 #include "camera.hpp"
 #include "scene.hpp"
+#include "shadows.hpp"
 
 namespace goblocks::render {
 
@@ -28,6 +30,12 @@ struct FrameInput {
     SceneLighting lighting;
     const EditorCamera* camera = nullptr;
     float time = 0;  // seconds, for animated materials
+
+    // Sun shadows. Parts in `casters` (culled to the light's view) whose
+    // CastShadow is on are drawn into the shadow map; only the opaque list
+    // casts. Null turns shadows off for the frame.
+    const SceneParts* casters = nullptr;
+    ShadowView shadow;
 };
 
 class Renderer {
@@ -62,14 +70,21 @@ private:
     void upload_own_mesh(SDL_GPUCopyPass* copy, const std::shared_ptr<const geometry::Mesh>& mesh);
     void release_unused_meshes();
     void draw_own_mesh(SDL_GPURenderPass* pass, const PartDraw& d, Uint32 first_instance, Uint32 count);
+    void draw_batched(SDL_GPURenderPass* pass, const std::vector<const PartDraw*>& parts, Uint32 first_instance);
+    bool ensure_shadow_map();
     SDL_GPUShader* shader(const unsigned char* code, size_t size, SDL_GPUShaderStage stage,
-                          Uint32 uniform_buffers, std::string* error);
+                          Uint32 uniform_buffers, Uint32 samplers, std::string* error);
 
     SDL_GPUDevice* device_ = nullptr;
     SDL_GPUGraphicsPipeline* sky_pipeline_ = nullptr;
     SDL_GPUGraphicsPipeline* part_pipeline_ = nullptr;
     SDL_GPUGraphicsPipeline* part_blend_pipeline_ = nullptr;  // transparent parts
     SDL_GPUGraphicsPipeline* grid_pipeline_ = nullptr;
+    SDL_GPUGraphicsPipeline* shadow_pipeline_ = nullptr;  // depth only, into shadow_map_
+
+    SDL_GPUTexture* shadow_map_ = nullptr;  // kShadowMapSize square, depth
+    SDL_GPUTextureFormat shadow_format_ = SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
+    SDL_GPUSampler* shadow_sampler_ = nullptr;  // compares depth in hardware
 
     SDL_GPUBuffer* mesh_vertices_ = nullptr;
     SDL_GPUBuffer* mesh_indices_ = nullptr;

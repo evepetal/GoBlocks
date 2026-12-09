@@ -20,7 +20,38 @@ layout(set = 3, binding = 0) uniform Light {
     vec4 ambient;          // Lighting.Ambient
     vec4 outdoor_ambient;  // Lighting.OutdoorAmbient
     vec4 camera_position;  // xyz, w = seconds since start (for ForceField)
+    mat4 shadow_matrix;    // world to the sun's shadow map (shadows.hpp)
+    vec4 shadow_params;    // on (1/0), studs per map texel, 1 / map depth range in studs, shadow distance
 };
+
+// The sun's shadow map, compared in hardware: a lookup returns how much of
+// the filtered area is lit (1) rather than a depth.
+layout(set = 2, binding = 0) uniform sampler2DShadow shadow_map;
+
+// How much sunlight reaches p: 1 in the open, 0 in full shadow. n faces the
+// viewer.
+float sun_visibility(vec3 p, vec3 n) {
+    if (shadow_params.x < 0.5) return 1.0;
+    float texel = shadow_params.y;
+    // Look up a point pushed a little off the surface, so a surface does
+    // not shadow itself through the map's limited resolution ("acne").
+    vec4 c = shadow_matrix * vec4(p + n * texel * 1.5, 1.0);
+    vec2 uv = vec2(c.x * 0.5 + 0.5, 0.5 - c.y * 0.5);
+    if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0))) || c.z > 1.0) return 1.0;
+    float depth = c.z - texel * shadow_params.z;  // and a texel of bias in depth
+    // 3x3 taps, each already filtered over 2x2 texels: soft enough to hide
+    // the texel steps, cheap enough for every pixel.
+    vec2 step = 1.0 / vec2(textureSize(shadow_map, 0));
+    float lit = 0.0;
+    for (int y = -1; y <= 1; ++y)
+        for (int x = -1; x <= 1; ++x) lit += texture(shadow_map, vec3(uv + vec2(x, y) * step, depth));
+    lit /= 9.0;
+    // Fade out over the last fifth of the shadowed distance, so the edge of
+    // the map is not a visible line.
+    float dist = length(camera_position.xyz - p);
+    float fade = clamp((dist - shadow_params.w * 0.8) / (shadow_params.w * 0.2), 0.0, 1.0);
+    return mix(lit, 1.0, fade);
+}
 
 // Box mapping: flatten the stud-space position onto the face the normal
 // points at most, the way Studio lays textures on parts.
@@ -160,8 +191,11 @@ void main() {
     vec3 v = normalize(camera_position.xyz - world_pos);
     float brightness = sun_direction.w;
 
-    // Sun: wrapped diffuse so faces turned away are not pitch black.
-    float diffuse = clamp(dot(n, l) * 0.8 + 0.2, 0.0, 1.0);
+    // Sun: wrapped diffuse so faces turned away are not pitch black, and
+    // only a quarter where another part blocks it (shadows stay soft, as
+    // the sky lights them).
+    float visible = sun_visibility(world_pos, n);
+    float diffuse = clamp(dot(n, l) * 0.8 + 0.2, 0.0, 1.0) * mix(0.25, 1.0, visible);
     vec3 sun = to_linear(vec3(1.0, 0.97, 0.9)) * diffuse * (0.35 * brightness / 3.0 + 0.45);
     // Sky light from above, Ambient from below, mixed by how much the face looks up.
     vec3 amb = mix(to_linear(ambient.rgb) + 0.12, to_linear(outdoor_ambient.rgb) + 0.32, n.y * 0.5 + 0.5);
@@ -169,7 +203,7 @@ void main() {
 
     vec3 h = normalize(l + v);
     float shininess = exp2(10.0 * (1.0 - roughness) + 1.0);
-    lit += vec3(specular * pow(max(dot(n, h), 0.0), shininess) * diffuse);
+    lit += vec3(specular * pow(max(dot(n, h), 0.0), shininess) * diffuse * visible);
 
     // Reflectance mirrors the sky, more at glancing angles.
     float fresnel = pow(1.0 - max(dot(n, v), 0.0), 5.0);

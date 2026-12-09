@@ -10,6 +10,7 @@ panel (`editor/viewport.cpp`) feeds it input and shows what it draws.
 | `scene.hpp/.cpp` | Reads the place into `PartDraw` lists. With `render_scene.*`, the only files that touch instances. Start here. |
 | `render_scene.hpp/.cpp` | Keeps the parts between frames, re-reading only what changed, and culls them to the camera through a spatial grid. |
 | `frustum.hpp` | The camera's six view planes and the box test used for culling. |
+| `shadows.hpp/.cpp` | Where the sun's shadow map looks: fitted around the camera's view, snapped to texels. |
 | `renderer.hpp/.cpp` | The SDL GPU code: pipelines, meshes, draw order. The only file that touches SDL. |
 | `camera.hpp/.cpp` | The Studio-style editor camera (plain maths). |
 | `materials.hpp/.cpp` | One row per `Enum.Material`: which pattern and how it is tuned. |
@@ -38,7 +39,7 @@ panel (`editor/viewport.cpp`) feeds it input and shows what it draws.
 
 ## Design note: culling, instancing and CastShadow
 
-Steps 1 to 3 are done; 4 is next.
+All four steps are done.
 
 1. **A render scene that lives between frames.** `RenderScene` watches the
    Workspace through the instance signals (ChildAdded, ChildRemoved and
@@ -68,9 +69,16 @@ Steps 1 to 3 are done; 4 is next.
    opaque part with that mesh in one instanced draw. A copy that is resized
    or recoloured gets a mesh of its own. Transparent parts are still drawn
    one at a time, back to front, because blending needs that order.
-4. **Sun shadows, with CastShadow per part.** A shadow map from the sun,
-   drawn from the culled list. Parts with CastShadow off, and fully
-   transparent parts, are left out of the shadow pass but still receive
-   shadows.
+4. **Sun shadows, with CastShadow per part.** One 2048-texel shadow map
+   from the sun covers the camera's view out to 250 studs (`shadows.hpp`):
+   the view is wrapped in a sphere, so the map keeps its size as the camera
+   turns, and snapped to whole texels, so edges do not crawl as it moves.
+   The casters are the render scene culled to the sun's view, which reaches
+   500 studs further toward the sun, so parts outside the camera's view
+   still cast into it. Opaque parts with CastShadow on cast; transparent
+   parts and parts with CastShadow off do not, but every part receives
+   shadows. Lighting.GlobalShadows off turns them all off. The shader
+   filters nine hardware-compared taps for soft edges and fades shadows
+   out over the last fifth of the distance.
 
 Each step is its own pull request, in this order.
