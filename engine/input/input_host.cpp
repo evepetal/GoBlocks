@@ -15,6 +15,7 @@
 #include "engine/script/script_vm.hpp"
 #include "engine/script/signals.hpp"
 #include "host_registry.hpp"
+#include "input_actions.hpp"
 
 namespace goblocks::input {
 
@@ -216,10 +217,12 @@ std::shared_ptr<InputHost> InputHost::install(script::ScriptVM& vm) {
     add_event(L, "GamepadConnected", &InputHost::gamepad_added);
     add_event(L, "GamepadDisconnected", &InputHost::gamepad_removed);
     register_context_actions(L);
+    register_input_actions(L);
     return host;
 }
 
-InputHost::InputHost(script::ScriptVM& vm) : vm_(&vm), vm_alive_(vm.alive_token()) {
+InputHost::InputHost(script::ScriptVM& vm)
+    : vm_(&vm), vm_alive_(vm.alive_token()), action_system_(std::make_unique<ActionSystem>()) {
     uis_ = service(*vm.game(), "UserInputService");
     cas_ = service(*vm.game(), "ContextActionService");
 }
@@ -263,12 +266,32 @@ void InputHost::fire(const std::shared_ptr<Instance>& obj, int32_t state) {
                 break;
             }
     }
+    // Then the Input Action System, which keeps a raw value per KeyCode.
+    feed_action_system(*obj, state);
     // gameProcessedEvent is true when an action sank the input (the
     // InputBegan page: "also true for input events connected via
     // ContextActionService").
     if (state == input_state::Begin) input_began.fire(obj, sunk);
     else if (state == input_state::Change) input_changed.fire(obj, sunk);
     else input_ended.fire(obj, sunk);
+}
+
+void InputHost::feed_action_system(const Instance& obj, int32_t state) {
+    const int32_t type = enum_of(obj, "UserInputType"), code = enum_of(obj, "KeyCode");
+    const bool held = state == input_state::Begin || state == input_state::Change;
+    const Vector3 pos = std::get<Vector3>(obj.get("Position", Access::Engine));
+    if (type == input_type::MouseMovement) {
+        action_system_->set_input(1033, {pos.x, pos.y, 0});  // KeyCode.MousePosition
+    } else if (type >= input_type::MouseButton1 && type <= input_type::MouseButton3) {
+        action_system_->set_input(1026 + type, {held ? 1.0f : 0.0f, 0, 0});  // MouseLeftButton...
+    } else if (code == 1016 || code == 1017) {  // Thumbstick1, Thumbstick2
+        action_system_->set_input(code, {pos.x, pos.y, 0});
+    } else if ((code == 1006 || code == 1007) && state == input_state::Change) {  // trigger amounts
+        action_system_->set_input(code, {pos.z, 0, 0});
+    } else if (code != 0) {
+        action_system_->set_input(code, {held ? 1.0f : 0.0f, 0, 0});
+    }
+    if (script::ScriptVM* v = vm()) action_system_->update(*v->game());
 }
 
 void InputHost::key(int32_t key_code, bool down) {

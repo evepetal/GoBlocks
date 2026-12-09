@@ -37,6 +37,11 @@ T get_or(const Instance& inst, const char* prop, T fallback) {
     return fallback;
 }
 
+bool is_identity(const CFrame& c) {
+    static const CFrame identity;
+    return c.pos.x == 0 && c.pos.y == 0 && c.pos.z == 0 && c.rot == identity.rot;
+}
+
 bool is_joint(const Instance& i) { return i.is_a("JointInstance") || i.is_a("WeldConstraint"); }
 
 // Properties that change a part's shape, mass or contact rules: the body
@@ -64,6 +69,12 @@ struct PhysicsWorld::Impl {
         BuiltBody built;
         bool awake_last_step = false;
         bool needs_write = true;  // derived properties not written yet
+        // Animation: a Motor6D in this assembly changed its Transform, so
+        // the parts' places within the body must be worked out again
+        // (posed_offsets). `pose` holds them while any joint is turned.
+        bool pose_dirty = true;
+        bool posed = false;
+        std::vector<CFrame> pose;
     };
 
     struct Watched {
@@ -199,6 +210,14 @@ struct PhysicsWorld::Impl {
         // (No class is both, so the order does not change the answer.)
         bool is_part = part_set.count(&inst) != 0;
         if (!is_part && is_joint(inst)) {
+            if (prop == "Transform") {
+                // An animation turned a Motor6D: its parts move within their
+                // body. The body itself (shape, mass) keeps the rest pose.
+                if (auto s = joint_states.find(&inst); s != joint_states.end())
+                    for (Instance* p : {s->second.part0, s->second.part1})
+                        if (auto b = body_of.find(p); b != body_of.end()) b->second->pose_dirty = true;
+                return;
+            }
             if (changes_joint(prop)) {
                 weld_offsets.erase(&inst);  // a changed weld recaptures its offset
                 dirty_joints.insert(&inst);
@@ -367,7 +386,7 @@ struct PhysicsWorld::Impl {
             if (auto js = joints_of_part.find(p); js != joints_of_part.end())
                 for (Instance* j : js->second) {
                     const JointState& s = joint_states[j];
-                    if (s.active && seen_joints.insert(j).second) links.push_back({s.part0, s.part1, s.offset});
+                    if (s.active && seen_joints.insert(j).second) links.push_back({s.part0, s.part1, s.offset, j});
                 }
 
         JPH::BodyInterface& bi = system.GetBodyInterface();
@@ -564,6 +583,34 @@ struct PhysicsWorld::Impl {
         }
     }
 
+    // Each part's place in the root's space with every Motor6D.Transform
+    // applied: the walk out from the root that built the assembly, done
+    // again with C0 * Transform * inverse(C1) for each Motor6D link.
+    // shortcut: the collision shape, mass and inertia keep the rest pose;
+    // rebuild the shape when animated limbs need to collide where they are.
+    void update_pose(BodyRecord& r) {
+        r.pose_dirty = false;
+        const Assembly& a = r.assembly;
+        std::vector<CFrame> out = a.offsets;
+        bool turned = false;
+        for (size_t i = 1; i < a.parts.size(); ++i) {
+            const Placement& p = a.placed_by[i];
+            CFrame step = geometry::multiply(geometry::inverse(a.offsets[p.from]), a.offsets[i]);
+            if (p.joint && watched.count(p.joint) && p.joint->is_a("Motor6D")) {
+                const CFrame t = get_or<CFrame>(*p.joint, "Transform", {});
+                if (!is_identity(t)) {
+                    turned = true;
+                    CFrame m = geometry::multiply(geometry::multiply(get_or<CFrame>(*p.joint, "C0", {}), t),
+                                                  geometry::inverse(get_or<CFrame>(*p.joint, "C1", {})));
+                    step = p.forward ? m : geometry::inverse(m);
+                }
+            }
+            out[i] = geometry::multiply(out[p.from], step);
+        }
+        r.posed = turned;
+        r.pose = turned ? std::move(out) : std::vector<CFrame>{};
+    }
+
     // `with_built_values` also writes what only changes when the body is
     // built: each part's Mass, CenterOfMass and CurrentPhysicalProperties,
     // and the assembly's mass and root part. The simulation passes false:
@@ -584,6 +631,8 @@ struct PhysicsWorld::Impl {
             angular = from_jolt(bi.GetAngularVelocity(r.id));
         }
         Vector3 com_world = geometry::to_world(root_cf, from_jolt(r.built.centre_of_mass));
+        if (with_cframes && r.pose_dirty) update_pose(r);
+        const std::vector<CFrame>& offsets = r.posed ? r.pose : r.assembly.offsets;
         // Each write runs Changed handlers, which may move parts out of this
         // body or out of the place, so ownership is checked between writes.
         const std::vector<Instance*>& parts = r.assembly.parts;
@@ -597,7 +646,7 @@ struct PhysicsWorld::Impl {
                 write(*part, "CurrentPhysicalProperties", std::optional<PhysicalProperties>(rep.props));
             }
             if (!owns(r, part)) continue;
-            if (with_cframes) write(*part, "CFrame", geometry::multiply(root_cf, r.assembly.offsets[i]));
+            if (with_cframes) write(*part, "CFrame", geometry::multiply(root_cf, offsets[i]));
             if (!owns(r, part)) continue;
             write(*part, "AssemblyLinearVelocity", linear);
             write(*part, "AssemblyAngularVelocity", angular);
@@ -654,14 +703,15 @@ struct PhysicsWorld::Impl {
         JPH::BodyInterface& bi = system.GetBodyInterface();
         std::vector<BodyRecord*> records;
         for (auto& [ptr, record] : bodies)
-            if (!record->assembly.anchored && !record->id.IsInvalid()) records.push_back(ptr);
+            if ((!record->assembly.anchored || record->pose_dirty) && !record->id.IsInvalid()) records.push_back(ptr);
         // Bodies are only created or destroyed in apply_pending, which a
         // handler cannot re-enter, so these pointers stay valid.
         ApplyingScope scope(applying);
         for (BodyRecord* r : records) {
             bool awake = bi.IsActive(r->id);
             // A body that fell asleep this step still needs its last pose written.
-            if (awake || r->awake_last_step) write_assembly_properties(*r, true, false);
+            // An animated joint moves parts even in a resting or anchored body.
+            if (awake || r->awake_last_step || r->pose_dirty) write_assembly_properties(*r, true, false);
             r->awake_last_step = awake;
         }
     }

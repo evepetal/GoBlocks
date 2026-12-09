@@ -12,6 +12,7 @@ tested on its own.
 | `api_types.hpp` | The shapes of the class database: `ClassInfo`, `PropInfo`, `EnumInfo`, flags. |
 | `instance.hpp/.cpp` | `Instance`: a node of the tree, its properties, parent and children, and its change events. |
 | `attributes.cpp` | Custom attributes on instances. |
+| `lighting.hpp/.cpp` | Lighting's clock (ClockTime and TimeOfDay, which `instance.cpp` keeps in step) and the sun and moon directions, as measured in Studio. |
 | `tags.cpp` | Instance tags (kept in the hidden Tags property) and the signal that reports tag changes up the tree. |
 | `clone.cpp` | `Instance::clone`: copying a subtree, as Clone() does. |
 | `signal.hpp` | `Signal` and `Connection`: the event type behind Changed, ChildAdded and friends. |
@@ -39,7 +40,7 @@ entry or run `goblocks --class Part`.
 
 ## Rules
 
-- Its interface is `value.hpp`, `instance.hpp`, `reflection.hpp`, `api_types.hpp`, `signal.hpp`, `error.hpp`, `brickcolor.hpp`, `instance_id.hpp`, `preserved.hpp`: the only headers other modules may include (the `public` line in `modules.txt`). Everything else here is private and can change freely.
+- Its interface is `value.hpp`, `instance.hpp`, `reflection.hpp`, `api_types.hpp`, `signal.hpp`, `error.hpp`, `brickcolor.hpp`, `instance_id.hpp`, `preserved.hpp`, `lighting.hpp`: the only headers other modules may include (the `public` line in `modules.txt`). Everything else here is private and can change freely.
 - Uses nothing else in GoBlocks (`modules.txt`).
 - Tests: `tests/test_properties.cpp`, `tests/test_signals.cpp`.
 - More detail on how instances, signals and attributes behave is in

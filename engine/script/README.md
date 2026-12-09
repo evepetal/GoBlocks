@@ -17,7 +17,9 @@ task scheduler, the instance API, the globals and the data types
 | `sound_api.hpp/.cpp` | `Sound` methods (`Play`, `Pause`, `Resume`, `Stop`) and events. The methods set `Playing` and `TimePosition`; `engine/sound` plays, and the editor hands its `Ended`, `DidLoop` and `Loaded` back through `fire_sound_event`. |
 | `collection_service.cpp` | CollectionService: tag methods, GetTagged, GetAllTags and the per-tag InstanceAdded and InstanceRemoved signals (note 0019). |
 | `run_service.hpp/.cpp` | RunService: the frame events (PreRender/RenderStepped, PreAnimation, PreSimulation/Stepped, PostSimulation/Heartbeat), BindToRenderStep, and IsClient/IsServer/IsEdit/IsRunning, which follow the VM's side and whether it is playing. The script runner fires the events. |
+| `animation_api.hpp/.cpp` | `Animator:LoadAnimation`, `AnimationTrack` methods and events, the old `Humanoid:LoadAnimation`; `step_animators` runs every Animator between PreAnimation and PreSimulation (playing is `engine/animation`). |
 | `datastore_api.cpp` | `DataStoreService` and `DataStore` methods, saving through `engine/datastore`. |
+| `lighting_api.cpp` | Lighting's methods: minutes after midnight and the sun and moon directions (maths in `engine/core/lighting.hpp`). |
 | `luau_util.hpp/.cpp` | Helpers every binding uses: typed userdata, metatables, turning C++ errors into Luau errors. |
 | `tags.hpp` | One userdata tag per engine type, so a type check is one integer compare. |
 
@@ -28,7 +30,7 @@ task scheduler, the instance API, the globals and the data types
   scripts see them: `bindings.hpp`, `luau_util.hpp`, `signals.hpp`,
   `tags.hpp`, `types/types.hpp`, `pack.hpp` and `remotes.hpp` for Play's remote bus, and `sound_api.hpp` for Sound events. These are the only headers other modules may include (the
   `public` line in `modules.txt`). Everything else here is private.
-- Uses `engine/core`, `engine/profile` (script zones from `debug.profilebegin`), `engine/codec` (packed values), `engine/datastore` (data store files) and Luau (`modules.txt`).
+- Uses `engine/core`, `engine/profile` (script zones from `debug.profilebegin`), `engine/codec` (packed values), `engine/datastore` (data store files), `engine/animation` (playing clips) and Luau (`modules.txt`).
 - One thread only: a `ScriptVM` lives on the engine's main loop. The
   editor creates one when Play starts and drops it when Play stops, so no
   script state leaks into editing.

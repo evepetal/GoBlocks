@@ -23,6 +23,9 @@ assemblies move, and anchored parts stay static.
   `engine/geometry/cframe_math.hpp`), `engine/modeling` (a union's
   geometry, through `operation_data.hpp`) and Jolt (`cmake/Jolt.cmake`). Only this folder
   includes Jolt headers.
+- Animation: a `Motor6D.Transform` change moves the joint's parts within
+  their body (`update_pose` in `physics_world.cpp`); the collision shape
+  keeps the rest pose. See `docs/design/0017-animation-playback.md`.
 - Tests: `tests/test_physics.cpp`.
 - How assemblies, edit and run modes, and bad values work is in
   `ARCHITECTURE.md` under "Physics".

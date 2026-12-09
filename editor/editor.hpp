@@ -31,6 +31,7 @@
 #include "engine/render/renderer.hpp"
 #include "engine/history/history.hpp"
 #include "engine/input/input.hpp"
+#include "../engine/backpack/backpack.hpp"
 #include "engine/physics/physics_world.hpp"
 #include "engine/sound/sound_world.hpp"
 #include "engine/plugins/luau/luau_runner.hpp"
@@ -262,6 +263,8 @@ private:
     // Player input for each world's scripts (engine/input). Only the
     // client's is fed; the server's answers its scripts with nothing held.
     std::shared_ptr<input::InputHost> server_input_, client_input_;
+    // Tool events and Humanoid:EquipTool, one host per world (engine/backpack).
+    std::shared_ptr<backpack::ToolHost> server_tools_, client_tools_;
     // play_input.cpp: keys and mouse over the 3D view, and gamepads, go to
     // client_input_ while playing.
     void play_input(float origin_x, float origin_y, bool hovered, bool focused);

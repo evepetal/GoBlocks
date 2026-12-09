@@ -33,6 +33,7 @@ struct RemoteState;      // remotes.cpp
 struct RunServiceState;  // run_service.cpp
 struct SoundState;       // sound_api.cpp
 struct CollectionState;  // collection_service.cpp
+struct AnimationState;   // animation_api.cpp
 
 // Which world a VM plays in Play (docs/design/0010-server-and-client-worlds.md).
 // Both: one world plays both sides (tests).
@@ -152,6 +153,7 @@ public:
     std::shared_ptr<RemoteState>& remote_state() { return remote_state_; }
     std::shared_ptr<RunServiceState>& run_service_state() { return run_service_state_; }
     std::shared_ptr<CollectionState>& collection_state() { return collection_state_; }
+    std::shared_ptr<AnimationState>& animation_state() { return animation_state_; }
 
     // Whether this VM runs a playing place, and for which side. A VM that
     // is not playing is the edit-mode command bar or a plugin. RunService's
@@ -204,6 +206,7 @@ private:
     std::shared_ptr<SoundState> sound_state_;
     std::shared_ptr<RunServiceState> run_service_state_;
     std::shared_ptr<CollectionState> collection_state_;
+    std::shared_ptr<AnimationState> animation_state_;
     bool playing_ = false;
     Side side_ = Side::Both;
     int event_depth_ = 0;

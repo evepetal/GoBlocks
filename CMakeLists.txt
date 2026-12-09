@@ -38,6 +38,7 @@ add_library(goblocks_core STATIC
     engine/core/attributes.cpp
     engine/core/tags.cpp
     engine/core/brickcolor.cpp
+    engine/core/lighting.cpp
     engine/core/clone.cpp)
 add_dependencies(goblocks_core goblocks_api)
 target_include_directories(goblocks_core PUBLIC ${CMAKE_SOURCE_DIR} ${API_OUT})
@@ -92,12 +93,14 @@ add_library(goblocks_script STATIC
     engine/script/local_player.cpp
     engine/script/pack.cpp
     engine/script/datastore_api.cpp
+    engine/script/lighting_api.cpp
     engine/script/remotes.cpp
     engine/script/sound_api.cpp
     engine/script/run_service.cpp
     engine/script/collection_service.cpp
+    engine/script/animation_api.cpp
     ${GOBLOCKS_SCRIPT_TYPE_SOURCES})
-target_link_libraries(goblocks_script PUBLIC goblocks_core goblocks_codec goblocks_datastore Luau.VM Luau.Compiler PRIVATE goblocks_profile)
+target_link_libraries(goblocks_script PUBLIC goblocks_core goblocks_codec goblocks_datastore Luau.VM Luau.Compiler PRIVATE goblocks_profile goblocks_animation)
 target_compile_definitions(goblocks_script PRIVATE GOBLOCKS_VERSION="${PROJECT_VERSION}")
 if(MSVC)
     target_compile_options(goblocks_script PRIVATE /W4)
@@ -106,6 +109,7 @@ else()
 endif()
 goblocks_warnings(goblocks_script)
 add_subdirectory(engine/input)
+add_subdirectory(engine/backpack)
 
 # Solid modelling: shapes and booleans (engine/geometry, the only code that
 # sees Manifold) and the Union/Intersect/Negate/Separate tools on instances
@@ -130,6 +134,8 @@ endforeach()
 
 # Character rigs (Blocky and Jointed). See engine/characters/CMakeLists.txt.
 add_subdirectory(engine/characters)
+# Animation playback (Animator, KeyframeSequence clips). See engine/animation/CMakeLists.txt.
+add_subdirectory(engine/animation)
 
 # The on-screen interface (ScreenGuis), with its text rasteriser and font.
 # See engine/gui/CMakeLists.txt and cmake/GuiDependencies.cmake.
@@ -286,7 +292,7 @@ if(GOBLOCKS_BUILD_EDITOR)
         editor/explorer.cpp editor/properties.cpp editor/toolbox.cpp editor/avatar.cpp editor/output.cpp editor/profiler.cpp editor/viewport.cpp
         editor/transform_tools.cpp editor/tools/overlay_imgui.cpp
         editor/settings_dialog.cpp editor/self_test.cpp editor/files.cpp editor/modeling.cpp editor/play.cpp editor/play_input.cpp editor/plugins.cpp editor/plugin_input.cpp)
-    target_link_libraries(goblocks_editor PUBLIC goblocks_core goblocks_profile goblocks_history goblocks_formats goblocks_modeling goblocks_plugins goblocks_plugins_luau goblocks_renderer goblocks_tools goblocks_settings goblocks_script imgui nanosvg Luau.VM Luau.Compiler goblocks_physics goblocks_replication goblocks_characters goblocks_input goblocks_sound)
+    target_link_libraries(goblocks_editor PUBLIC goblocks_core goblocks_profile goblocks_history goblocks_formats goblocks_modeling goblocks_plugins goblocks_plugins_luau goblocks_renderer goblocks_tools goblocks_settings goblocks_script imgui nanosvg Luau.VM Luau.Compiler goblocks_physics goblocks_replication goblocks_characters goblocks_input goblocks_backpack goblocks_sound)
     target_compile_definitions(goblocks_editor PRIVATE
         GOBLOCKS_VERSION="${PROJECT_VERSION}" GOBLOCKS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
     if(NOT MSVC)
@@ -418,6 +424,14 @@ if(GOBLOCKS_BUILD_TESTS)
     target_link_libraries(test_input PRIVATE goblocks_input)
     goblocks_warnings(test_input)
     add_test(NAME input COMMAND test_input)
+    add_executable(test_backpack tests/test_backpack.cpp)
+    target_link_libraries(test_backpack PRIVATE goblocks_backpack goblocks_characters goblocks_physics)
+    goblocks_warnings(test_backpack)
+    add_test(NAME backpack COMMAND test_backpack)
+    add_executable(test_input_actions tests/test_input_actions.cpp)
+    target_link_libraries(test_input_actions PRIVATE goblocks_input)
+    goblocks_warnings(test_input_actions)
+    add_test(NAME input_actions COMMAND test_input_actions)
     add_executable(test_profile tests/test_profile.cpp)
     target_link_libraries(test_profile PRIVATE goblocks_profile)
     goblocks_warnings(test_profile)
@@ -431,6 +445,11 @@ if(GOBLOCKS_BUILD_TESTS)
     target_link_libraries(test_physics PRIVATE goblocks_physics goblocks_modeling)
     goblocks_warnings(test_physics)
     add_test(NAME physics COMMAND test_physics)
+
+    add_executable(test_animation tests/test_animation.cpp)
+    target_link_libraries(test_animation PRIVATE goblocks_animation goblocks_formats)
+    goblocks_warnings(test_animation)
+    add_test(NAME animation COMMAND test_animation)
 
     add_executable(test_plugins_luau tests/test_plugins_luau.cpp)
     target_link_libraries(test_plugins_luau PRIVATE goblocks_plugins_luau)
