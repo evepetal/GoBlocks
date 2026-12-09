@@ -21,6 +21,7 @@ void register_enums(lua_State* L);         // enums.cpp: the Enum global
 void register_instance_api(lua_State* L);  // instance_api.cpp: Instance and its methods
 void register_globals(lua_State* L);       // globals.cpp: print, task, require...
 void register_signals(lua_State* L);       // signals.cpp: RBXScriptSignal and Connection
+void register_datastore_api(lua_State* L); // datastore_api.cpp: DataStoreService methods
 // Instance methods written in Luau (WaitForChild). Needs task and warn, so
 // register_globals calls it last.
 void register_luau_methods(lua_State* L);

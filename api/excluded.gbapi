@@ -49,8 +49,8 @@ member Players.GetFriendsAsync
 member Players.BanAsync
 member Players.UnbanAsync
 
-# Cloud storage and cross-server features
-class DataStoreService
+# Cloud storage and cross-server features. DataStoreService is not here:
+# GoBlocks keeps data stores in local files (engine/datastore).
 class MemoryStoreService
 class MessagingService
 class TeleportService

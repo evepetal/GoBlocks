@@ -20,8 +20,9 @@ layers, and each layer only uses the layers below it:
   ├── engine/plugins     Studio plugins: plugin global, toolbars, Selection, ChangeHistoryService
   │        │  uses history and script
   ├── engine/script      Luau: sandboxed VM, task scheduler, instance API, data types
-  │        │  uses codec
+  │        │  uses codec and datastore
   ├── engine/codec       values leaving a script (remotes, data stores) and their JSON form
+  ├── engine/datastore   data store values in JSON files beside the place, throwaway overlay in Play
   ├── engine/history     undo and redo
   ├── engine/formats     open and save place and model files
   ├── engine/render      draws the place on the GPU (only renderer.* touches the GPU)
@@ -224,6 +225,14 @@ How it fits together:
   data stores (JSON-shaped values only, saved with `codec::to_json`).
   `push_packed` builds a fresh Luau value back. One packer serves both, so
   one test suite covers both (`docs/design/0008-value-codec.md`).
+- **Data stores.** `datastore_api.cpp` gives `DataStoreService` and
+  `DataStore` their methods. Values go through `pack.hpp` and
+  `codec::to_json` into `engine/datastore`'s `LocalStore`: one JSON file
+  per key at `<place>.gbdata/<store>/<scope>/<key>.json`. The editor gives
+  each Play VM a store whose writes go to a memory overlay, dropped on
+  Stop; a VM with no store (plugins, edit mode) refuses data store calls.
+  Each method yields until the next step, as the reference engine's do
+  (`docs/design/0009-local-data-stores.md`).
 
 ## Solid modelling (`engine/geometry`, `engine/modeling`)
 

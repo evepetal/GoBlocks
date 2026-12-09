@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -19,6 +20,7 @@
 
 #include "../engine/profile/profiler.hpp"
 #include "../engine/codec/json.hpp"
+#include "../engine/datastore/local_store.hpp"
 #include "../engine/script/local_player.hpp"
 #include "../engine/script/pack.hpp"
 #include "../engine/script/script_runner.hpp"
@@ -657,6 +659,79 @@ static void test_pack_rules() {
     CHECK(pack_case("_G.v = {[Vector3.new()] = 1}", D) == "Can't store a table with Vector3 keys in DataStore.");
 }
 
+// DataStoreService on local files: the methods, their yields, and the
+// errors scripts see. The store writes straight to files here so the test
+// can check what was saved.
+static void test_data_stores() {
+    namespace fs = std::filesystem;
+    fs::path root = fs::temp_directory_path() / "goblocks_test_script_datastore";
+    fs::remove_all(root);
+    Log log;
+    ScriptVM vm(make_place(), log.sink());
+    vm.set_timeout(0);
+
+    // Without a store (plugins, edit mode) the calls fail clearly.
+    CHECK(!vm.run_source("game:GetService('DataStoreService'):GetDataStore('x'):GetAsync('k')"));
+    CHECK(log.contains(OutputKind::Error, "only available while a place is playing"));
+
+    auto store = std::make_shared<datastore::LocalStore>(root, datastore::LocalStore::Writes::ToFiles);
+    vm.set_data_stores(store);
+    CHECK(vm.run_source(R"(
+        local service = game:GetService("DataStoreService")
+        local ds = service:GetDataStore("Players")
+        assert(ds == service:GetDataStore("Players", "global"), "one object per name and scope")
+        assert(ds:IsA("GlobalDataStore") and ds.Name == "Players")
+
+        -- Each call yields until the next step, so other threads run meanwhile.
+        local order = {}
+        task.defer(function() table.insert(order, "other") end)
+        assert(ds:GetAsync("p1") == nil)
+        table.insert(order, "after get")
+
+        ds:SetAsync("p1", {coins = 5, items = {"sword"}})
+        assert(ds:GetAsync("p1").items[1] == "sword")
+        assert(service:GetDataStore("Players", "test"):GetAsync("p1") == nil, "scopes are separate")
+        assert(ds:IncrementAsync("visits") == 1)
+        assert(ds:IncrementAsync("visits", 4) == 5)
+
+        local seen
+        local new = ds:UpdateAsync("p1", function(old, info)
+            seen = old.coins
+            old.coins += 1
+            return old
+        end)
+        assert(seen == 5 and new.coins == 6)
+        assert(ds:UpdateAsync("p1", function() return nil end) == nil, "nil cancels")
+        assert(ds:GetAsync("p1").coins == 6)
+        assert(ds:RemoveAsync("p1").coins == 6)
+        assert(ds:GetAsync("p1") == nil)
+
+        local function err(f, ...)
+            local ok, e = pcall(f, ...)
+            assert(not ok)
+            return e
+        end
+        assert(err(ds.GetAsync, ds, ""):find("101: Key name can't be empty"))
+        assert(err(ds.SetAsync, ds, string.rep("k", 51), 1):find("102: Key name exceeds"))
+        assert(err(ds.SetAsync, ds, "k", workspace):find("Can't store Instance in DataStore"))
+        assert(err(ds.SetAsync, ds, "k", string.rep("x", 4194304)):find("105:"))
+        assert(err(service.GetDataStore, service, string.rep("n", 51)):find("50 character limit"))
+        ds:SetAsync("word", "hi")
+        assert(err(ds.IncrementAsync, ds, "word"):find("not a number"))
+        assert(err(ds.UpdateAsync, ds, "k", function() task.wait() return 1 end):find("yield"))
+
+        print(table.concat(order, ","))
+    )"));
+    for (int i = 1; i <= 40; ++i) vm.step(i / 60.0);
+    CHECK(log.last_print() == "other,after get");
+    CHECK(log.contains(OutputKind::Info, "kept until Stop"));
+    std::ifstream in(store->file_of({"Players", "global", "visits"}));
+    std::string saved((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    CHECK(saved == "5");
+    if (failures) log.dump();
+    fs::remove_all(root);
+}
+
 // ---- 2. Luau files
 
 static bool run_file(const std::filesystem::path& path) {
@@ -708,6 +783,7 @@ int main(int argc, char** argv) {
     test_runner_module_requirer_stops();
     test_profile_zones();
     test_pack_rules();
+    test_data_stores();
 
     if (argc > 1) {
         std::vector<std::filesystem::path> files;

@@ -6,6 +6,7 @@
 
 #include <algorithm>
 
+#include "engine/datastore/local_store.hpp"
 #include "tools/targets.hpp"
 
 namespace goblocks::editor {
@@ -52,6 +53,12 @@ void Editor::start_play() {
                                                                    : LogLine::Info;
         log(level, std::string(text));
     });
+    // Data stores read what is saved beside the place; what scripts save
+    // while playing goes to an overlay that is dropped with the VM on Stop.
+    using datastore::LocalStore;
+    scripts_->vm().set_data_stores(std::make_shared<LocalStore>(
+        place_path_.empty() ? std::filesystem::path() : LocalStore::folder_for_place(place_path_),
+        LocalStore::Writes::ToOverlay));
     scripts_->start();
 }
 

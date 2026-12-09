@@ -472,6 +472,15 @@ class StarterPlayer : Instance service nocreate
 class StarterPlayerScripts : Instance nocreate
 class StarterCharacterScripts : Instance nocreate
 
+# ---------------------------------------------------------------- data stores
+
+# Data stores kept in local files beside the place (engine/datastore); no
+# online service. Scripts get DataStore objects from
+# DataStoreService:GetDataStore, never from Instance.new.
+class DataStoreService : Instance service nocreate
+class GlobalDataStore : Instance nocreate
+class DataStore : GlobalDataStore nocreate
+
 # ---------------------------------------------------------------- sound
 
 # Studio services for plugins (engine/plugins). They hold no saved data:

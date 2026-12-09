@@ -90,8 +90,9 @@ add_library(goblocks_script STATIC
     engine/script/script_runner.cpp
     engine/script/local_player.cpp
     engine/script/pack.cpp
+    engine/script/datastore_api.cpp
     ${GOBLOCKS_SCRIPT_TYPE_SOURCES})
-target_link_libraries(goblocks_script PUBLIC goblocks_core goblocks_codec Luau.VM Luau.Compiler PRIVATE goblocks_profile)
+target_link_libraries(goblocks_script PUBLIC goblocks_core goblocks_codec goblocks_datastore Luau.VM Luau.Compiler PRIVATE goblocks_profile)
 target_compile_definitions(goblocks_script PRIVATE GOBLOCKS_VERSION="${PROJECT_VERSION}")
 if(MSVC)
     target_compile_options(goblocks_script PRIVATE /W4)
@@ -168,6 +169,16 @@ else()
     target_compile_options(goblocks_codec PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 goblocks_warnings(goblocks_codec)
+
+# Data store values in local files beside the place, with a throwaway
+# overlay for Play. No Luau: engine/script/datastore_api.cpp binds it.
+add_library(goblocks_datastore STATIC engine/datastore/local_store.cpp)
+if(MSVC)
+    target_compile_options(goblocks_datastore PRIVATE /W4)
+else()
+    target_compile_options(goblocks_datastore PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+goblocks_warnings(goblocks_datastore)
 
 # The frame profiler: named zones per frame for the editor's Profiler panel.
 # No dependencies, so any module may mark zones.
@@ -351,6 +362,10 @@ if(GOBLOCKS_BUILD_TESTS)
     target_link_libraries(test_codec PRIVATE goblocks_codec)
     goblocks_warnings(test_codec)
     add_test(NAME codec COMMAND test_codec)
+    add_executable(test_datastore tests/test_datastore.cpp)
+    target_link_libraries(test_datastore PRIVATE goblocks_datastore)
+    goblocks_warnings(test_datastore)
+    add_test(NAME datastore COMMAND test_datastore)
     add_executable(test_profile tests/test_profile.cpp)
     target_link_libraries(test_profile PRIVATE goblocks_profile)
     goblocks_warnings(test_profile)

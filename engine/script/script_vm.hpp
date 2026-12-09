@@ -23,6 +23,10 @@
 
 struct lua_State;
 
+namespace goblocks::datastore {
+class LocalStore;
+}
+
 namespace goblocks::script {
 
 // What print, warn and script errors write to. The editor routes these to the
@@ -122,6 +126,12 @@ public:
     void set_context(void* context) { context_ = context; }
     void* context() const { return context_; }
 
+    // Where DataStoreService reads and saves values (engine/datastore). The
+    // editor gives a Play VM one that writes to a throwaway overlay. With
+    // none (plugins, the edit-mode command bar), data store calls fail.
+    void set_data_stores(std::shared_ptr<datastore::LocalStore> stores) { data_stores_ = std::move(stores); }
+    datastore::LocalStore* data_stores() const { return data_stores_.get(); }
+
     // How many event handlers are running inside one another (signals.cpp
     // limits it).
     int event_depth() const { return event_depth_; }
@@ -154,6 +164,7 @@ private:
     std::shared_ptr<int> alive_ = std::make_shared<int>(0);
     std::map<std::string, std::map<std::string, EventPusher, std::less<>>, std::less<>> class_events_;
     void* context_ = nullptr;
+    std::shared_ptr<datastore::LocalStore> data_stores_;
     int event_depth_ = 0;
     struct Tracked {
         RunId run;

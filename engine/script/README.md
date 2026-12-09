@@ -13,6 +13,7 @@ task scheduler, the instance API, the globals and the data types
 | `globals.cpp`, `enums.cpp`, `values.cpp` | Script globals, `Enum`, and turning engine values into Luau values and back. |
 | `types/` | One file per data type (`vector3.cpp`, `cframe.cpp`, ...), registered by `types/register.cpp`. A new file goes on the `GOBLOCKS_SCRIPT_TYPE_SOURCES` list in the root CMakeLists.txt, which also keeps these files out of unity batches. |
 | `pack.hpp/.cpp` | Luau values in and out of `codec::Packed`, with the rules for remote arguments and data stores. |
+| `datastore_api.cpp` | `DataStoreService` and `DataStore` methods, saving through `engine/datastore`. |
 | `luau_util.hpp/.cpp` | Helpers every binding uses: typed userdata, metatables, turning C++ errors into Luau errors. |
 | `tags.hpp` | One userdata tag per engine type, so a type check is one integer compare. |
 
@@ -21,9 +22,9 @@ task scheduler, the instance API, the globals and the data types
 - Its interface is `script_vm.hpp`, `scheduler.hpp` and `script_runner.hpp`, plus the
   headers plugins need to expose their own objects to Luau the same way
   scripts see them: `bindings.hpp`, `luau_util.hpp`, `signals.hpp`,
-  `tags.hpp`, `types/types.hpp`, and `pack.hpp` for the future remote and data store code. These are the only headers other modules may include (the
+  `tags.hpp`, `types/types.hpp`, and `pack.hpp` for the future remote code. These are the only headers other modules may include (the
   `public` line in `modules.txt`). Everything else here is private.
-- Uses `engine/core`, `engine/profile` (script zones from `debug.profilebegin`), `engine/codec` (packed values) and Luau (`modules.txt`).
+- Uses `engine/core`, `engine/profile` (script zones from `debug.profilebegin`), `engine/codec` (packed values), `engine/datastore` (data store files) and Luau (`modules.txt`).
 - One thread only: a `ScriptVM` lives on the engine's main loop. The
   editor creates one when Play starts and drops it when Play stops, so no
   script state leaks into editing.
