@@ -60,6 +60,11 @@ std::string value_bytes(const Value& v) {
             } else if constexpr (std::is_same_v<X, EnumValue>) {
                 w.str(x.enum_name ? x.enum_name : "");
                 w.i32(x.value);
+            } else if constexpr (std::is_same_v<X, NumberRange>) { w.f32(x.min); w.f32(x.max); }
+            else if constexpr (std::is_same_v<X, NumberSequence>) {
+                for (const auto& k : x.keys) { w.f32(k.time); w.f32(k.value); w.f32(k.envelope); }
+            } else if constexpr (std::is_same_v<X, ColorSequence>) {
+                for (const auto& k : x.keys) { w.f32(k.time); w.f32(k.value.r); w.f32(k.value.g); w.f32(k.value.b); }
             }
         },
         v);
@@ -130,6 +135,28 @@ std::optional<Value> read_value(T type, const char* enum_name, std::string_view 
                 v = EnumValue{info->name, value};
                 break;
             }
+            case T::NumberRange: { float a = r.f32(); v = NumberRange{a, r.f32()}; break; }
+            // Sequences fill the whole value, keypoint after keypoint.
+            case T::NumberSequence: {
+                NumberSequence q;
+                while (!r.done()) {
+                    float t = r.f32(), val = r.f32();
+                    q.keys.push_back({t, val, r.f32()});
+                }
+                if (!keypoints_valid(q)) return std::nullopt;
+                v = std::move(q);
+                break;
+            }
+            case T::ColorSequence: {
+                ColorSequence q;
+                while (!r.done()) {
+                    float t = r.f32(), cr = r.f32(), cg = r.f32();
+                    q.keys.push_back({t, {cr, cg, r.f32()}});
+                }
+                if (!keypoints_valid(q)) return std::nullopt;
+                v = std::move(q);
+                break;
+            }
             case T::Ref: return std::nullopt;
         }
         if (!r.done()) return std::nullopt;  // trailing bytes: not this type
@@ -167,6 +194,7 @@ T attribute_type(const Value& v) {
 std::optional<T> tag_type(std::string_view tag) {
     static const T kAll[] = {T::Bool, T::BrickColor, T::CFrame, T::Color3, T::Content, T::Double, T::Faces,
                              T::Float, T::Int, T::PhysicalProperties, T::Rect, T::Source, T::String,
+                             T::NumberRange, T::NumberSequence, T::ColorSequence,
                              T::UDim, T::UDim2, T::Vector2, T::Vector3, T::Ref, T::Enum};
     for (T t : kAll)
         if (tag == type_tag(t)) return t;

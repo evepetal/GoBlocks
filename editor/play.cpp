@@ -113,6 +113,7 @@ void Editor::start_play() {
     // Touched and TouchEnded come from the server's physics. The client
     // has no physics yet, so its parts' touch events never fire.
     script::set_touch_events(server_scripts_->vm(), physics_->touched(), physics_->touch_ended());
+    server_scripts_->vm().set_particle_hooks(particle_hooks());
     server_scripts_->start();
     // The player's character joins the server world before the client world
     // is copied from it. Jointed, the smooth-bending rig, is the default
@@ -144,6 +145,7 @@ void Editor::start_play() {
         // The server learns who sent it: the client's own player.
         remote_bus_->send_to_server(to_bus(std::move(call), client_player_.lock()));
     });
+    client_scripts_->vm().set_particle_hooks(particle_hooks());
     client_scripts_->start();
     show_server_ = false;
     game_ = client;
@@ -234,6 +236,23 @@ void Editor::add_awake_parts(const tools::ViewInfo& view, tools::Overlay& out) {
         Instance* shown = show_server_ ? awake[i] : replicator_->client_twin(*awake[i]);
         if (shown) tools::draw_box({tools::part_cframe(*shown), tools::part_size(*shown)}, view, kAwakeColor, 1.0f, out);
     }
+}
+
+const Instance* Editor::shown_twin(Instance& inst) const {
+    if (!replicator_) return &inst;
+    const Instance* root = &inst;
+    while (root->parent()) root = root->parent();
+    if (root == game_.get()) return &inst;
+    return show_server_ ? replicator_->server_twin(inst) : replicator_->client_twin(inst);
+}
+
+script::ScriptVM::ParticleHooks Editor::particle_hooks() {
+    return {[this](Instance& emitter, int count) {
+                if (const Instance* shown = shown_twin(emitter)) particles_.emit(shown, count);
+            },
+            [this](Instance& emitter) {
+                if (const Instance* shown = shown_twin(emitter)) particles_.clear(shown);
+            }};
 }
 
 }  // namespace goblocks::editor

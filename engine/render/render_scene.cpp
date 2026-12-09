@@ -115,6 +115,8 @@ void RenderScene::detach() {
     workspace_.reset();
     operations_.clear();
     skinned_.clear();
+    emitters_.clear();
+    emitter_draws_.clear();
     meshes_ = MeshCache{};
     all_ = {};
     lists_dirty_ = false;
@@ -152,6 +154,7 @@ void RenderScene::watch_one(const Instance& node) {
     e.alive = node.shared_from_this();
     e.is_operation = node.is_a("PartOperation");
     if (e.is_operation) operations_.insert(id);
+    if (node.is_a("ParticleEmitter")) emitters_.insert(id);
     Instance& n = const_cast<Instance&>(node);
     // A SpecialMesh changes how its parent part is drawn, so a change to
     // one (or its arrival) re-reads the part too.
@@ -198,6 +201,7 @@ void RenderScene::forget_subtree(const Instance& root) {
         if (e.is_operation || e.draw.mesh) meshes_.forget(&node);
         operations_.erase(id);
         skinned_.erase(id);
+        emitters_.erase(id);
         e = Entry{};
         grid_.remove(id);
         dirty_.erase(id);
@@ -236,6 +240,12 @@ void RenderScene::update() {
         if (read_skin_pose(*e.instance, &e.draw)) lists_dirty_ = true;
     }
     if (lists_dirty_) rebuild_lists();
+    emitter_draws_.clear();
+    for (uint32_t id : emitters_) {
+        const Entry& e = entries_[id];
+        EmitterDraw d;
+        if (e.instance && !e.alive.expired() && read_emitter(*e.instance, &d)) emitter_draws_.push_back(std::move(d));
+    }
 }
 
 void RenderScene::refresh(uint32_t id) {

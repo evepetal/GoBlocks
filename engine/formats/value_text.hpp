@@ -30,6 +30,17 @@ std::optional<Value> decode_property(const XmlNode& element, const api::PropInfo
 XmlNode encode_attribute(const std::string& name, const Value& value);
 std::optional<Value> decode_attribute(const XmlNode& element);
 
+// Range and sequence text as Roblox XML files write it, also used by the
+// native XML form: "min max" for a range, "time value envelope" per
+// NumberSequence keypoint, "time r g b 0" per ColorSequence keypoint.
+// Sequences give nothing unless the keypoints are at least two, in time
+// order, from 0 to 1.
+std::optional<NumberRange> parse_number_range(std::string_view text);
+std::optional<NumberSequence> parse_number_sequence(std::string_view text);
+std::optional<ColorSequence> parse_color_sequence(std::string_view text);
+bool keypoints_valid(const NumberSequence& q);
+bool keypoints_valid(const ColorSequence& q);
+
 // Number formatting shared with the Roblox importer: shortest text that
 // reads back to exactly the same float or double.
 std::string format_number(double v);

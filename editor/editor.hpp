@@ -200,6 +200,9 @@ private:
     render::SceneParts casters_;    // parts in the sun's shadow map view, likewise
     int view_width_ = 0, view_height_ = 0;  // pixels, set while drawing the panel
     float view_scale_ = 1;                   // output pixels per GUI pixel (display density)
+    render::ParticleSystem particles_;      // ParticleEmitter particles, stepped in Edit and Play
+    std::vector<render::ParticleQuad> particle_quads_;  // this frame's, reused
+    Uint64 particle_ticks_ = 0;             // when particles last stepped
     gui::GuiDrawList gui_;                  // this frame's on-screen interface
     std::vector<gui::WorldGui> world_gui_;  // this frame's BillboardGuis and SurfaceGuis
     gui::TextEngine gui_text_;              // its font and glyph atlas, kept between frames
@@ -298,6 +301,12 @@ private:
     // whether it has been pointed behind the character yet.
     characters::FollowCamera follow_camera_;
     bool following_ = false;
+    // The copy of inst in the world being shown: inst itself, or its twin
+    // in the other Play world (nullptr when it has none). For Emit and
+    // Clear called from the world that is not shown.
+    const Instance* shown_twin(Instance& inst) const;
+    // Lets Play's scripts reach particles_ (ParticleEmitter Emit, Clear).
+    script::ScriptVM::ParticleHooks particle_hooks();
     // Switches the shown world between client and server while playing.
     void show_play_side(bool server);
     // The runner of the world being shown, for the command bar.

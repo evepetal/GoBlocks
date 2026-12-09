@@ -2,6 +2,7 @@
 // properties differ from their defaults.
 #include "value.hpp"
 
+#include <algorithm>
 #include <cmath>
 
 namespace goblocks {
@@ -35,6 +36,16 @@ bool values_equal(const Value& a, const Value& b, double tolerance) {
                                x->elasticity == y->elasticity));
             else if constexpr (std::is_same_v<X, EnumValue>) return x.value == y.value;
             else if constexpr (std::is_same_v<X, InstanceRef>) return x.get() == y.get();  // freed == nil
+            else if constexpr (std::is_same_v<X, NumberRange>) return x.min == y.min && x.max == y.max;
+            else if constexpr (std::is_same_v<X, NumberSequence>)
+                return std::equal(x.keys.begin(), x.keys.end(), y.keys.begin(), y.keys.end(), [](auto& k, auto& l) {
+                    return k.time == l.time && k.value == l.value && k.envelope == l.envelope;
+                });
+            else if constexpr (std::is_same_v<X, ColorSequence>)
+                return std::equal(x.keys.begin(), x.keys.end(), y.keys.begin(), y.keys.end(), [](auto& k, auto& l) {
+                    return k.time == l.time && k.value.r == l.value.r && k.value.g == l.value.g &&
+                           k.value.b == l.value.b;
+                });
             else return false;
         },
         a);

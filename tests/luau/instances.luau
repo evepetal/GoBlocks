@@ -28,6 +28,18 @@ part.Material = Enum.Material.Neon.Value
 assert(part.Material.Name == "Neon")
 part.Transparency = 0.5
 assert(part.Transparency == 0.5)
+local emitter = Instance.new("ParticleEmitter")
+assert(emitter.Lifetime == NumberRange.new(5, 10) and emitter.Size.Keypoints[2].Value == 1)
+emitter.Speed = NumberRange.new(2, 4)
+assert(emitter.Speed.Min == 2 and emitter.Speed.Max == 4)
+emitter.Size = NumberSequence.new(1, 3)
+assert(emitter.Size.Keypoints[1].Value == 1 and emitter.Size.Keypoints[2].Value == 3)
+emitter.Color = ColorSequence.new(Color3.new(1, 0, 0))
+assert(emitter.Color.Keypoints[2].Value == Color3.new(1, 0, 0))
+assert(not pcall(function() emitter.Size = 5 end))
+emitter:Emit(5)  -- no renderer in this test: Emit and Clear do nothing, without error
+emitter:Emit()
+emitter:Clear()
 
 -- Errors use the familiar wording.
 local ok, err = pcall(function() return part.Bogus end)

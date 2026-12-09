@@ -34,6 +34,9 @@ void push_value(lua_State* L, const Value& v) {
             }
             else if constexpr (std::is_same_v<X, EnumValue>) push_enum_item(L, x.enum_name, x.value);
             else if constexpr (std::is_same_v<X, InstanceRef>) push_instance(L, x.get());
+            else if constexpr (std::is_same_v<X, NumberRange>) push_udata(L, kTagNumberRange, x);
+            else if constexpr (std::is_same_v<X, NumberSequence>) push_udata(L, kTagNumberSequence, x);
+            else if constexpr (std::is_same_v<X, ColorSequence>) push_udata(L, kTagColorSequence, x);
             else static_assert(sizeof(X) == 0, "push_value: add the new Value type here");
         },
         v);
@@ -97,6 +100,15 @@ Value to_property_value(lua_State* L, int idx, const api::PropInfo& p) {
         case T::Faces:
             if (lua_userdatatag(L, idx) != kTagFaces) mismatch(L, idx, p, "Faces");
             return check_faces(L, idx);
+        case T::NumberRange:
+            if (lua_userdatatag(L, idx) != kTagNumberRange) mismatch(L, idx, p, "NumberRange");
+            return check_udata<NumberRange>(L, idx, kTagNumberRange, "NumberRange");
+        case T::NumberSequence:
+            if (lua_userdatatag(L, idx) != kTagNumberSequence) mismatch(L, idx, p, "NumberSequence");
+            return check_udata<NumberSequence>(L, idx, kTagNumberSequence, "NumberSequence");
+        case T::ColorSequence:
+            if (lua_userdatatag(L, idx) != kTagColorSequence) mismatch(L, idx, p, "ColorSequence");
+            return check_udata<ColorSequence>(L, idx, kTagColorSequence, "ColorSequence");
         case T::PhysicalProperties:
             if (t == LUA_TNIL) return std::optional<PhysicalProperties>{};
             if (lua_userdatatag(L, idx) != kTagPhysicalProperties) mismatch(L, idx, p, "PhysicalProperties");

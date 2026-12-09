@@ -15,6 +15,7 @@ panel (`editor/viewport.cpp`) feeds it input and shows what it draws.
 | `scene.hpp/.cpp` | Reads the place into `PartDraw` lists. With `render_scene.*`, the only files that touch instances. Start here. |
 | `render_scene.hpp/.cpp` | Keeps the parts between frames, re-reading only what changed, and culls them to the camera through a spatial grid. |
 | `frustum.hpp` | The camera's six view planes and the box test used for culling. |
+| `particles.hpp/.cpp` | ParticleEmitter particles: spawning, moving and ageing them, and the quads to draw. No GPU, no instances. |
 | `shadows.hpp/.cpp` | Where the sun's shadow map looks: fitted around the camera's view, snapped to texels. |
 | `renderer.hpp/.cpp` | The SDL GPU code: pipelines, meshes, draw order. With `post_effects.*`, the only files that touch SDL. |
 | `post_effects.hpp/.cpp` | The post-effect passes after the scene: bloom, blur, depth of field, sun rays and colour correction, into the picture the editor shows. Public only because `renderer.hpp` holds it; nothing outside the renderer calls it. |
@@ -25,7 +26,7 @@ panel (`editor/viewport.cpp`) feeds it input and shows what it draws.
 
 ## Rules
 
-- Its interface is `scene.hpp`, `renderer.hpp`, `camera.hpp`, `render_math.hpp`, `render_scene.hpp`, `frustum.hpp`, `shadows.hpp` and `post_effects.hpp`: the only headers other modules may include (the `public` line in `modules.txt`). Everything else here is private and can change freely.
+- Its interface is `scene.hpp`, `renderer.hpp`, `camera.hpp`, `render_math.hpp`, `render_scene.hpp`, `frustum.hpp`, `shadows.hpp`, `post_effects.hpp` and `particles.hpp`: the only headers other modules may include (the `public` line in `modules.txt`). Everything else here is private and can change freely.
 - Uses `engine/core`, `engine/geometry` (part shape meshes),
   `engine/modeling` (union meshes), `engine/characters` (Jointed body
   skins) and `engine/gui` (the interface's rectangles), plus SDL3 in `renderer.*` and `post_effects.*` only
@@ -33,7 +34,8 @@ panel (`editor/viewport.cpp`) feeds it input and shows what it draws.
 - All art is procedural and original: no texture files.
 - Tests: `tests/test_camera.cpp`, `tests/test_scene.cpp`,
   `tests/test_render_scene.cpp` (follows the tree; culling keeps exactly
-  what a part-by-part test keeps), and
+  what a part-by-part test keeps), `tests/test_particles.cpp` (spawning,
+  motion, shapes, quads), and
   `tests/test_render.cpp` (draws offscreen and checks pixels; skipped
   without a Vulkan driver).
 - How it fits together, and where to make common changes, is in
@@ -83,6 +85,21 @@ reasons: `docs/design/0007-skinned-mesh-rendering.md`.
   is parented, so this does not happen today).
 - Skinned parts are culled with their box grown by `kSkinBoundsPad`
   (1 stud), since a bent body reaches a little outside its parts.
+
+## Particles (ParticleEmitter)
+
+`RenderScene` lists every ParticleEmitter under a part or attachment as an
+`EmitterDraw` each update. The editor steps one `ParticleSystem` with them
+every frame, in Edit and Play (a paused Play freezes them), and passes the
+quads to the renderer. Scripts' `Emit` and `Clear` reach it through
+`ScriptVM::ParticleHooks`. Rules, formulas and what is not drawn yet
+(textures, flipbooks, Squash, LightInfluence, wind): design note
+`docs/design/0020-particle-emitters.md`.
+
+- Particles are sorted among themselves and drawn after transparent
+  parts, not interleaved with them.
+- Sphere, Cylinder and Disc shapes and the Drag formula are our reading of
+  the Creator Hub, not checked against Studio.
 
 ## Known costs
 

@@ -127,6 +127,7 @@ int main() {
     const gui::GlyphAtlas* gui_atlas_override = nullptr;  // its letters
     const gui::ImageCache* gui_images_override = nullptr;  // and images
     const std::vector<gui::WorldGui>* world_gui_override = nullptr;  // BillboardGuis and SurfaceGuis
+    const std::vector<ParticleQuad>* particles_override = nullptr;  // particles to draw
     auto draw = [&](Instance& workspace) {
         // Through the same path as the editor: a render scene, culled to the camera.
         RenderScene scene;
@@ -148,6 +149,7 @@ int main() {
         frame.gui_images = gui_images_override;
         frame.world_gui = world_gui_override;
         frame.gui_scale = 2;
+        frame.particles = particles_override;
 
         SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(device);
         SDL_GPUTexture* image = renderer.render(cmd, kWidth, kHeight, frame);
@@ -565,6 +567,20 @@ int main() {
                 std::fclose(f);
             }
         }
+    }
+
+    // A particle: one green quad 10 studs in front of the camera, facing it.
+    {
+        const Vec3 p{0, 14, 20};
+        const Vec3 r = camera.right_vector() * 3, u = camera.up_vector() * 3;
+        const std::vector<ParticleQuad> quads{
+            {{p.x, p.y, p.z}, 0, {r.x, r.y, r.z}, 0, {u.x, u.y, u.z}, 0, {0, 1, 0, 1}}};
+        particles_override = &quads;
+        rgba = draw(*ws);
+        particles_override = nullptr;
+        const Pixel g = at(p);
+        std::fprintf(stderr, "particle %d %d %d\n", g.r, g.g, g.b);
+        CHECK(g.g > 200 && g.r < 60 && g.b < 60);
     }
 
     renderer.release();

@@ -8,6 +8,7 @@
 add_library(goblocks_render STATIC
     camera.cpp
     materials.cpp
+    particles.cpp
     render_scene.cpp
     scene.cpp
     shadows.cpp)
@@ -37,7 +38,9 @@ if(GOBLOCKS_BUILD_EDITOR)
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/post_down.frag
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/post_up.frag
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/sun_rays.frag
-        ${CMAKE_CURRENT_SOURCE_DIR}/shaders/composite.frag)
+        ${CMAKE_CURRENT_SOURCE_DIR}/shaders/composite.frag
+        ${CMAKE_CURRENT_SOURCE_DIR}/shaders/particle.vert
+        ${CMAKE_CURRENT_SOURCE_DIR}/shaders/particle.frag)
     goblocks_warnings(goblocks_renderer)
     if(NOT MSVC)
         target_compile_options(goblocks_renderer PRIVATE -Wall -Wextra)

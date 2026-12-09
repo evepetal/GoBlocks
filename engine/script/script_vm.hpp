@@ -152,6 +152,17 @@ public:
     // With none (the client, plugins), LoadCharacter fails.
     std::function<void(Instance& player)>& character_loader() { return character_loader_; }
 
+    // ParticleEmitter:Emit and :Clear reach the drawn particles through
+    // these, since the particles live in engine/render, which this module
+    // cannot include. The editor sets them on Play's VMs; without them the
+    // calls do nothing (tests, plugins, the command bar).
+    struct ParticleHooks {
+        std::function<void(Instance& emitter, int count)> emit;
+        std::function<void(Instance& emitter)> clear;
+    };
+    void set_particle_hooks(ParticleHooks hooks) { particle_hooks_ = std::move(hooks); }
+    const ParticleHooks& particle_hooks() const { return particle_hooks_; }
+
     // RemoteEvent state: the sink, the side, and each remote's event
     // signals. Made by remotes.cpp on first use.
     std::shared_ptr<RemoteState>& remote_state() { return remote_state_; }
@@ -220,6 +231,7 @@ private:
     RunId next_run_ = 1;
     std::shared_ptr<Instance> game_;
     OutputSink sink_;
+    ParticleHooks particle_hooks_;
     VMLimits limits_;
     size_t memory_used_ = 0;
     lua_State* L_ = nullptr;

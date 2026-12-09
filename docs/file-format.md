@@ -154,6 +154,9 @@ property's type as `api/classes.gbapi` spells it. Text values:
 | `BrickColor` | the colour number |
 | `Faces` | face names separated by spaces, from `Right Top Back Left Bottom Front`; empty for none |
 | `PhysicalProperties` | `default`, or `density friction elasticity frictionWeight elasticityWeight` |
+| `NumberRange` | `min max` |
+| `NumberSequence` | `time value envelope` per keypoint; at least two keypoints, times in order from 0 to 1 |
+| `ColorSequence` | `time r g b 0` per keypoint (the trailing 0 is an unused envelope, as Roblox files write it); same keypoint rules |
 | `Enum` | the item name (`Neon`); a number when the item has no name in the database |
 | `Ref` | the target's ID; `null` for none (empty references are normally left out) |
 
@@ -272,6 +275,9 @@ bytes:
 | `Faces` | `u8` mask |
 | `CFrame` | position as 3 `f32`, then the 9 rotation `f32`s, row by row |
 | `PhysicalProperties` | `u8` 0 for default, or 1 followed by 5 `f32`: density, friction, elasticity, friction weight, elasticity weight |
+| `NumberRange` | 2 `f32`: min, max |
+| `NumberSequence` | 3 `f32` per keypoint (time, value, envelope), filling the value |
+| `ColorSequence` | 4 `f32` per keypoint (time, r, g, b), filling the value |
 | `Enum` | enum name (string), then `i32` value |
 | `Ref` | the target's 16-byte ID; an empty reference is not written |
 

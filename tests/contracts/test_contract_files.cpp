@@ -41,6 +41,9 @@ static Value non_default(const api::PropInfo& p, const Reflection& r) {
     case api::ValueType::UDim2: return UDim2{{0.5f, 3}, {0.25f, 4}};
     case api::ValueType::Rect: return Rect{{1, 2}, {3, 4}};
     case api::ValueType::Faces: return Faces{0b000101};
+    case api::ValueType::NumberRange: return NumberRange{1.5f, 2.5f};
+    case api::ValueType::NumberSequence: return NumberSequence{{{0, 1, 0.5f}, {0.25f, 2, 0}, {1, 3, 0}}};
+    case api::ValueType::ColorSequence: return ColorSequence{{{0, {1, 0, 0}}, {0.5f, {0, 1, 0}}, {1, {0, 0, 1}}}};
     case api::ValueType::PhysicalProperties:
         return std::optional<PhysicalProperties>(PhysicalProperties{1.5f, 0.4f, 0.2f, 1, 1});
     case api::ValueType::Enum: {

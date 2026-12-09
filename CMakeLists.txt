@@ -364,7 +364,7 @@ if(GOBLOCKS_BUILD_TESTS)
     goblocks_warnings(test_gui)
     add_test(NAME gui COMMAND test_gui)
 
-    foreach(t camera scene render_scene)
+    foreach(t camera scene render_scene particles)
         add_executable(test_${t} tests/test_${t}.cpp)
         target_link_libraries(test_${t} PRIVATE goblocks_render)
         goblocks_warnings(test_${t})
