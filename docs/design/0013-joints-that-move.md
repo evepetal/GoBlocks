@@ -1,6 +1,6 @@
-# 0013: Joints that move: hinges, ball sockets, rods, ropes and springs
+# 0013: Joints that move: hinges, ball sockets, rods, ropes, springs and sliders
 
-- **Status:** Accepted; steps 1 and 2 built in the pull request that marks it Accepted
+- **Status:** Accepted; steps 1 to 3 built (see Steps)
 - **Module:** `engine/physics`, with new classes in `api/classes.gbapi`
 - **Pull request:** the one that adds this note (the note only, no code)
 
@@ -135,8 +135,27 @@ classes survive both file formats.
    from the Studio probe (`studio-probes/results/class-defaults.md`).
 2. The five joints in `engine/physics/constraints.cpp`, as above, with
    Active and the Current values. Steps 1 and 2 went in together.
-3. The hinge's motor and servo (ActuatorType), then the other classes in
-   the order under Choices made.
+3. The hinge's motor and servo (ActuatorType), PrismaticConstraint (Jolt's
+   `SliderConstraint`, with the same limits trick and motor), RigidConstraint
+   (Jolt's `FixedConstraint`) and NoCollisionConstraint (a pair list in the
+   contact rules). Built in its own pull request.
+4. Still to build: CylindricalConstraint, TorsionSpringConstraint,
+   UniversalConstraint, PlaneConstraint, the rope's winch, the rod's angle
+   limits, and restitution at limits.
+
+Step 3's choices, each unverified against Studio:
+
+- **Motor**: Jolt's velocity motor at AngularVelocity (or Velocity), with
+  MotorMaxTorque (or MotorMaxForce) as its cap. MotorMaxAcceleration is
+  stored and ignored.
+- **Servo**: the same velocity motor; before each step its speed is set to
+  Responsiveness × the distance left, capped by AngularSpeed (or Speed),
+  with ServoMaxTorque (or ServoMaxForce). A hinge without limits turns the
+  short way round. SoftlockServoUponReachingTarget is ignored.
+- **CurrentPosition** is how far Attachment1 sits along Attachment0's X.
+- **RigidConstraint** ties two bodies with a fixed constraint; it does not
+  merge them into one assembly as a weld does.
+- **NoCollisionConstraint** stops the pair colliding but not touching.
 
 ## Open questions
 

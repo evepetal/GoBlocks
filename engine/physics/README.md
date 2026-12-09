@@ -10,7 +10,7 @@ assemblies move, and anchored parts stay static.
 | `physics_world.hpp` | The `PhysicsWorld` class: edit and run modes, `step(dt)`, PreSimulation and PostSimulation, Touched and TouchEnded signals, sleep and `wake`. Start here. |
 | `physics_world.cpp` | Watching the tree, regrouping parts into bodies, applying edits, writing results back. |
 | `assemblies.*` | Which parts are welded together and which is the root. No Jolt. |
-| `constraints.*` | Joints that move (HingeConstraint, BallSocketConstraint, RodConstraint, RopeConstraint, SpringConstraint): one instance to Jolt constraints, and the spring's force. Design note 0013. |
+| `constraints.*` | Joints that move (Hinge, BallSocket, Rod, Rope, Spring, Prismatic and Rigid constraints): one instance to Jolt constraints, the spring's force and the servos' speed. NoCollisionConstraint is a pair list in `ContactRules` (`jolt_glue.hpp`). Design note 0013. |
 | `body_builder.*` | One assembly's Jolt shape, mass, centre of mass and inertia. |
 | `part_shapes.*` | One part's collision shape, including unions and MeshParts by CollisionFidelity. |
 | `materials.*` | Per-material density, friction and elasticity. |

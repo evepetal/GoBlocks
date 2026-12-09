@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <set>
 #include <thread>
 #include <unordered_map>
@@ -107,20 +108,23 @@ struct PhysicsWorld::Impl {
         bool active = false;
     };
 
-    // Adds each force spring's pull before every 240 Hz step. Jolt calls
-    // it from inside Update, while the main thread waits, so it may read
-    // the world's maps; it touches only the springs' own bodies.
-    struct SpringListener : JPH::PhysicsStepListener {
+    // Before every 240 Hz step, adds each force spring's pull and sets
+    // each servo's speed. Jolt calls it from inside Update, while the main
+    // thread waits, so it may read the world's maps; it touches only the
+    // joints' own bodies and constraints.
+    struct DriveListener : JPH::PhysicsStepListener {
         Impl* impl = nullptr;
         void OnStep(const JPH::PhysicsStepListenerContext& context) override {
             const JPH::BodyLockInterfaceNoLock& lock = context.mPhysicsSystem->GetBodyLockInterfaceNoLock();
-            for (Instance* joint : impl->force_springs) {
-                const MovingJointState& s = impl->moving_states.at(joint);
+            for (Instance* joint : impl->driven) {
+                MovingJointState& s = impl->moving_states.at(joint);
                 JPH::Body* b0 = lock.TryGetBody(s.body0->id);
                 JPH::Body* b1 = lock.TryGetBody(s.body1->id);
-                // Both share one island through the spring's distance
-                // constraint, so asleep means both are.
-                if (b0 && b1 && (b0->IsActive() || b1->IsActive())) add_spring_force(s.built, *b0, *b1);
+                // The joint puts both bodies in one island, so asleep
+                // means both are.
+                if (!b0 || !b1 || !(b0->IsActive() || b1->IsActive())) continue;
+                if (s.built.force_spring) add_spring_force(s.built, *b0, *b1);
+                drive_servo(s.kind, s.built);
             }
         }
     };
@@ -172,8 +176,8 @@ struct PhysicsWorld::Impl {
         settings.mPointVelocitySleepThreshold = 0.33f;
         system.SetPhysicsSettings(settings);
         update_gravity();
-        spring_listener.impl = this;
-        system.AddStepListener(&spring_listener);
+        drive_listener.impl = this;
+        system.AddStepListener(&drive_listener);
         watch(*workspace);
     }
 
@@ -211,6 +215,7 @@ struct PhysicsWorld::Impl {
         }
         if (is_joint(inst)) dirty_joints.insert(&inst);
         if (joint_kind(inst) != JointKind::None) dirty_moving.insert(&inst);
+        if (inst.is_a("NoCollisionConstraint")) dirty_apart.insert(&inst);
         mark_moving_joints_of(&inst);  // an attachment arriving
         for (const auto& child : inst.children()) watch(*child);
     }
@@ -229,12 +234,17 @@ struct PhysicsWorld::Impl {
             }
             seeds.erase(&inst);
             mark_joints_of(&inst);
+            // A pair kept apart forgets the part, so a new part at the
+            // same address is not kept apart by mistake.
+            for (auto& [c, pair] : apart_of)
+                if (pair.first == &inst || pair.second == &inst) dirty_apart.insert(c);
             pending_moves.erase(&inst);
             pending_linear.erase(&inst);
             pending_angular.erase(&inst);
         }
         if (is_joint(inst)) dirty_joints.insert(&inst);  // processed as removed
         if (moving_states.count(&inst)) dirty_moving.insert(&inst);
+        if (apart_of.count(&inst)) dirty_apart.insert(&inst);
         mark_moving_joints_of(&inst);  // an attachment leaving
         watched.erase(it);  // last: may release the instance
     }
@@ -301,6 +311,7 @@ struct PhysicsWorld::Impl {
         }
         if (!is_part) {
             if (!joint_looks_only(prop) && moving_states.count(&inst)) dirty_moving.insert(&inst);
+            if (changes_joint(prop) && inst.is_a("NoCollisionConstraint")) dirty_apart.insert(&inst);
             return;
         }
         if (prop == "Position" || prop == "Orientation") {
@@ -440,7 +451,7 @@ struct PhysicsWorld::Impl {
         MovingJointState& s = it->second;
         for (auto& c : s.built.constraints) system.RemoveConstraint(c.GetPtr());
         s.built = {};
-        force_springs.erase(joint);
+        driven.erase(joint);
         for (BodyRecord* b : {s.body0, s.body1})
             if (b) {
                 b->moving_joints.erase(joint);
@@ -514,7 +525,7 @@ struct PhysicsWorld::Impl {
             s.built = build_joint(*joint, s.kind, at0, at1, *b0, *b1);
             if (s.built.constraints.empty()) continue;
             for (auto& c : s.built.constraints) system.AddConstraint(c.GetPtr());
-            if (s.built.force_spring) force_springs.insert(joint);
+            if (s.built.force_spring || s.built.servo) driven.insert(joint);
             s.body0 = r0;
             s.body1 = r1;
             s.active = true;
@@ -537,6 +548,33 @@ struct PhysicsWorld::Impl {
         const JPH::Body* b0 = lock.TryGetBody(s.body0->id);
         const JPH::Body* b1 = lock.TryGetBody(s.body1->id);
         if (b0 && b1) write(*joint, prop, current_value(s.kind, s.built, *b0, *b1));
+    }
+
+    // Brings NoCollisionConstraints up to date. Jolt keeps contacts it has
+    // already found, so both parts of a changed pair are rebuilt.
+    void process_apart() {
+        if (dirty_apart.empty()) return;
+        std::unordered_set<Instance*> work;
+        work.swap(dirty_apart);
+        for (Instance* c : work) {
+            if (auto old = apart_of.find(c); old != apart_of.end()) {
+                if (--apart_count[old->second] == 0) apart_count.erase(old->second);
+                mark_stale(old->second.first);
+                mark_stale(old->second.second);
+                apart_of.erase(old);
+            }
+            if (!watched.count(c) || !get_or<bool>(*c, "Enabled", true)) continue;
+            Instance* p0 = ref_target(get_or<InstanceRef>(*c, "Part0", {}));
+            Instance* p1 = ref_target(get_or<InstanceRef>(*c, "Part1", {}));
+            if (!p0 || !p1 || p0 == p1) continue;
+            PartPair pair = part_pair(p0, p1);
+            apart_of[c] = pair;
+            ++apart_count[pair];
+            mark_stale(p0);
+            mark_stale(p1);
+        }
+        rules.apart.clear();
+        for (auto& [pair, n] : apart_count) rules.apart.insert(pair);
     }
 
     // ---- regrouping parts into bodies ----
@@ -736,6 +774,7 @@ struct PhysicsWorld::Impl {
     void apply_pending() {
         if (applying) return;  // a Changed handler called back into the world
         ApplyingScope scope(applying);
+        process_apart();
         process_joints();
         regroup();
         auto moves = std::move(pending_moves);
@@ -1013,7 +1052,12 @@ struct PhysicsWorld::Impl {
     std::unordered_map<Instance*, std::unordered_set<Instance*>> moving_of;
     std::unordered_set<Instance*> dirty_moving;   // joints that move, to remake
     std::unordered_set<Instance*> moving_writes;  // joints that move, whose Active to write
-    std::unordered_set<Instance*> force_springs;  // springs pushed by SpringListener
+    std::unordered_set<Instance*> driven;  // force springs and servos, run by DriveListener
+    // NoCollisionConstraint -> the pair it keeps apart (while it does), and
+    // how many keep each pair apart; rules.apart holds the pairs.
+    std::unordered_map<Instance*, PartPair> apart_of;
+    std::map<PartPair, int> apart_count;
+    std::unordered_set<Instance*> dirty_apart;
     std::unordered_map<Instance*, CFrame> pending_moves;
     std::unordered_map<Instance*, Vector3> pending_linear;
     std::unordered_map<Instance*, Vector3> pending_angular;
@@ -1034,7 +1078,7 @@ struct PhysicsWorld::Impl {
     ObjectVsObject object_vs_object;
     CanCollideFilter can_collide_filter{rules};
     TouchListener touch_listener{rules};
-    SpringListener spring_listener;
+    DriveListener drive_listener;
     std::unique_ptr<JPH::TempAllocatorImplWithMallocFallback> temp;
     std::unique_ptr<JPH::JobSystemThreadPool> jobs;
     JPH::PhysicsSystem system;

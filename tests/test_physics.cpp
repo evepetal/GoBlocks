@@ -1189,6 +1189,111 @@ static void test_moving_joint_rules() {
     CHECK(is_finite_y(ball));
 }
 
+// Hinge motor and servo, prismatic limits and servo (note 0013, step 3).
+static void test_motors_and_servos() {
+    auto setup = [](const char* cls, std::shared_ptr<Instance>& ws, std::shared_ptr<Instance>& bar) {
+        ws = make("Workspace");
+        ws->set("Gravity", 0.0);
+        auto base = part(ws.get(), {0, 50, 0}, {1, 1, 1});
+        base->set("Anchored", true);
+        base->set("CanCollide", false);
+        bar = part(ws.get(), {0, 50, 3}, {1, 1, 6});
+        return joint(cls, ws.get(), attachment(base), attachment(bar, {0, 0, -3}));
+    };
+    std::shared_ptr<Instance> ws, bar;
+    {
+        auto hinge = setup("HingeConstraint", ws, bar);
+        hinge->set("ActuatorType", EnumValue{"ActuatorType", 1});
+        hinge->set("AngularVelocity", 2.0);
+        hinge->set("MotorMaxTorque", 1e6);
+        PhysicsWorld world(ws);
+        world.set_running(true);
+        run(world, 0.5);
+        CHECK_NEAR(vec(bar, "AssemblyAngularVelocity").x, 2, 0.02);
+        hinge->set("MotorMaxTorque", 0.0);  // no torque: the motor cannot hold
+        bar->set("AssemblyAngularVelocity", Vector3{0, 0, 0});
+        bar->set("AssemblyLinearVelocity", Vector3{0, 0, 0});
+        run(world, 0.5);
+        CHECK_NEAR(vec(bar, "AssemblyAngularVelocity").x, 0, 0.02);
+    }
+    {
+        auto hinge = setup("HingeConstraint", ws, bar);
+        hinge->set("ActuatorType", EnumValue{"ActuatorType", 2});
+        hinge->set("TargetAngle", 90.0);
+        hinge->set("AngularSpeed", 1.0);
+        hinge->set("ServoMaxTorque", 1e6);
+        PhysicsWorld world(ws);
+        world.set_running(true);
+        run(world, 0.5);  // still on its way, at AngularSpeed
+        CHECK_NEAR(vec(bar, "AssemblyAngularVelocity").x, 1, 0.02);
+        run(world, 2.0);
+        CHECK_NEAR(number(hinge, "CurrentAngle"), 90, 0.5);
+        hinge->set("TargetAngle", -170.0);  // the short way round, through 180
+        hinge->set("AngularSpeed", 10.0);
+        run(world, 0.1);
+        CHECK(vec(bar, "AssemblyAngularVelocity").x > 0);
+        run(world, 1.0);
+        CHECK_NEAR(number(hinge, "CurrentAngle"), -170, 0.5);
+    }
+    {
+        // Slides along the attachments' X: the bar lies along Z, so turn
+        // nothing and push it along X.
+        auto slide = setup("PrismaticConstraint", ws, bar);
+        slide->set("LimitsEnabled", true);
+        slide->set("LowerLimit", 2.0);
+        slide->set("UpperLimit", 4.0);
+        PhysicsWorld world(ws);
+        world.set_running(true);
+        bar->set("AssemblyLinearVelocity", Vector3{10, 0, 0});
+        double most = 0;
+        for (int i = 0; i < 240; ++i) {
+            world.step(1.0 / 240);
+            most = std::max(most, number(slide, "CurrentPosition"));
+        }
+        CHECK_NEAR(most, 4, 0.05);
+        CHECK_NEAR(position(bar).y, 50, 0.01);  // only along X
+        CHECK_NEAR(position(bar).z, 3, 0.01);
+        slide->set("ActuatorType", EnumValue{"ActuatorType", 2});
+        slide->set("TargetPosition", 3.0);
+        slide->set("Speed", 5.0);
+        slide->set("ServoMaxForce", 1e6);
+        run(world, 1.0);
+        CHECK_NEAR(number(slide, "CurrentPosition"), 3, 0.02);
+        CHECK_NEAR(position(bar).x, 3, 0.02);
+    }
+}
+
+// RigidConstraint holds its attachments together; NoCollisionConstraint
+// lets two parts pass through each other.
+static void test_rigid_and_no_collision() {
+    auto ws = make("Workspace");
+    auto top = part(ws.get(), {0, 50, 0}, {2, 2, 2});
+    top->set("Anchored", true);
+    auto hung = part(ws.get(), {0, 46, 0}, {1, 1, 1});
+    auto rigid = joint("RigidConstraint", ws.get(), attachment(top, {0, -2, 0}), attachment(hung, {0, 1, 0}));
+    PhysicsWorld world(ws);
+    world.set_running(true);
+    run(world, 1.0);
+    CHECK(std::get<bool>(rigid->get("Active")));
+    CHECK_NEAR(position(hung).y, 47, 0.01);  // pulled up to the attachment
+    CHECK_NEAR(position(hung).x, 0, 0.01);
+
+    auto floor = part(ws.get(), {0, 0, 0}, {20, 1, 20});
+    floor->set("Anchored", true);
+    auto box = part(ws.get(), {0, 5, 0}, {2, 2, 2});
+    auto apart = make("NoCollisionConstraint");
+    apart->set("Part0", InstanceRef{floor.get()});
+    apart->set("Part1", InstanceRef{box.get()});
+    apart->set_parent(ws.get());
+    run(world, 1.0);
+    CHECK(position(box).y < -20);  // fell through the floor
+    apart->set("Enabled", false);
+    box->set("CFrame", CFrame{{0, 5, 0}});
+    box->set("AssemblyLinearVelocity", Vector3{0, 0, 0});
+    run(world, 1.0);
+    CHECK_NEAR(position(box).y, 1.5, 0.05);  // lands on it again
+}
+
 int main() {
     test_touched_and_touch_ended();
     test_can_touch_and_can_collide();
@@ -1220,6 +1325,8 @@ int main() {
     test_rope();
     test_hinge_limits();
     test_moving_joint_rules();
+    test_motors_and_servos();
+    test_rigid_and_no_collision();
     if (failures) {
         std::fprintf(stderr, "%d physics check(s) failed\n", failures);
         return 1;
