@@ -117,6 +117,8 @@ void Editor::frame() {
     if (!io.WantTextInput) {
         if (ImGui::IsKeyPressed(ImGuiKey_Delete)) delete_selection();
         if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_K)) log_.clear();
+        if (io.KeyCtrl && !io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_Z)) undo();
+        if (io.KeyCtrl && (ImGui::IsKeyPressed(ImGuiKey_Y) || (io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_Z)))) redo();
         if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_G)) group_selection();
         if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_1)) tool_ = Tool::Select;
         if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_2)) tool_ = Tool::Move;
@@ -153,6 +155,10 @@ void Editor::frame() {
         if (ImGui::Button("Close")) ImGui::CloseCurrentPopup();
         ImGui::EndPopup();
     }
+
+    // Property edits are written while the user drags or types; once no
+    // widget is held any more, they become one undo step.
+    if (!ImGui::IsAnyItemActive() && !history_->pending().empty()) checkpoint(pending_step_);
 
     ImGui::Render();
     ImDrawData* draw = ImGui::GetDrawData();

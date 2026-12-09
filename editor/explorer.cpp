@@ -37,6 +37,7 @@ void Editor::draw_explorer_node(Instance* inst) {
             Instance* moved = *static_cast<Instance* const*>(p->Data);
             try {
                 moved->set_parent(inst);
+                checkpoint("Move " + moved->name());
             } catch (const PropertyError& e) {
                 log(LogLine::Error, e.message);
             }

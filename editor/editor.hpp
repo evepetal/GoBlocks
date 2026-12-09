@@ -23,6 +23,7 @@
 #include "engine/core/instance.hpp"
 #include "engine/render/camera.hpp"
 #include "engine/render/renderer.hpp"
+#include "engine/history/history.hpp"
 #include "icons.hpp"
 
 namespace goblocks::editor {
@@ -67,7 +68,10 @@ private:
     // Actions (actions.cpp).
     void log(LogLine::Level level, std::string text);
     void later(const char* what, const char* milestone);
+    // insert() adds one instance as its own undo step; add_instance() only
+    // adds it, for actions that make several changes and then checkpoint.
     Instance* insert(const char* class_name, Instance* parent, bool select = true);
+    Instance* add_instance(const char* class_name, Instance* parent, bool select);
     void insert_part(int shape);
     void insert_gui(const char* class_name);
     void delete_selection();
@@ -77,6 +81,10 @@ private:
     Instance* service(const char* name) const;
     bool is_selected(Instance* inst) const;
     void select(Instance* inst, bool additive);
+    void checkpoint(const std::string& step);  // closes an undo step
+    void undo();
+    void redo();
+    void prune_selection();  // drops selected instances no longer in the place
 
     SDL_Window* window_ = nullptr;
     SDL_GPUDevice* device_ = nullptr;
@@ -96,6 +104,11 @@ private:
     Uint64 start_ticks_ = 0;
 
     std::shared_ptr<Instance> game_;
+    // Undo and redo for game_. Recreated with each new place. Actions call
+    // checkpoint() after they change the place; property edits are closed
+    // into a step when the user lets go of the widget (see frame()).
+    std::unique_ptr<History> history_;
+    std::string pending_step_ = "Edit";  // name for edits not yet in a step
     std::vector<Instance*> selection_;
 
     // Panel visibility.
@@ -113,7 +126,7 @@ private:
     char properties_search_[128] = "";
     char toolbox_search_[128] = "";
     char command_[512] = "";
-    std::vector<std::string> history_;
+    std::vector<std::string> command_history_;  // command bar, Up/Down
     int toolbox_tab_ = 0;
 };
 

@@ -175,7 +175,7 @@ and so on. The editor owns one `History` per open place.
 | --- | --- |
 | `editor.hpp` | The `Editor` class: all editor state in one place. |
 | `editor.cpp` | Opens the window and GPU device, runs the frame loop, renders, builds the default panel layout. |
-| `actions.cpp` | Every change to the place: new place, select, insert, delete, group, set a property on the selection. Panels call these; they do not change instances themselves. |
+| `actions.cpp` | Every change to the place: new place, select, insert, delete, group, set a property on the selection, undo and redo. Panels call these; they do not change instances themselves. Each action ends with `checkpoint("Step name")`, which closes an undo step in the place's `History`. Property edits from the Properties panel close into a step when the user lets go of the widget. |
 | `toolbar.cpp` | Menu bar, ribbon tabs and buttons, command bar, status bar. |
 | `explorer.cpp` | Explorer panel: the instance tree, search, drag to reparent. |
 | `properties.cpp` | Properties panel: one widget per value type, grouped by category. |

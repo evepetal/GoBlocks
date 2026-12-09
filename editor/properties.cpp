@@ -111,6 +111,7 @@ void Editor::draw_properties() {
             if (changed && !ro) {
                 try {
                     inst->set(p->name, v, Access::Engine);
+                    pending_step_ = std::string("Change ") + p->name;  // closed when the widget is let go
                 } catch (const PropertyError& e) {
                     log(LogLine::Error, e.message);
                 }

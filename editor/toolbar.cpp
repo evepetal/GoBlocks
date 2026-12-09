@@ -6,6 +6,8 @@
 #include <imgui_internal.h>  // BeginViewportSideBar
 
 #include <algorithm>
+#include <optional>
+#include <string>
 
 #include "style.hpp"
 
@@ -40,8 +42,15 @@ void Editor::draw_menu_bar() {
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("Edit")) {
-        ImGui::MenuItem("Undo", "Ctrl+Z", false, false);
-        ImGui::MenuItem("Redo", "Ctrl+Y", false, false);
+        // can_undo() names the step; unnamed steps show as "Edit".
+        auto label = [](const char* verb, const std::optional<std::string>& step) {
+            return step ? std::string(verb) + " " + (step->empty() ? "Edit" : *step) : std::string(verb);
+        };
+        const auto undo_step = history_->pending().empty() ? history_->can_undo()
+                                                           : std::optional<std::string>(pending_step_);
+        const auto redo_step = history_->can_redo();
+        if (ImGui::MenuItem(label("Undo", undo_step).c_str(), "Ctrl+Z", false, undo_step.has_value())) undo();
+        if (ImGui::MenuItem(label("Redo", redo_step).c_str(), "Ctrl+Y", false, redo_step.has_value())) redo();
         ImGui::Separator();
         if (ImGui::MenuItem("Group", "Ctrl+G", false, !selection_.empty())) group_selection();
         if (ImGui::MenuItem("Delete", "Del", false, !selection_.empty())) delete_selection();
@@ -275,12 +284,12 @@ void Editor::draw_command_bar() {
         ImGuiInputTextFlags f = ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CallbackHistory;
         auto cb = [](ImGuiInputTextCallbackData* d) -> int {
             auto* self = static_cast<Editor*>(d->UserData);
-            if (self->history_.empty()) return 0;
-            if (d->EventKey == ImGuiKey_UpArrow) hist = hist < 0 ? int(self->history_.size()) - 1 : std::max(0, hist - 1);
-            if (d->EventKey == ImGuiKey_DownArrow) hist = hist < 0 ? -1 : std::min(int(self->history_.size()) - 1, hist + 1);
+            if (self->command_history_.empty()) return 0;
+            if (d->EventKey == ImGuiKey_UpArrow) hist = hist < 0 ? int(self->command_history_.size()) - 1 : std::max(0, hist - 1);
+            if (d->EventKey == ImGuiKey_DownArrow) hist = hist < 0 ? -1 : std::min(int(self->command_history_.size()) - 1, hist + 1);
             if (hist >= 0) {
                 d->DeleteChars(0, d->BufTextLen);
-                d->InsertChars(0, self->history_[size_t(hist)].c_str());
+                d->InsertChars(0, self->command_history_[size_t(hist)].c_str());
             }
             return 0;
         };
@@ -289,7 +298,7 @@ void Editor::draw_command_bar() {
         ImGui::SameLine();
         run |= ImGui::Button("Run");
         if (run && command_[0]) {
-            history_.emplace_back(command_);
+            command_history_.emplace_back(command_);
             hist = -1;
             log(LogLine::Input, std::string("> ") + command_);
             later("Running Luau from the command bar", "M3");

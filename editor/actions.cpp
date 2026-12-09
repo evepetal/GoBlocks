@@ -10,6 +10,8 @@
 namespace goblocks::editor {
 
 void Editor::build_place() {
+    selection_.clear();
+    history_.reset();
     game_ = Instance::create("DataModel", Access::Engine);
     game_->set("Name", std::string("Place1"), Access::Engine);
     auto add = [&](const char* cls, Instance* parent) {
@@ -41,6 +43,36 @@ void Editor::build_place() {
     add("StarterCharacterScripts", sp);
     add("Teams", game_.get());
     add("SoundService", game_.get());
+
+    // Watch the place only now: building the starter place is not undoable.
+    history_ = std::make_unique<History>(game_);
+    history_->write_failed().connect([this](const std::string& why) { log(LogLine::Warning, "Undo: " + why); });
+}
+
+void Editor::checkpoint(const std::string& step) {
+    history_->set_waypoint(step);
+    pending_step_ = "Edit";
+}
+
+void Editor::undo() {
+    checkpoint(pending_step_);  // a half-finished edit becomes its own step first
+    const std::string name = history_->can_undo().value_or("");
+    if (history_->undo()) log(LogLine::Info, "Undid " + (name.empty() ? std::string("Edit") : name) + ".");
+    prune_selection();
+}
+
+void Editor::redo() {
+    const std::string name = history_->can_redo().value_or("");
+    if (history_->redo()) log(LogLine::Info, "Redid " + (name.empty() ? std::string("Edit") : name) + ".");
+    prune_selection();
+}
+
+void Editor::prune_selection() {
+    auto in_place = [&](Instance* i) {
+        while (i && i != game_.get()) i = i->parent();
+        return i != nullptr;
+    };
+    std::erase_if(selection_, [&](Instance* i) { return !in_place(i); });
 }
 
 Instance* Editor::service(const char* name) const { return game_->find_first_child(name); }
@@ -65,6 +97,12 @@ void Editor::later(const char* what, const char* milestone) {
 }
 
 Instance* Editor::insert(const char* class_name, Instance* parent, bool sel) {
+    Instance* inst = add_instance(class_name, parent, sel);
+    if (inst) checkpoint(std::string("Insert ") + class_name);
+    return inst;
+}
+
+Instance* Editor::add_instance(const char* class_name, Instance* parent, bool sel) {
     try {
         auto inst = Instance::create(class_name);
         inst->set_parent(parent);
@@ -78,12 +116,13 @@ Instance* Editor::insert(const char* class_name, Instance* parent, bool sel) {
 }
 
 void Editor::insert_part(int shape) {
-    Instance* p = insert("Part", service("Workspace"));
+    Instance* p = add_instance("Part", service("Workspace"), true);
     if (!p) return;
     p->set("Shape", EnumValue{"PartType", shape});
     CFrame at;
     at.pos = Vector3{0, 4, 0};
     p->set("CFrame", at);
+    checkpoint("Insert Part");
 }
 
 void Editor::insert_gui(const char* class_name) {
@@ -93,23 +132,32 @@ void Editor::insert_gui(const char* class_name) {
     if (!parent) {
         Instance* sg = service("StarterGui");
         parent = sg->find_first_child("ScreenGui");
-        if (!parent) parent = insert("ScreenGui", sg, false);
+        if (!parent) parent = add_instance("ScreenGui", sg, false);
     }
-    if (Instance* g = insert(class_name, parent)) {
+    if (Instance* g = add_instance(class_name, parent, true)) {
         if (g->is_a("GuiObject")) {
             g->set("Size", UDim2{{0, 200}, {0, 50}});
             g->set("Position", UDim2{{0.5f, -100}, {0.5f, -25}});
         }
     }
+    checkpoint(std::string("Insert ") + class_name);
 }
 
 void Editor::delete_selection() {
+    // Skip anything whose ancestor is also selected: it leaves with that
+    // ancestor, and detaching it separately would lose it on undo.
+    auto ancestor_selected = [&](Instance* i) {
+        for (Instance* p = i->parent(); p; p = p->parent())
+            if (is_selected(p)) return true;
+        return false;
+    };
     std::vector<Instance*> doomed;
     for (Instance* s : selection_)
-        if (s != game_.get() && s->parent() != game_.get()) doomed.push_back(s);  // services stay
-        else log(LogLine::Warning, s->name() + " cannot be deleted.");
+        if (s == game_.get() || s->parent() == game_.get()) log(LogLine::Warning, s->name() + " cannot be deleted.");
+        else if (!ancestor_selected(s)) doomed.push_back(s);  // services stay
     selection_.clear();
-    for (Instance* d : doomed) d->set_parent(nullptr);  // the tree held the last reference
+    for (Instance* d : doomed) d->set_parent(nullptr);  // history keeps it for undo
+    checkpoint("Delete");
 }
 
 void Editor::group_selection() {
@@ -117,15 +165,17 @@ void Editor::group_selection() {
     for (Instance* s : selection_)
         if (s->parent() && s->parent() != game_.get()) parts.push_back(s);
     if (parts.empty()) return;
-    Instance* model = insert("Model", parts.front()->parent(), false);
+    Instance* model = add_instance("Model", parts.front()->parent(), false);
     if (!model) return;
     for (Instance* p : parts) p->set_parent(model);
     selection_ = {model};
+    checkpoint("Group");
 }
 
 void Editor::set_on_selection(const char* prop, const Value& v) {
     for (Instance* s : selection_)
         if (Reflection::get().find_property(s->class_info(), prop)) s->set(prop, v);
+    checkpoint(std::string("Change ") + prop);
 }
 
 void Editor::toggle_on_selection(const char* prop) {
