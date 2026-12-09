@@ -24,4 +24,4 @@ all of it in `editor/code_view.cpp`.
   is fast enough for scripts of a few thousand lines; see the design note
   if it ever is not.
 - Tests: `tests/test_codeedit.cpp`.
-- Design: `docs/design/0017-script-editor.md`.
+- Design: `docs/design/0021-script-editor.md`.

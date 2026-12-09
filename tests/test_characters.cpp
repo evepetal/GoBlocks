@@ -99,6 +99,7 @@ void check_common(const Instance& rig, int rig_type, double hip_height) {
     CHECK(std::get<double>(root->get("Transparency", Access::Engine)) == 1.0);
     Instance* humanoid = rig.find_first_child("Humanoid");
     CHECK(humanoid && humanoid->is_a("Humanoid"));
+    CHECK(humanoid && humanoid->find_first_child("Animator") && humanoid->find_first_child("Animator")->is_a("Animator"));
     CHECK(std::get<EnumValue>(humanoid->get("RigType", Access::Engine)).value == rig_type);
     CHECK_NEAR(std::get<double>(humanoid->get("HipHeight", Access::Engine)), hip_height, 1e-6);
     CHECK(std::get<bool>(humanoid->get("UseJumpPower", Access::Engine)));

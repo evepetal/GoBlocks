@@ -591,7 +591,41 @@ enum ContextActionPriority
   Medium = 2000
   High = 3000
 
+enum InputActionType
+  Bool = 0
+  Direction1D = 1
+  Direction2D = 2
+  Direction3D = 3
+  ViewportPosition = 4
+  CFrame = 5
+
+enum InputBindingType
+  Automatic = 0
+  Scriptable = 1
+
 enum MouseBehavior
   Default = 0
   LockCenter = 1
   LockCurrentPosition = 2
+# Animation. Values from the Studio probe (studio-probes/results/02-enums.json).
+enum AnimationPriority
+  Idle = 0
+  Movement = 1
+  Action = 2
+  Action2 = 3
+  Action3 = 4
+  Action4 = 5
+  Core = 1000
+
+enum PoseEasingStyle
+  Linear = 0
+  Constant = 1
+  Elastic = 2
+  Cubic = 3
+  Bounce = 4
+  CubicV2 = 5
+
+enum PoseEasingDirection
+  In = 0
+  Out = 1
+  InOut = 2

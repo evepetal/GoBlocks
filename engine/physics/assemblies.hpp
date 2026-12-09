@@ -24,12 +24,23 @@ struct RigidLink {
     Instance* part0 = nullptr;
     Instance* part1 = nullptr;
     CFrame offset;  // part1 in part0's space
+    Instance* joint = nullptr;  // the joint this link stands for, if any
+};
+
+// How a part was reached while walking out from the root: which part it
+// hangs from and through which link. Animation re-walks this path with
+// each Motor6D's Transform applied.
+struct Placement {
+    size_t from = 0;              // index in Assembly::parts of the part it hangs from
+    Instance* joint = nullptr;    // the link's joint (nullptr for the root)
+    bool forward = true;          // true when `from` is the joint's Part0
 };
 
 struct Assembly {
     Instance* root = nullptr;
     std::vector<Instance*> parts;   // root first, then in link order
     std::vector<CFrame> offsets;    // each part in the root's space (root: identity)
+    std::vector<Placement> placed_by;  // same order as parts (root: from itself)
     bool anchored = false;          // any part Anchored: the whole assembly stays put
 };
 

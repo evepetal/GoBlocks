@@ -1,4 +1,4 @@
-# 0017: Script editor
+# 0021: Script editor
 
 - **Status:** Accepted (step 1 in this pull request; step 2 below)
 - **Module:** `engine/codeedit` (new) and `editor/` (script tabs)

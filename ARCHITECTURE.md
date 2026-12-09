@@ -17,12 +17,15 @@ layers, and each layer only uses the layers below it:
   │
  editor              the window: panels, ribbon, Move/Scale/Rotate tools, 3D view
   │
-  ├── engine/input       UserInputService and ContextActionService in Play
+  ├── engine/input       UserInputService, ContextActionService, input actions
+  │        │  uses script
+  ├── engine/backpack    Tools: equipping, Tool events, activating a held tool
   │        │  uses script
   ├── engine/plugins     Studio plugins: plugin global, toolbars, Selection, ChangeHistoryService
   │        │  uses history and script
   ├── engine/script      Luau: sandboxed VM, task scheduler, instance API, data types
-  │        │  uses codec and datastore
+  │        │  uses codec, datastore and animation
+  ├── engine/animation   plays KeyframeSequence clips into Motor6D.Transform (uses formats)
   ├── engine/codec       values leaving a script (remotes, data stores) and their JSON form
   ├── engine/datastore   data store values in JSON files beside the place, throwaway overlay in Play
   ├── engine/replication Play's client world, kept in step with the server world
@@ -599,7 +602,7 @@ Jolt is linked privately; no header outside this folder includes it.
 | `play.cpp` | Play, Pause and Stop (also F5 and Shift+F5). Play copies the place with `Instance::clone` (references inside it move to the copies) into the server world, which runs `engine/physics` and the server's scripts; `engine/replication` makes the client world from it, which runs the LocalScripts and is shown as `game_` (the "Current: Client/Server" button switches; note 0010). Stop throws both worlds away, so nothing done while playing reaches the place being edited. Undo and redo are off while playing; Save writes the edit place, and opening or starting a place stops play. |
 | `viewport.cpp` | The Viewport panel: shows the renderer's texture, turns mouse and keys into camera moves, clicks into selection, and records the 3D pass each frame. |
 | `transform_tools.cpp` | Connects `editor/tools` to the editor: fills a `ToolFrame` from Dear ImGui input, applies a requested selection, draws the overlay. Called first in `viewport_input`, so a tool that takes the mouse blocks camera drags and clicks. |
-| `script_editor.cpp`, `code_view.cpp` | Script tabs: double-click a script in the Explorer to edit its Source in a tab beside the 3D view, with line numbers, colours, error underlines and completions (`engine/codeedit` does the text work; note 0017). Typing writes Source at once, so Save and Play see it; everything typed while a tab has the keyboard is one undo step. Read-only during Play. |
+| `script_editor.cpp`, `code_view.cpp` | Script tabs: double-click a script in the Explorer to edit its Source in a tab beside the 3D view, with line numbers, colours, error underlines and completions (`engine/codeedit` does the text work; note 0021). Typing writes Source at once, so Save and Play see it; everything typed while a tab has the keyboard is one undo step. Read-only during Play. |
 | `self_test.cpp` | `goblocks --editor-test`: opens the real editor offscreen, draws frames, runs the main actions and checks every panel drew. CTest runs it as `editor_headless`; CI runs it on software Vulkan (lavapipe) and fails if it cannot start. |
 | `style.hpp/.cpp` | Colours, theme and shared UI helpers. Change the look here. |
 | `icons.hpp/.cpp` | Loads `icons.map`, rasterises Lucide SVGs with NanoSVG and uploads them as GPU textures. |
@@ -658,7 +661,7 @@ drive them with a scripted pointer (`tests/test_tools.cpp`).
 
 | File | Job |
 | --- | --- |
-| `scene.hpp/.cpp` | The only file that reads instances. Turns Workspace into `PartDraw` lists (opaque and transparent; unions and other operations carry their own mesh from `modeling::mesh_for`, cached in `MeshCache` until they change, with simpler meshes for far-away unions by RenderFidelity; NegateOperations are see-through red; Jointed body parts carry their skin and their bones' current moves, `read_skin_pose`), finds the grid plane (top of the part named Baseplate), reads Lighting, and does click picking (`pick_part`: a ray against each part's real shape, see design note 0011) and focus bounds. Also the size rule for round shapes (`part_render_size`). |
+| `scene.hpp/.cpp` | The only file that reads instances. Turns Workspace into `PartDraw` lists (opaque and transparent; unions and other operations carry their own mesh from `modeling::mesh_for`, cached in `MeshCache` until they change, with simpler meshes for far-away unions by RenderFidelity; NegateOperations are see-through red; Jointed body parts carry their skin and their bones' current moves, `read_skin_pose`), finds the grid plane (top of the part named Baseplate), reads Lighting with its Sky and Atmosphere children (`read_lighting`: the sun and moon from `engine/core/lighting.hpp`, fog, exposure; design note 0021), and does click picking (`pick_part`: a ray against each part's real shape, see design note 0011) and focus bounds. Also the size rule for round shapes (`part_render_size`). |
 | `render_scene.hpp/.cpp` | `RenderScene`: the Workspace's parts kept between frames. It follows the tree through ChildAdded, ChildRemoved and Changed and re-reads only the parts that changed (with `read_part` from `scene.cpp`). Parts are filed in `SpatialGrid`, a hash map of 64-stud cells, and `cull` tests whole cells against the camera frustum (`frustum.hpp`) and only tests single parts in cells across the edge. Skinned parts are re-posed every `update()`, since their bones are other parts. The editor draws the culled list and clicks against the full list. |
 | `frustum.hpp` | The six view planes from a view-projection matrix, and the box-against-frustum test. |
 | `shadows.hpp/.cpp` | Fits the sun's orthographic shadow view around the camera's view out to 250 studs, snapped to texels. The editor culls the render scene against it to get the casters (opaque parts with CastShadow on); the renderer draws them into a depth map and `part.frag` reads it with hardware comparison. Lighting.GlobalShadows turns it off. |
@@ -666,7 +669,7 @@ drive them with a scripted pointer (`tests/test_tools.cpp`).
 | `camera.hpp/.cpp` | The Studio-style editor camera: WASD/QE, right-drag look, middle-drag pan, wheel zoom to the pointer, F focus, `,` `.` orbit. |
 | `render_math.hpp` | The few vector and matrix helpers the above need. |
 | `renderer.hpp/.cpp` | SDL GPU code: pipelines, the five shape meshes (from `engine/geometry`'s `make_part_mesh` at size 1, scaled per part in the shader), one instanced draw per shape, one instanced draw per union mesh (copies of a union share one mesh, uploaded once and kept while it is used), skinned parts (Jointed bodies) through their own pipelines, one instanced draw per skin, with each frame's bone moves in a storage buffer (design note 0007), transparent parts back to front, the interface (`engine/gui`) last in one instanced draw, a depth-only shadow pass before the main pass, 4x MSAA when available. |
-| `shaders/` | GLSL: `part.*` (patterns, lighting and shadow lookup), `shadow.*` (depth only, for the shadow map), `skinned.vert` and `skinned_shadow.vert` (the same, with each vertex first bent by its bones in `skin.glsl`), `gui.*` (the interface's rectangles, clipped per rectangle), `sky.*`, `grid.*`, and `common.glsl` (noise, sky colour). Compiled to SPIR-V headers by `cmake/Shaders.cmake`. |
+| `shaders/` | GLSL: `part.*` (patterns, lighting and shadow lookup), `shadow.*` (depth only, for the shadow map), `skinned.vert` and `skinned_shadow.vert` (the same, with each vertex first bent by its bones in `skin.glsl`), `gui.*` (the interface's rectangles, clipped per rectangle), `sky.*` (the sky dome with sun, moon and stars), `grid.*`, and `common.glsl` (noise, the sky model and the air: fog and Atmosphere). Compiled to SPIR-V headers by `cmake/Shaders.cmake`. |
 
 Conventions: studs, Y up, right-handed; cameras look down their own -Z.
 The camera's depth is reversed (near plane at 1, far plane at 0), which
@@ -712,6 +715,18 @@ it when `Camera.CameraType` is Custom with a Humanoid subject, and turns
 WASD and Space into the Humanoid's `MoveDirection` and `Jump`. Design:
 `docs/design/0015-default-character.md`.
 
+## Animation (`engine/animation`)
+
+Scripts call `Animator:LoadAnimation(animation)`; the Animation's
+`AnimationId` names a local model file holding a KeyframeSequence, read
+once into a `Clip`. Each played frame, between RunService's PreAnimation
+and PreSimulation, every Animator advances its tracks and blends them per
+joint (highest priority first, by weight within a priority) into each
+`Motor6D.Transform`. On the server, physics moves the parts: when it writes
+a body's parts back it applies `C0 * Transform * inverse(C1)` along the
+joints. The client world has no physics, so `pose_parts` moves them there.
+Design: `docs/design/0017-animation-playback.md`.
+
 ## The on-screen interface (`engine/gui`)
 
 `build_gui(root, screen_size)` lays out every enabled `ScreenGui` under a
@@ -744,11 +759,24 @@ mouse over the 3D view, and SDL gamepads, into `Enum.KeyCode` and
 `Enum.UserInputType` numbers and reports them to the client world's
 `InputHost`. The host keeps what is held, updates one reused `InputObject`
 per key, button or stick, calls the ContextActionService actions bound to
-that input (highest priority first, until one does not pass), then fires
-UserInputService's InputBegan, InputChanged or InputEnded. The server
+that input (highest priority first, until one does not pass), recomputes
+the Input Action System's InputActions under each enabled InputContext,
+then fires UserInputService's InputBegan, InputChanged or InputEnded. The server
 world has a host too, never fed, so its scripts can call the methods.
 Keys reach scripts only while the 3D view has focus and no text field is
-being typed in. Design: `docs/design/0016-player-input.md`.
+being typed in. Design: `docs/design/0016-player-input.md` and
+`docs/design/0017-input-action-system.md`.
+
+## Tools (`engine/backpack`)
+
+A `Tool` waits in the player's `Backpack`. `equip_tool` moves it into the
+character, welds its `Handle` to the part with a `RightGripAttachment`
+(the hand) using the tool's `Grip`, and puts away the tool held before.
+`ToolHost`, one per script world, gives scripts `Humanoid:EquipTool`,
+`Humanoid:UnequipTools`, `Tool:Activate` and the events `Equipped` and
+`Unequipped` (fired whenever the tool's parent becomes or stops being a
+character) and `Activated` and `Deactivated`. Design:
+`docs/design/0017-tools-and-hotbar.md`.
 
 ## Where to make common changes
 

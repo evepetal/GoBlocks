@@ -7,6 +7,7 @@
 //      a line "-- expect-error: <text>" allows one error containing <text>. The runner
 //      steps the scheduler for 10 simulated seconds so task.wait works.
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -1006,6 +1007,67 @@ static bool run_file(const std::filesystem::path& path) {
     return ok;
 }
 
+// Animator:LoadAnimation and AnimationTrack from a script, playing a clip
+// file onto a rig's Motor6D (engine/animation does the playing).
+static void test_animation_api(const std::filesystem::path& clip_file) {
+    // tests/data/animation/rise.gbmx: Arm rises 2 studs over one second,
+    // with a "Hit" marker (Value "bonk") at the end.
+    Log log;
+    auto game = make_full_place();
+    Instance* ws = game->find_first_child("Workspace");
+    Instance* rig = add(ws, "Model");
+    rig->set("Name", std::string("Rig"), Access::Engine);
+    Instance* torso = add(rig, "Part");
+    torso->set("Name", std::string("Torso"), Access::Engine);
+    Instance* arm = add(rig, "Part");
+    arm->set("Name", std::string("Arm"), Access::Engine);
+    Instance* motor = add(torso, "Motor6D");
+    motor->set("Part0", InstanceRef(torso), Access::Engine);
+    motor->set("Part1", InstanceRef(arm), Access::Engine);
+    add(add(rig, "Humanoid"), "Animator");
+    std::string path = clip_file.string();
+    add_script(game->find_first_child("ServerScriptService"), "Script", "Anim", R"(
+        local rig = workspace.Rig
+        local animator = rig.Humanoid.Animator
+        local anim = Instance.new("Animation")
+        anim.Name = "Rise"
+        anim.AnimationId = ")" + path + R"("
+        animator.AnimationPlayed:Connect(function(t) print("played " .. t.Name) end)
+        local track = animator:LoadAnimation(anim)
+        print("loaded", track.Name, track.Length, track.Looped, track.Priority.Name, track.Animation == anim)
+        track:GetMarkerReachedSignal("Hit"):Connect(function(v) print("marker " .. v) end)
+        track.Stopped:Connect(function() print("stopped") end)
+        track.Ended:Connect(function() print("ended") end)
+        track.Looped = false
+        track:Play(0)
+        print("playing", track.IsPlaying, #animator:GetPlayingAnimationTracks())
+        print("keyframe time", pcall(track.GetTimeOfKeyframe, track, "Nope"))
+        local bad = Instance.new("Animation")
+        bad.AnimationId = "rbxassetid://123"
+        local fallback = rig.Humanoid:LoadAnimation(bad)  -- the old way, through the Animator
+        print("bad", fallback.Length, #rig.Humanoid:GetChildren())
+        print(pcall(function() return animator:LoadAnimation(workspace) end))
+    )");
+    ScriptRunner runner(game, log.sink(), {}, Side::Server);
+    runner.start();
+    CHECK(count_prints(log, "loaded Rise 1 true Action true") == 1);
+    CHECK(count_prints(log, "played Rise") == 1);
+    CHECK(count_prints(log, "playing true 1") == 1);
+    CHECK(count_prints(log, "bad 0 1") == 1);
+    CHECK(log.contains(OutputKind::Warning, "rbxassetid://123"));
+    runner.pre_simulation(0.5);
+    runner.step(0.5);
+    CHECK(std::fabs(std::get<CFrame>(motor->get("Transform", Access::Engine)).pos.y - 1) < 1e-4);
+    runner.pre_simulation(0.6);
+    runner.step(0.6);
+    CHECK(count_prints(log, "marker bonk") == 1);
+    CHECK(count_prints(log, "stopped") == 1);
+    runner.pre_simulation(0.2);
+    runner.step(0.2);
+    CHECK(count_prints(log, "ended") == 1);
+    if (failures) log.dump();
+}
+
 int main(int argc, char** argv) {
     test_sandbox();
     test_timeout();
@@ -1028,6 +1090,7 @@ int main(int argc, char** argv) {
     test_remote_functions();
     test_run_service();
     test_collection_service();
+    if (argc > 1) test_animation_api(std::filesystem::path(argv[1]).parent_path() / "data" / "animation" / "rise.gbmx");
 
     if (argc > 1) {
         std::vector<std::filesystem::path> files;

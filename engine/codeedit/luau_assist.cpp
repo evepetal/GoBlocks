@@ -378,7 +378,7 @@ Completions complete_luau(const std::vector<std::string>& lines, Pos cursor, con
     if (before == '.' || before == ':') {
         if (from >= 2 && line[from - 2] == '.') return result;  // `..` concatenation
         // shortcut: no methods or events yet (`:` lists nothing); they need
-        // a member list the class database does not have (design note 0017).
+        // a member list the class database does not have (design note 0021).
         if (before == ':') return result;
         all = members(resolve_before(line, size_t(from - 1), script));
     } else {
