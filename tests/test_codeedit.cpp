@@ -176,11 +176,39 @@ static void test_completions() {
     CHECK(complete_at_end("foo().").items.empty());
 }
 
+static void test_edge_cases() {
+    // Interpolated strings and long strings colour as strings throughout.
+    auto tokens = colour_luau("local s = `a {1} b`\nlocal t = [[x\ny]]");
+    int strings = 0;
+    for (const Token& t : tokens) strings += t.kind == TokenKind::String;
+    CHECK(strings >= 3);  // the `a {` and `} b` halves, and the long string
+
+    // No suggestions inside a long string that spans lines.
+    CHECK(complete_at_end("local t = [[\nPar").items.empty());
+    // Services by class name with real objects missing still list properties.
+    CHECK(has(complete_at_end("game:GetService(\"Lighting\").Clock"), "ClockTime"));
+    // An unknown start gives nothing rather than a guess.
+    CHECK(complete_at_end("someTable.").items.empty());
+    // Nothing for a number like 1.5 (the dot is not a member access).
+    CHECK(complete_at_end("local x = 1.").items.empty());
+
+    // Undo after a reset has nothing to undo; redo after a new edit is gone.
+    TextBuffer b("abc");
+    CHECK(!b.undo());
+    b.end(false);
+    b.insert("d");
+    b.undo();
+    b.insert("e");
+    CHECK(!b.redo());
+    CHECK(b.text() == "abce");
+}
+
 int main() {
     test_typing();
     test_colours();
     test_diagnostics();
     test_completions();
+    test_edge_cases();
     if (failures == 0) std::printf("codeedit: all checks passed\n");
     return failures;
 }
