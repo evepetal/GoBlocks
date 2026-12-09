@@ -32,7 +32,8 @@ add_library(goblocks_core STATIC
     engine/core/value.cpp
     engine/core/reflection.cpp
     engine/core/instance.cpp
-    engine/core/attributes.cpp)
+    engine/core/attributes.cpp
+    engine/core/brickcolor.cpp)
 add_dependencies(goblocks_core goblocks_api)
 target_include_directories(goblocks_core PUBLIC ${CMAKE_SOURCE_DIR} ${API_OUT})
 if(MSVC)

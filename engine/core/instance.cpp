@@ -1,5 +1,7 @@
 #include "instance.hpp"
 
+#include "brickcolor.hpp"
+
 #include <algorithm>
 #include <utility>
 
@@ -168,11 +170,49 @@ void Instance::set(std::string_view prop, Value value, Access access) {
     // Numbers from Luau arrive as doubles; accept them for int properties.
     if (p.type == api::ValueType::Int)
         if (auto* d = std::get_if<double>(&value)) value = static_cast<int64_t>(*d);
+    // An unknown BrickColor number becomes the default, as BrickColor.new does.
+    if (auto* bc = std::get_if<BrickColor>(&value); bc && !find_brick_color(bc->number))
+        bc->number = kDefaultBrickColor;
     validate(p, value);
     Value& slot = values_[p.name];
-    if (values_equal(slot, value)) return;  // no change, no event
-    slot = std::move(value);
-    fire_property_changed(p.name);
+    bool changed = !values_equal(slot, value);  // no change, no event
+    if (changed) slot = std::move(value);
+    // The link runs even when this value is unchanged: writing a part's
+    // current BrickColor again still resets a custom Color to that entry.
+    // Store the linked property before any handler runs, so handlers never
+    // see the two halves disagree; then announce what actually changed.
+    const char* linked = update_linked_property(p.name);
+    // A handler of the first event may drop the last reference to this
+    // instance; hold one until the second event has fired too.
+    std::shared_ptr<Instance> keep_alive = shared_from_this();
+    if (changed) fire_property_changed(p.name);
+    if (linked) fire_property_changed(linked);
+}
+
+const char* Instance::update_linked_property(std::string_view prop) {
+    // A part's BrickColor and Color are two views of one colour. BrickColor
+    // sets Color to its exact RGB; Color keeps its exact value and moves
+    // BrickColor to the nearest palette entry.
+    // Name first: set is a hot path (cameras and physics write CFrame every
+    // frame) and the class walk in is_a costs more than a string compare.
+    if (prop != "BrickColor" && prop != "Color") return nullptr;
+    if (!is_a("BasePart")) return nullptr;
+    const char* other = nullptr;
+    Value v;
+    if (prop == "BrickColor") {
+        other = "Color";
+        v = brick_color_rgb(std::get<BrickColor>(values_.at("BrickColor")));
+    } else if (prop == "Color") {
+        other = "BrickColor";
+        v = nearest_brick_color(std::get<Color3>(values_.at("Color")));
+    } else {
+        return nullptr;
+    }
+    const api::PropInfo& p = require_prop(other);  // gives the stable key
+    Value& slot = values_[p.name];
+    if (values_equal(slot, v)) return nullptr;
+    slot = std::move(v);
+    return p.name;
 }
 
 std::vector<const api::PropInfo*> Instance::modified_properties() const {

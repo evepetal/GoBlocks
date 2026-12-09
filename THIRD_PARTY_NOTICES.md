@@ -166,3 +166,14 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## BrickColor palette data
+
+The BrickColor names, numbers, palette positions and RGB values in
+`engine/core/brickcolor.cpp` come from the BrickColor page of the Roblox
+Creator Documentation
+(https://github.com/Roblox/creator-docs, `content/en-us/reference/engine/datatypes/BrickColor.yaml`),
+© Roblox Corporation, used under the Creative Commons Attribution 4.0
+International licence (https://creativecommons.org/licenses/by/4.0/). The
+table was reformatted into C++; the values are unchanged. No other part of
+that documentation is included.

@@ -33,7 +33,7 @@ player, command-line tools).
 | --- | --- | --- |
 | `api/` | The class database: every class, property, enum and script global, in a small text format. The single source of truth for what exists. | `classes.gbapi` |
 | `tools/` | Build-time scripts. `gen_api.py` checks the database and writes the C++ tables; `fetch_icons.py` vendors and checks icons. | `gen_api.py` docstring |
-| `engine/core/` | The object model. `value.*` (property value types and comparing them), `signal.hpp` (event handlers), `reflection.*` (look up classes, properties, enums, globals), `error.hpp` (`Error`, the std::runtime_error base of every engine error), `instance.*` (the tree of objects), `attributes.cpp` (custom data on instances). | `instance.hpp` |
+| `engine/core/` | The object model. `value.*` (property value types and comparing them), `signal.hpp` (event handlers), `reflection.*` (look up classes, properties, enums, globals), `error.hpp` (`Error`, the std::runtime_error base of every engine error), `instance.*` (the tree of objects), `attributes.cpp` (custom data on instances), `brickcolor.*` (the named colour palette and nearest-colour lookup). | `instance.hpp` |
 | `engine/history/` | Undo and redo for one place (`History`): records property, attribute and parent changes, groups them into steps with waypoints or recordings. | `history.hpp` |
 | `editor/` | The editor window. One `Editor` class whose methods are split by job, one file each (below). | `editor.hpp` |
 | `app/` | `main.cpp`, the `goblocks` executable. | |
@@ -57,7 +57,9 @@ player, command-line tools).
   (`shared_ptr`), knows its parent (raw pointer, cleared when the parent
   dies), and stores only the properties that differ from the class default.
   `get` and `set` check types and, for `Access::Script`, read-only and
-  hidden flags. A tree is at most `kMaxTreeDepth` (4096) levels deep, root included (the
+  hidden flags. Linked properties are kept in step in `set`: on a part,
+  setting BrickColor sets Color to its RGB, and setting Color moves
+  BrickColor to the nearest palette entry; both fire change events. A tree is at most `kMaxTreeDepth` (4096) levels deep, root included (the
   file reader uses the same constant), checked
   in `set_parent`; the destructor frees a subtree with a loop, not
   recursion, and detaches children that are still referenced elsewhere.

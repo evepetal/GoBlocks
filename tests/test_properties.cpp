@@ -5,7 +5,9 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <vector>
 
+#include "../engine/core/brickcolor.hpp"
 #include "../engine/core/instance.hpp"
 #include "../engine/core/reflection.hpp"
 
@@ -133,6 +135,58 @@ int main() {
     CHECK(!r.find_global("loadstring") && r.excluded_global_reason("loadstring"));
     CHECK(!r.find_global("CatalogSearchParams") && r.excluded_global_reason("CatalogSearchParams"));
     CHECK(!r.find_global("io") && !r.excluded_global_reason("game"));
+
+    // BrickColor and Color stay in step on parts.
+    {
+        auto brick = Instance::create("Part");
+        CHECK(std::get<BrickColor>(brick->get("BrickColor")).number == 194);
+        std::vector<std::string> fired;
+        brick->changed().connect([&](const std::string& n) { fired.push_back(n); });
+        brick->set("BrickColor", BrickColor{1004});  // Really red
+        auto c = std::get<Color3>(brick->get("Color"));
+        CHECK(c.r == 1.f && c.g == 0.f && c.b == 0.f);
+        CHECK((fired == std::vector<std::string>{"BrickColor", "Color"}));
+        // Color keeps its exact value; BrickColor moves to the nearest entry.
+        fired.clear();
+        brick->set("Color", Color3{0.05f, 0.4f, 0.7f});
+        c = std::get<Color3>(brick->get("Color"));
+        CHECK(c.r == 0.05f && c.g == 0.4f && c.b == 0.7f);
+        CHECK(std::get<BrickColor>(brick->get("BrickColor")).number == 23);  // Bright blue
+        CHECK((fired == std::vector<std::string>{"Color", "BrickColor"}));
+        // A small Color change that keeps the same nearest entry fires once.
+        fired.clear();
+        brick->set("Color", Color3{0.06f, 0.4f, 0.7f});
+        CHECK((fired == std::vector<std::string>{"Color"}));
+        // Writing the current BrickColor again resets a custom Color to it.
+        CHECK(std::get<BrickColor>(brick->get("BrickColor")).number == 23);
+        fired.clear();
+        brick->set("BrickColor", BrickColor{23});
+        c = std::get<Color3>(brick->get("Color"));
+        CHECK(c.r == 13 / 255.f && c.g == 105 / 255.f && c.b == 172 / 255.f);
+        CHECK((fired == std::vector<std::string>{"Color"}));
+        brick->set("BrickColor", BrickColor{23});  // now nothing changes
+        CHECK(fired.size() == 1);
+        // A handler that frees the part between the two events is safe.
+        {
+            auto holder = Instance::create("Model");
+            auto doomed = Instance::create("Part");
+            doomed->set_parent(holder.get());
+            Instance* raw = doomed.get();
+            doomed.reset();  // the model is the only owner now
+            raw->property_changed_signal("BrickColor").connect([raw] { raw->set_parent(nullptr); });
+            raw->set("BrickColor", BrickColor{1004});  // also changes Color
+            CHECK(holder->children().empty());
+        }
+        // Unknown numbers become the default, as BrickColor.new does.
+        brick->set("BrickColor", BrickColor{99999});
+        CHECK(std::get<BrickColor>(brick->get("BrickColor")).number == 194);
+        // That also reset Color, so nothing differs from the defaults. (Color
+        // is what gets saved; BrickColor is !nosave.)
+        CHECK(brick->modified_properties().size() == 0);
+        // Palette lookups.
+        CHECK(brick_colors().size() == 208 && find_brick_color(1) && !find_brick_color(4));
+        CHECK(nearest_brick_color(Color3{1, 0, 0}).number == 1004);
+    }
 
     // Engine errors are std::exceptions, so generic handlers catch them.
     try {

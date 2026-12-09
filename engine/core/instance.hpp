@@ -94,6 +94,10 @@ private:
     const api::PropInfo& require_prop(std::string_view prop) const;
     void validate(const api::PropInfo& p, const Value& v) const;
     void fire_property_changed(const std::string& prop);
+    // Keeps properties that mirror each other (BrickColor and Color) in
+    // step after `prop` changed. Returns the other property's name if it
+    // changed too, so the caller can fire its events.
+    const char* update_linked_property(std::string_view prop);
     // Levels below this instance: 0 for a leaf.
     int subtree_height() const;
 
