@@ -102,6 +102,7 @@ else()
     target_compile_options(goblocks_script PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 goblocks_warnings(goblocks_script)
+add_subdirectory(engine/input)
 
 # Solid modelling: shapes and booleans (engine/geometry, the only code that
 # sees Manifold) and the Union/Intersect/Negate/Separate tools on instances
@@ -275,8 +276,8 @@ if(GOBLOCKS_BUILD_EDITOR)
         editor/editor.cpp editor/editor_main.cpp editor/actions.cpp editor/toolbar.cpp editor/style.cpp editor/icons.cpp
         editor/explorer.cpp editor/properties.cpp editor/toolbox.cpp editor/output.cpp editor/profiler.cpp editor/viewport.cpp
         editor/transform_tools.cpp editor/tools/overlay_imgui.cpp
-        editor/self_test.cpp editor/files.cpp editor/modeling.cpp editor/play.cpp editor/plugins.cpp editor/plugin_input.cpp)
-    target_link_libraries(goblocks_editor PUBLIC goblocks_core goblocks_profile goblocks_history goblocks_formats goblocks_modeling goblocks_plugins goblocks_plugins_luau goblocks_renderer goblocks_tools goblocks_script imgui nanosvg Luau.VM Luau.Compiler goblocks_physics goblocks_replication goblocks_characters)
+        editor/self_test.cpp editor/files.cpp editor/modeling.cpp editor/play.cpp editor/play_input.cpp editor/plugins.cpp editor/plugin_input.cpp)
+    target_link_libraries(goblocks_editor PUBLIC goblocks_core goblocks_profile goblocks_history goblocks_formats goblocks_modeling goblocks_plugins goblocks_plugins_luau goblocks_renderer goblocks_tools goblocks_script imgui nanosvg Luau.VM Luau.Compiler goblocks_physics goblocks_replication goblocks_characters goblocks_input)
     target_compile_definitions(goblocks_editor PRIVATE
         GOBLOCKS_VERSION="${PROJECT_VERSION}" GOBLOCKS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
     if(NOT MSVC)
@@ -396,6 +397,10 @@ if(GOBLOCKS_BUILD_TESTS)
     target_link_libraries(test_replication PRIVATE goblocks_replication)
     goblocks_warnings(test_replication)
     add_test(NAME replication COMMAND test_replication)
+    add_executable(test_input tests/test_input.cpp)
+    target_link_libraries(test_input PRIVATE goblocks_input)
+    goblocks_warnings(test_input)
+    add_test(NAME input COMMAND test_input)
     add_executable(test_profile tests/test_profile.cpp)
     target_link_libraries(test_profile PRIVATE goblocks_profile)
     goblocks_warnings(test_profile)

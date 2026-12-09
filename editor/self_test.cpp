@@ -405,6 +405,14 @@ int Editor::run_self_test() {
             for (const LogLine& l : log_) invoked |= l.text == "remote function 42";
             check(invoked, "a RemoteFunction call returns the server's answer");
         }
+        {
+            // Player input reaches the client's scripts (engine/input).
+            client_input_->key(119, true);  // Enum.KeyCode.W
+            const bool down = client_scripts_->vm().run_source(
+                "assert(game:GetService('UserInputService'):IsKeyDown(Enum.KeyCode.W))");
+            client_input_->release_all();
+            check(down, "a key pressed while playing reaches UserInputService");
+        }
         show_awake_parts_ = true;  // this frame also draws the Awake Parts outlines
         frame();
         show_awake_parts_ = false;

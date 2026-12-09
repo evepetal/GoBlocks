@@ -17,6 +17,7 @@
 
 #include <SDL3/SDL.h>
 
+#include <array>
 #include <filesystem>
 #include <memory>
 #include <string>
@@ -28,6 +29,7 @@
 #include "engine/render/render_scene.hpp"
 #include "engine/render/renderer.hpp"
 #include "engine/history/history.hpp"
+#include "engine/input/input.hpp"
 #include "engine/physics/physics_world.hpp"
 #include "engine/plugins/luau/luau_runner.hpp"
 #include "engine/plugins/plugin_host.hpp"
@@ -241,6 +243,17 @@ private:
     std::unique_ptr<replication::Replicator> replicator_;  // owns the client world
     std::weak_ptr<Instance> client_player_;                // the client's LocalPlayer
     std::unique_ptr<script::ScriptRunner> client_scripts_;
+    // Player input for each world's scripts (engine/input). Only the
+    // client's is fed; the server's answers its scripts with nothing held.
+    std::shared_ptr<input::InputHost> server_input_, client_input_;
+    // play_input.cpp: keys and mouse over the 3D view, and gamepads, go to
+    // client_input_ while playing.
+    void play_input(float origin_x, float origin_y, bool hovered, bool focused);
+    void gamepad_event(const SDL_Event& e);
+    void connect_play_gamepads();  // tells a new client world about open pads
+    // Open gamepads by slot (Gamepad1..8), kept while editing too so a pad
+    // plugged in before Play is there when Play starts.
+    std::array<SDL_Gamepad*, input::kMaxGamepads> gamepads_{};
     std::shared_ptr<Instance> server_game_;
     bool show_server_ = false;
     // The default camera while a character is followed (viewport.cpp), and
