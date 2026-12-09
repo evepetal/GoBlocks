@@ -522,7 +522,7 @@ Jolt is linked privately; no header outside this folder includes it.
 | `toolbar.cpp` | Menu bar, ribbon tabs and buttons, command bar (runs Luau on the open place, or on the play copy during Play), status bar. |
 | `explorer.cpp` | Explorer panel: the instance tree, search, Shift-click ranges, drag the selection to reparent, open to a selected row. |
 | `properties.cpp` | Properties panel: one widget per value type, grouped by category. With several objects selected, the shared properties, edited on all at once. |
-| `toolbox.cpp` | Toolbox panel: local parts and materials only (no online store). |
+| `toolbox.cpp` | Toolbox panel: parts, materials and My Models (saved `.gbm` files); local only, no online store. |
 | `output.cpp` | Output panel: the log with filters. |
 | `profiler.cpp` | Profiler panel (View > Profiler, Ctrl+Alt+F6): a frame-time graph of recent frames (click a bar to inspect it), a timeline of that frame's zones, and per-zone totals. Data comes from `engine/profile`. |
 | `play.cpp` | Play, Pause and Stop (also F5 and Shift+F5). Play copies the place with `Instance::clone` (references inside it move to the copies), swaps it in as `game_`, and runs `engine/physics` and the place's scripts (`engine/script/script_runner`) on it; Stop throws the copy away, so nothing done while playing reaches the place being edited. Undo and redo are off while playing; Save writes the edit place, and opening or starting a place stops play. |

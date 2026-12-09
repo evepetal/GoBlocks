@@ -437,6 +437,17 @@ int Editor::run_self_test() {
     leave_after_save_ = true;
     handle_dialog_answer(true, "");
     check(leaving_ == Leave::None && !leave_after_save_ && running_, "cancelling Save forgets the pending quit");
+    // My Models: save the selection, list it, insert it back, delete it.
+    models_dir_override_ = dir / "models";
+    insert_part(1);
+    const int before_model = count_parts(service("Workspace"));
+    check(!save_selection_as_model(""), "a model needs a name");
+    check(save_selection_as_model("Test/Brick"), "save selection to My Models");
+    refresh_models();
+    check(model_files_.size() == 1 && model_files_[0].filename() == "Test_Brick.gbm", "My Models lists the saved file");
+    check(open_path(model_files_[0]) && count_parts(service("Workspace")) == before_model + 1, "a saved model inserts");
+    selection_.clear();
+    check(!save_selection_as_model("Nothing"), "saving needs a selection");
     check(save_place(dir / "wrong.gbmx") && place_path_ == dir / "wrong.gbp", "a place never saves as a model");
     undo();  // back to the state saved as place.gbp
     build_place();

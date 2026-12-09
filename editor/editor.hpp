@@ -91,6 +91,10 @@ private:
     std::vector<Instance*> drag_movers(Instance* dragged, Instance* target) const;
     void draw_properties();
     void draw_toolbox();
+    // My Models (toolbox.cpp): saved selections kept as .gbm files.
+    std::filesystem::path models_dir() const;
+    bool save_selection_as_model(const std::string& name);
+    void refresh_models();
     void draw_output();
     void draw_profiler();  // profiler.cpp
     void draw_viewport();
@@ -260,6 +264,11 @@ private:
     char command_[512] = "";
     std::vector<std::string> command_history_;  // command bar, Up/Down
     int toolbox_tab_ = 0;
+    std::filesystem::path models_dir_override_;        // tests point this at a temp folder
+    std::vector<std::filesystem::path> model_files_;   // My Models listing, newest refresh
+    bool models_stale_ = true;                         // re-scan the folder before drawing
+    char model_name_[128] = "";
+    std::filesystem::path model_to_delete_;            // confirmed in a popup
 };
 
 }  // namespace goblocks::editor
