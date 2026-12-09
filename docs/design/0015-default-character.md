@@ -1,6 +1,6 @@
 # 0015: Default character, Humanoid movement and camera
 
-- **Status:** Proposed
+- **Status:** Done
 - **Module:** `engine/characters` (spawn, movement), `engine/script` (small hooks), `editor` (Play wiring)
 - **Pull request:** the draft pull request that claims this plan task
 
@@ -42,6 +42,8 @@ camera sits where the editor left it.
    right-drag, zoom with the wheel between `Player.CameraMin/MaxZoomDistance`.
    Mouse input arrives through a small camera-input struct filled by the
    editor, not through UserInputService, so the two tasks do not collide.
+   The editor also reads W, A, S, D and Space for walking (`editor/viewport.cpp`)
+   until the input module can.
 
 ## Choices made
 
@@ -59,5 +61,5 @@ and lands again.
 
 ## Open questions
 
-- Which physics call gives floor contact and sweep tests; may need a small
-  addition to `physics_world.hpp`.
+- Floor contact: the controller scans parts as boxes (a shortcut); a ray cast
+  on the physics world would replace it.
