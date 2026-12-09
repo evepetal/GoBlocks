@@ -531,7 +531,7 @@ drive them with a scripted pointer (`tests/test_tools.cpp`).
 | `materials.hpp/.cpp` | One row per `Enum.Material`: which procedural pattern, its scale, contrast, roughness, highlight and glow. |
 | `camera.hpp/.cpp` | The Studio-style editor camera: WASD/QE, right-drag look, middle-drag pan, wheel zoom to the pointer, F focus, `,` `.` orbit. |
 | `render_math.hpp` | The few vector and matrix helpers the above need. |
-| `renderer.hpp/.cpp` | SDL GPU code: pipelines, the five shape meshes (from `engine/geometry`'s `make_part_mesh` at size 1, scaled per part in the shader), one instanced draw per shape, one draw per union (its mesh uploaded once and kept while it is used), transparent parts back to front, 4x MSAA when available. |
+| `renderer.hpp/.cpp` | SDL GPU code: pipelines, the five shape meshes (from `engine/geometry`'s `make_part_mesh` at size 1, scaled per part in the shader), one instanced draw per shape, one instanced draw per union mesh (copies of a union share one mesh, uploaded once and kept while it is used), transparent parts back to front, 4x MSAA when available. |
 | `shaders/` | GLSL: `part.*` (patterns and lighting), `sky.*`, `grid.*`, and `common.glsl` (noise, sky colour). Compiled to SPIR-V headers by `cmake/Shaders.cmake`. |
 
 Conventions: studs, Y up, right-handed; cameras look down their own -Z.

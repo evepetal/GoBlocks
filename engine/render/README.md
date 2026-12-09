@@ -38,7 +38,7 @@ panel (`editor/viewport.cpp`) feeds it input and shows what it draws.
 
 ## Design note: culling, instancing and CastShadow
 
-Steps 1 and 2 are done; 3 and 4 are next.
+Steps 1 to 3 are done; 4 is next.
 
 1. **A render scene that lives between frames.** `RenderScene` watches the
    Workspace through the instance signals (ChildAdded, ChildRemoved and
@@ -62,9 +62,12 @@ Steps 1 and 2 are done; 3 and 4 are next.
    physics), and moving a part in a grid is a remove and an insert with no
    rebalancing.
 3. **Instanced drawing for everything that shares a shape.** The five part
-   shapes are already one instanced draw each. Unions that share the same
-   geometry (copies of one union) will share one uploaded mesh and one
-   instanced draw instead of one draw each.
+   shapes are one instanced draw each. Copies of one union share their
+   geometry, so `MeshCache` hands them the same mesh (keyed by the geometry
+   and the settings that change the mesh), and the renderer draws every
+   opaque part with that mesh in one instanced draw. A copy that is resized
+   or recoloured gets a mesh of its own. Transparent parts are still drawn
+   one at a time, back to front, because blending needs that order.
 4. **Sun shadows, with CastShadow per part.** A shadow map from the sun,
    drawn from the culled list. Parts with CastShadow off, and fully
    transparent parts, are left out of the shadow pass but still receive

@@ -316,14 +316,14 @@ void Renderer::release_unused_meshes() {
     }
 }
 
-void Renderer::draw_own_mesh(SDL_GPURenderPass* pass, const PartDraw& d, Uint32 instance) {
+void Renderer::draw_own_mesh(SDL_GPURenderPass* pass, const PartDraw& d, Uint32 instance, Uint32 count) {
     auto it = own_meshes_.find(d.mesh.get());
     if (it == own_meshes_.end() || !it->second.vertices) return;
     SDL_GPUBufferBinding bufs[2] = {{it->second.vertices, 0}, {instances_, 0}};
     SDL_GPUBufferBinding ib{it->second.indices, 0};
     SDL_BindGPUVertexBuffers(pass, 0, bufs, 2);
     SDL_BindGPUIndexBuffer(pass, &ib, SDL_GPU_INDEXELEMENTSIZE_32BIT);
-    SDL_DrawGPUIndexedPrimitives(pass, it->second.index_count, 1, 0, 0, instance);
+    SDL_DrawGPUIndexedPrimitives(pass, it->second.index_count, count, 0, 0, instance);
 }
 
 void Renderer::release() {
@@ -417,10 +417,13 @@ SDL_GPUTexture* Renderer::render(SDL_GPUCommandBuffer* cmd, int width, int heigh
     // Transparent ones go after, farthest first, so blending stacks right.
     std::vector<const PartDraw*> opaque, transparent;
     for (const PartDraw& d : frame.parts->opaque) opaque.push_back(&d);
-    // Parts with their own mesh go last, one draw each.
+    // Parts with their own mesh go last, grouped by mesh, so copies of one
+    // union (which share a mesh, see MeshCache) are one instanced draw too.
     auto order = [](const PartDraw* d) { return d->mesh ? kPartShapeCount : int(d->shape); };
-    std::stable_sort(opaque.begin(), opaque.end(),
-                     [&](const PartDraw* a, const PartDraw* b) { return order(a) < order(b); });
+    std::stable_sort(opaque.begin(), opaque.end(), [&](const PartDraw* a, const PartDraw* b) {
+        if (order(a) != order(b)) return order(a) < order(b);
+        return std::less<>()(a->mesh.get(), b->mesh.get());  // null for plain shapes, so no effect there
+    });
     for (const PartDraw& d : frame.parts->transparent) transparent.push_back(&d);
     const Vec3 eye = cam.position();
     std::sort(transparent.begin(), transparent.end(), [&](const PartDraw* a, const PartDraw* b) {
@@ -502,7 +505,12 @@ SDL_GPUTexture* Renderer::render(SDL_GPUCommandBuffer* cmd, int width, int heigh
                                          Uint32(first));
             first = last;
         }
-        for (; first < opaque.size(); ++first) draw_own_mesh(pass, *opaque[first], Uint32(first));
+        while (first < opaque.size()) {
+            size_t last = first;
+            while (last < opaque.size() && opaque[last]->mesh == opaque[first]->mesh) ++last;
+            draw_own_mesh(pass, *opaque[first], Uint32(first), Uint32(last - first));
+            first = last;
+        }
     }
 
     if (frame.show_grid) {
@@ -524,7 +532,7 @@ SDL_GPUTexture* Renderer::render(SDL_GPUCommandBuffer* cmd, int width, int heigh
         for (size_t i = 0; i < transparent.size(); ++i) {
             const Uint32 instance = Uint32(opaque.size() + i);
             if (transparent[i]->mesh) {
-                draw_own_mesh(pass, *transparent[i], instance);
+                draw_own_mesh(pass, *transparent[i], instance, 1);
                 SDL_BindGPUVertexBuffers(pass, 0, vbufs, 2);  // back to the shape meshes
                 SDL_BindGPUIndexBuffer(pass, &ibuf, SDL_GPU_INDEXELEMENTSIZE_32BIT);
                 continue;

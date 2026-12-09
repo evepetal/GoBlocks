@@ -61,7 +61,7 @@ private:
     bool ensure_instance_capacity(size_t count);
     void upload_own_mesh(SDL_GPUCopyPass* copy, const std::shared_ptr<const geometry::Mesh>& mesh);
     void release_unused_meshes();
-    void draw_own_mesh(SDL_GPURenderPass* pass, const PartDraw& d, Uint32 instance);
+    void draw_own_mesh(SDL_GPURenderPass* pass, const PartDraw& d, Uint32 first_instance, Uint32 count);
     SDL_GPUShader* shader(const unsigned char* code, size_t size, SDL_GPUShaderStage stage,
                           Uint32 uniform_buffers, std::string* error);
 

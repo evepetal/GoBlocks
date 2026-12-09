@@ -98,6 +98,8 @@ void RenderScene::detach() {
     dirty_.clear();
     grid_.clear();
     workspace_.reset();
+    operations_.clear();
+    meshes_ = MeshCache{};
     all_ = {};
     lists_dirty_ = false;
 }
@@ -131,6 +133,7 @@ void RenderScene::watch_one(const Instance& node) {
     e.instance = &node;
     e.alive = node.shared_from_this();
     e.is_operation = node.is_a("PartOperation");
+    if (e.is_operation) operations_.insert(id);
     Instance& n = const_cast<Instance&>(node);
     e.connections.push_back(n.changed().connect([this, id](const std::string&) { dirty_.insert(id); }));
     hook_children(node, e.connections);
@@ -162,6 +165,10 @@ void RenderScene::forget_subtree(const Instance& root) {
         Entry& e = entries_[id];
         for (Connection& c : e.connections) c.disconnect();
         if (e.drawn) lists_dirty_ = true;
+        if (e.is_operation) {
+            meshes_.forget(&node);
+            operations_.erase(id);
+        }
         e = Entry{};
         grid_.remove(id);
         dirty_.erase(id);
@@ -177,9 +184,9 @@ void RenderScene::update() {
     dirty_.clear();
     // Unions are re-checked every frame: their geometry can be replaced
     // without a property change. The mesh cache makes this a cheap compare.
-    for (uint32_t id = 0; id < entries_.size(); ++id) {
+    for (uint32_t id : operations_) {
         Entry& e = entries_[id];
-        if (!e.is_operation || !e.instance || e.alive.expired()) continue;
+        if (!e.instance || e.alive.expired()) continue;
         auto mesh = meshes_.get(*e.instance);
         if (mesh != e.draw.mesh) refresh(id);
     }

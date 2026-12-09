@@ -143,10 +143,29 @@ std::shared_ptr<const geometry::Mesh> MeshCache::get(const Instance& part) {
     if (e.key != key || e.data != data) {
         e.key = key;
         e.data = data;
-        auto mesh = modeling::mesh_for(part);
-        e.mesh = mesh ? std::make_shared<const geometry::Mesh>(std::move(*mesh)) : nullptr;
+        e.mesh = nullptr;  // let go first, so an unshared old mesh can expire
+        std::weak_ptr<const geometry::Mesh>* slot = data ? &shared_[{data.get(), key}] : nullptr;
+        if (slot) e.mesh = slot->lock();
+        if (!e.mesh) {
+            auto mesh = modeling::mesh_for(part);
+            e.mesh = mesh ? std::make_shared<const geometry::Mesh>(std::move(*mesh)) : nullptr;
+            if (slot) *slot = e.mesh;
+        }
+        prune_shared();  // the part's old settings may have left an empty slot
     }
     return e.mesh;
+}
+
+void MeshCache::forget(const Instance* part) {
+    entries_.erase(part);
+    prune_shared();
+}
+
+void MeshCache::prune_shared() {
+    for (auto it = shared_.begin(); it != shared_.end();) {
+        if (it->second.expired()) it = shared_.erase(it);
+        else ++it;
+    }
 }
 
 void MeshCache::end_frame() {
@@ -154,6 +173,7 @@ void MeshCache::end_frame() {
         if (!it->second.used) it = entries_.erase(it);
         else it->second.used = false, ++it;
     }
+    prune_shared();
 }
 
 GridPlane find_grid_plane(const Instance& workspace) {

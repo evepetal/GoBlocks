@@ -55,12 +55,16 @@ struct PartDraw {
 
 // Keeps each solid-modelled part's mesh between frames, so it is only
 // rebuilt when something it depends on changes (Size, Color, UsePartColor,
-// SmoothingAngle, or the geometry itself). Entries for parts that were not
-// seen in a frame are dropped at the next one.
+// SmoothingAngle, or the geometry itself). Parts with the same geometry
+// and the same settings (copies of one union) get the very same mesh, so
+// the renderer uploads it once and draws all the copies in one instanced
+// draw. With collect_parts, entries for parts not seen in a frame are
+// dropped at the next one; RenderScene calls forget instead.
 class MeshCache {
 public:
     std::shared_ptr<const geometry::Mesh> get(const Instance& part);
-    void end_frame();  // forget parts not asked for since the last call
+    void end_frame();                    // forget parts not asked for since the last call
+    void forget(const Instance* part);   // forget one part now
 
 private:
     struct Entry {
@@ -71,7 +75,13 @@ private:
         std::shared_ptr<const geometry::Mesh> mesh;
         bool used = false;
     };
+    void prune_shared();  // drop shared_ slots whose mesh has gone
+
     std::map<const Instance*, Entry> entries_;
+    // Built meshes by (geometry, settings). Weak, so a mesh goes when the
+    // last part using it does. The geometry's address is safe as a key: a
+    // live mesh here is held by an entry, which holds the geometry alive.
+    std::map<std::pair<const void*, std::vector<float>>, std::weak_ptr<const geometry::Mesh>> shared_;
 };
 
 struct SceneParts {

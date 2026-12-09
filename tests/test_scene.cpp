@@ -174,6 +174,16 @@ int main() {
                 CHECK(s3.transparent[0].transparency >= 0.5f);
                 CHECK(s3.transparent[0].color.x > 2 * s3.transparent[0].color.y);
             }
+            // Copies of one union share one mesh, so they draw as one
+            // instanced batch; a copy that is resized gets its own.
+            auto copy = u.result->clone(Access::Engine);
+            copy->set_parent(w2);
+            const SceneParts s4 = collect_parts(*w2, &cache);
+            CHECK(s4.opaque.size() == 2 && s4.opaque[0].mesh && s4.opaque[0].mesh == s4.opaque[1].mesh);
+            copy->set("Size", goblocks::Vector3{6, 4, 4});
+            const SceneParts s5 = collect_parts(*w2, &cache);
+            CHECK(s5.opaque.size() == 2 && s5.opaque[0].mesh != s5.opaque[1].mesh);
+            copy->set_parent(nullptr);
             // Without a cache, unions fall back to their box.
             const SceneParts plain = collect_parts(*w2);
             CHECK(plain.opaque.size() == 1 && plain.opaque[0].mesh == nullptr);

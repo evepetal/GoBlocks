@@ -83,7 +83,9 @@ public:
     // frame, before parts() or cull().
     void update();
 
-    // Every drawn part, for picking and the transform tools.
+    // Every drawn part, for picking and the transform tools. As of the last
+    // update(): after a place is closed it still points into the old place
+    // until update() runs, so call attach and update before using it.
     const SceneParts& parts() const { return all_; }
 
     // The parts the camera can see, given its view-projection matrix.
@@ -119,6 +121,10 @@ private:
     std::vector<uint32_t> free_ids_;
     std::unordered_map<const Instance*, uint32_t> ids_;
     std::unordered_set<uint32_t> dirty_;
+    // Unions and other operations, re-checked every update because their
+    // geometry can change without a property change. Kept apart so a still
+    // place with no unions costs nothing per frame.
+    std::unordered_set<uint32_t> operations_;
     bool lists_dirty_ = true;
     MeshCache meshes_;
     SpatialGrid grid_;

@@ -88,6 +88,16 @@ int main() {
         ua->set_parent(nullptr);
         ub->set_parent(nullptr);
     }
+    // A copy of the union, 44 studs to the left. It shares the union's mesh,
+    // so both are one instanced draw; each must still land in its own place.
+    std::shared_ptr<Instance> onion_copy;
+    if (onion.result) {
+        onion_copy = onion.result->clone(Access::Engine);
+        CFrame cf = std::get<CFrame>(onion_copy->get("CFrame", Access::Engine));
+        cf.pos.x -= 44;
+        onion_copy->set("CFrame", cf);
+        onion_copy->set_parent(ws);
+    }
     auto lighting = Instance::create("Lighting", Access::Engine);
     lighting->set_parent(game.get());
 
@@ -181,6 +191,9 @@ int main() {
     const Pixel u = at({22, 5.4f, -4});  // top of the union's ball half
     std::fprintf(stderr, "union %d %d %d\n", u.r, u.g, u.b);
     CHECK(u.r > 150 && u.g > 60 && u.b < u.g);
+    const Pixel uc = at({22 - 44, 5.4f, -4});  // the same spot on the copy
+    std::fprintf(stderr, "union copy %d %d %d\n", uc.r, uc.g, uc.b);
+    CHECK(uc.r > 150 && uc.g > 60 && uc.b < uc.g);
     const Pixel grey = at({-40, 0, 0});  // baseplate
     std::fprintf(stderr, "baseplate %d %d %d\n", grey.r, grey.g, grey.b);
     CHECK(std::abs(grey.r - grey.g) < 20 && grey.r > 40 && grey.r < 200);
