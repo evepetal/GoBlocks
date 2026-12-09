@@ -69,6 +69,8 @@ jobs:
             echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
           fi
       - name: Configure
+        env:
+          GH_TOKEN: ${{ github.token }}  # lets CMake download a prebuilt dependency bundle
         run: >-
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DGOBLOCKS_WERROR=ON
           -DGOBLOCKS_USE_MOLD=ON
@@ -101,6 +103,44 @@ jobs:
   # pushes to main (nightly) and v* tags. Pull requests are gated on the
   # build-and-test job. flatpak-builder runs directly on the runner with a
   # per-user Flatpak install; the SDK comes from Flathub if it is missing.
+  deps:
+    # Builds the prebuilt dependency bundle for the CI build and adds it to
+    # the "deps" release, once per change to the pinned libraries (it does
+    # nothing when the release already has it). See deps/README.md.
+    name: Publish prebuilt dependencies
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, Linux, X64]
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Build and upload the bundle if the release lacks it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tree="$HOME/.cache/goblocks-ci/$RUNNER_NAME/build-debug"
+          if [ ! -f "$tree/CMakeCache.txt" ]; then
+            echo "This runner has no build tree yet; the next push will do it."
+            exit 0
+          fi
+          python3 tools/deps.py build "$tree" --upload --if-missing
+      - name: Ubuntu bundles for cloud containers, when the libraries changed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if git diff --quiet HEAD^ HEAD -- deps cmake; then
+            echo "No change to deps/ or cmake/; the Ubuntu bundles are current."
+            exit 0
+          fi
+          if ! command -v podman >/dev/null; then
+            echo "::warning::podman is not installed on the runner (docs/ci-runner.md), so no Ubuntu bundles were built."
+            exit 0
+          fi
+          bash deps/build-ubuntu-bundles.sh
+
   flatpak:
     name: Flatpak
     needs: test

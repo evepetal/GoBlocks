@@ -1,6 +1,12 @@
 # Jolt Physics (MIT licence): rigid bodies for engine/physics. Kept apart
 # from Dependencies.cmake because the engine needs it even when the editor
 # window is not built (tests, command-line tools, a future player).
+# A prebuilt bundle, when one matches, already provides these targets
+# (cmake/PrebuiltDeps.cmake), so there is nothing to fetch or build.
+if(GOBLOCKS_DEPS_BUNDLE)
+    return()
+endif()
+
 include(FetchContent)
 set(FETCHCONTENT_QUIET ON)
 

@@ -33,6 +33,19 @@ delete `~/.cache/goblocks-ci` and the next run starts fresh.
 Pull requests and pushes that only change Markdown files or `docs/` skip the
 build.
 
+Pushes to `main` also run "Publish prebuilt dependencies": it builds the
+compiled-library bundle that matches the CI build (`deps/README.md`) and
+adds it to the `deps` release, but only when the release does not have it
+yet, so normally it finishes in seconds. The Configure step passes the job's
+token to CMake so it can download that bundle; with the build tree kept
+between runs it rarely needs to. When a push changes `deps/` or `cmake/`, the same job
+also builds the Ubuntu 24.04 bundles that cloud containers use, inside an
+Ubuntu container (`deps/build-ubuntu-bundles.sh`, which needs podman). Podman
+runs containers without root, but needs the runner's user to own a range of
+sub-user ids. If `podman run --rm docker.io/library/ubuntu:24.04 true`
+complains about them, add a range once:
+`sudo usermod --add-subuids 100000-165535 --add-subgids 100000-165535 $USER`.
+
 Useful commands:
 
 ```bash
@@ -50,7 +63,7 @@ Jobs cannot use sudo, so the build tools are installed on the PC (Arch Linux):
 sudo pacman -S --needed cmake ninja gcc python glslang vulkan-swrast \
   libx11 libxext libxrandr libxcursor libxi libxss libxtst libxkbcommon \
   wayland wayland-protocols mesa libdrm libpulse dbus systemd-libs \
-  flatpak flatpak-builder ccache mold
+  flatpak flatpak-builder ccache mold podman
 ```
 
 CI links with mold (`GOBLOCKS_USE_MOLD`); without it the build still

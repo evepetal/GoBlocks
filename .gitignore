@@ -4,3 +4,4 @@
 *.flatpak
 api/generated/
 build-*/
+__pycache__/

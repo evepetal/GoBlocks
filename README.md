@@ -68,6 +68,14 @@ fetches and builds its own copy. On Debian or Ubuntu:
 
     sudo apt install cmake ninja-build g++ python3 glslang-tools
 
+On a fresh Ubuntu or Debian machine or cloud container, one command
+installs all of that plus the X11, Wayland and Vulkan packages the editor
+window and the GPU tests need (including lavapipe, Mesa's software Vulkan
+driver, for machines without a GPU). It is a plain list of apt packages
+with a comment on each:
+
+    bash tools/setup-cloud.sh
+
 The render test draws a small scene on the GPU and is skipped when there is
 no Vulkan driver. Mesa's software driver (`mesa-vulkan-drivers`) is enough.
 
@@ -93,6 +101,15 @@ Debug configuration with AddressSanitizer, UndefinedBehaviorSanitizer and
         -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -Werror"
     cmake --build build-ci
     ctest --test-dir build-ci --output-on-failure
+
+### Prebuilt dependencies
+
+The pinned libraries (SDL3, Luau, Jolt, Manifold, LZ4, Zstandard) take
+about half of a fresh build. If the GitHub CLI (`gh`) is installed and
+signed in, CMake downloads them already compiled from the `deps` release
+when a bundle matches your system, compiler and flags, and otherwise
+builds them from source as usual. `deps/README.md` explains how matching
+works and how to make a bundle; `-DGOBLOCKS_PREBUILT_DEPS=OFF` turns it off.
 
 ### Faster rebuilds (optional)
 

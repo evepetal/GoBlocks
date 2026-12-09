@@ -3,18 +3,8 @@
 include(FetchContent)
 set(FETCHCONTENT_QUIET ON)
 
-# SDL3: window, input, GPU (zlib licence). Built static so the app carries
-# exactly the version tested here.
-set(SDL_SHARED OFF CACHE BOOL "" FORCE)
-set(SDL_STATIC ON CACHE BOOL "" FORCE)
-set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
-set(SDL_EXAMPLES OFF CACHE BOOL "" FORCE)
-set(SDL_INSTALL OFF CACHE BOOL "" FORCE)
-FetchContent_Declare(SDL3
-    GIT_REPOSITORY https://github.com/libsdl-org/SDL.git
-    GIT_TAG release-3.4.22
-    GIT_SHALLOW TRUE
-    SYSTEM)
+# SDL3 has its own file, cmake/SDL.cmake.
+include(${CMAKE_CURRENT_LIST_DIR}/SDL.cmake)
 
 # Dear ImGui, docking branch (MIT licence). No CMake of its own.
 FetchContent_Declare(imgui
@@ -34,14 +24,7 @@ FetchContent_Declare(nanosvg
     SOURCE_SUBDIR not-a-cmake-project  # headers only; do not add its CMake
     SYSTEM)
 
-FetchContent_MakeAvailable(SDL3 imgui nanosvg)
-
-# Luau 0.749's Bytecode library reads FFlag::DebugLuauUserDefinedClasses,
-# which is defined in Luau.Ast, but does not link Ast. Normally nothing pulls
-# BytecodeBuilder in, but a static link can still extract it (in a Debug
-# build it carries copies of std::string members other libraries need), and
-# then the flag is missing. Declaring the dependency fixes the link order.
-target_link_libraries(Luau.Bytecode PUBLIC Luau.Ast)
+FetchContent_MakeAvailable(imgui nanosvg)
 
 add_library(imgui STATIC
     ${imgui_SOURCE_DIR}/imgui.cpp

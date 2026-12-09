@@ -88,11 +88,12 @@ build folder. To see what a class has, read its `.gbapi` entry, or run
 | --- | --- | --- |
 | `api/` | The class database: every class, property, enum and script global, in a small text format. The single source of truth for what exists. | `classes.gbapi` |
 | `modules.txt` | The module rules (above). | the comment at its top |
-| `tools/` | Scripts. `gen_api.py` checks the database and writes the C++ tables; `fetch_icons.py` vendors and checks icons; `modules.py` checks `modules.txt` and picks the tests a pull request needs. | each script's opening comment |
+| `tools/` | Scripts. `gen_api.py` checks the database and writes the C++ tables; `fetch_icons.py` vendors and checks icons; `modules.py` checks `modules.txt` and picks the tests a pull request needs; `deps.py` finds, builds and shares prebuilt dependency bundles; `setup-cloud.sh` installs the build packages on Ubuntu or Debian. | each script's opening comment |
 | `tests/` | Tests run by CTest, one `test_<name>.cpp` per test. `tests/luau/*.luau` are script tests, one fresh VM each. | `test_script.cpp` header |
 | `docs/` | `file-format.md` (every format GoBlocks reads or writes), `design/` (design notes and the template), `ci-runner.md` (the CI machine). | `design/README.md` |
 | `assets/` | Data shipped with the app: `icons/icons.map` (editor action → Lucide icon) and the vendored Lucide SVGs. | |
-| `cmake/` | `Dependencies.cmake`, `Manifold.cmake`, `Jolt.cmake`, `Luau.cmake`, `FormatDependencies.cmake` (LZ4 and Zstandard): the pinned libraries and how they are built. `Shaders.cmake`: GLSL to SPIR-V at build time. `BuildSpeed.cmake`: optional unity builds, precompiled headers and the mold linker, all off by default. | |
+| `cmake/` | The pinned libraries, one file each: `SDL.cmake`, `Luau.cmake`, `Jolt.cmake`, `Manifold.cmake`, `FormatDependencies.cmake` (LZ4 and Zstandard), and `Dependencies.cmake` (Dear ImGui and NanoSVG for the editor). `PrebuiltDeps.cmake`: uses those libraries already compiled when a matching bundle exists (`deps/README.md`). `Shaders.cmake`: GLSL to SPIR-V at build time. `BuildSpeed.cmake`: optional unity builds, precompiled headers and the mold linker, all off by default. | |
+| `deps/` | The small CMake project that compiles the pinned libraries into a prebuilt bundle, and the script CI uses to build Ubuntu bundles. | `deps/README.md` |
 | `packaging/` | Desktop file, app icon, metainfo and the Flatpak manifest. | |
 | `.github/workflows/` | CI: the module check, build and test with sanitizers, the Flatpak, releases. Linux jobs run on a self-hosted runner (`docs/ci-runner.md`). | `build.yml` |
 

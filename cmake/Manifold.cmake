@@ -1,6 +1,12 @@
 # Manifold: robust mesh booleans for solid modelling (Apache-2.0). Listed in
 # THIRD_PARTY_NOTICES.md. Kept apart from Dependencies.cmake because the
 # engine needs it even when the editor window is not built.
+# A prebuilt bundle, when one matches, already provides these targets
+# (cmake/PrebuiltDeps.cmake), so there is nothing to fetch or build.
+if(GOBLOCKS_DEPS_BUNDLE)
+    return()
+endif()
+
 include(FetchContent)
 set(FETCHCONTENT_QUIET ON)
 
@@ -22,3 +28,6 @@ FetchContent_Declare(manifold
     SYSTEM)
 FetchContent_MakeAvailable(manifold)
 set(BUILD_SHARED_LIBS ${_goblocks_saved_shared})
+
+install(FILES ${manifold_SOURCE_DIR}/LICENSE RENAME manifold.LICENSE.txt
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/${GOBLOCKS_APP_ID}/third-party)

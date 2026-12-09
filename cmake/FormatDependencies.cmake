@@ -5,6 +5,12 @@
 #
 # Built from their sources here (not through their own CMake projects) so
 # only the parts GoBlocks uses are compiled, with no assembly and no threads.
+# A prebuilt bundle, when one matches, already provides these targets
+# (cmake/PrebuiltDeps.cmake), so there is nothing to fetch or build.
+if(GOBLOCKS_DEPS_BUNDLE)
+    return()
+endif()
+
 include(FetchContent)
 enable_language(C)
 

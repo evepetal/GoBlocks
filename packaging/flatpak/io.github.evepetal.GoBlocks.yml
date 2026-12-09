@@ -25,6 +25,8 @@ modules:
     config-opts:
       - -DCMAKE_BUILD_TYPE=Release
       - -DGOBLOCKS_BUILD_TESTS=ON
+      # Releases always compile the pinned libraries from source (deps/README.md).
+      - -DGOBLOCKS_PREBUILT_DEPS=OFF
     run-tests: true
     sources:
       - type: dir

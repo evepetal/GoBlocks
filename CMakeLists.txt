@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.28)  # FetchContent EXCLUDE_FROM_ALL
-project(GoBlocks VERSION 0.0.1 LANGUAGES CXX)
+project(GoBlocks VERSION 0.0.1 LANGUAGES C CXX)  # C: SDL3, LZ4 and Zstandard are C
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -12,6 +12,7 @@ set(GOBLOCKS_APP_ID "io.github.evepetal.GoBlocks" CACHE STRING "Desktop applicat
 
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 include(cmake/BuildSpeed.cmake)  # optional unity builds, precompiled headers, mold; all off by default
+include(cmake/PrebuiltDeps.cmake)  # use compiled third-party libraries when a matching bundle exists
 
 # Regenerate the reflection tables whenever the API database changes. The
 # generator fails the build if the database is inconsistent or declares an
@@ -109,8 +110,6 @@ foreach(target goblocks_geometry goblocks_modeling)
     endif()
     goblocks_warnings(${target})
 endforeach()
-install(FILES ${manifold_SOURCE_DIR}/LICENSE RENAME manifold.LICENSE.txt
-        DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/${GOBLOCKS_APP_ID}/third-party)
 
 # Reading and writing place and model files (native formats, Roblox import).
 add_library(goblocks_formats STATIC
@@ -234,7 +233,7 @@ if(GOBLOCKS_BUILD_EDITOR)
     goblocks_warnings(goblocks_editor)
     target_link_libraries(goblocks PRIVATE goblocks_editor)
     target_compile_definitions(goblocks PRIVATE GOBLOCKS_HAS_EDITOR=1)
-    foreach(dep sdl3 imgui luau nanosvg)
+    foreach(dep imgui nanosvg)  # SDL3's and Luau's: cmake/SDL.cmake, cmake/Luau.cmake
         install(FILES ${${dep}_SOURCE_DIR}/LICENSE.txt RENAME ${dep}.LICENSE.txt
                 DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/${GOBLOCKS_APP_ID}/third-party)
     endforeach()
