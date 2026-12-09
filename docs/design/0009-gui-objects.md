@@ -1,6 +1,6 @@
 # 0009: GUI objects drawn by GoBlocks
 
-- **Status:** Accepted (steps 1 to 3 done; 4 to come)
+- **Status:** Accepted (all four steps done)
 - **Module:** `engine/gui` (new), drawn through `engine/render`, shown by `editor`
 - **Pull request:** the one that adds this note (step 1); later steps each get their own
 
@@ -107,11 +107,22 @@ while playing, otherwise `StarterGui` when `ShowDevelopmentGui` is on.
    (Stretch, Fit, Crop, Tile, Slice with `SliceCenter` and `SliceScale`),
    `ImageRectOffset` / `ImageRectSize`. Tiles are separate quads (capped
    at 4096), so tiling needs no repeating sampler and works with
-   `ImageRect*`. Not yet: `HoverImage` / `PressedImage` (need input,
-   step 4), `IsLoaded`, `ResampleMode`.
-4. Writing `AbsolutePosition`, `AbsoluteSize`, `AbsoluteCanvasSize` and
-   `AbsoluteWindowSize` back for scripts, mouse-wheel scrolling, and
-   `UICorner` / `UIStroke`.
+   `ImageRect*`. Not yet: `HoverImage` / `PressedImage` (need button
+   input), `IsLoaded`, `ResampleMode`.
+4. Done. `build_gui` also lists where each ScreenGui and GuiObject went;
+   while playing, `write_absolute` copies that into `AbsolutePosition`,
+   `AbsoluteSize`, `AbsoluteCanvasSize`, `AbsoluteWindowSize` (the
+   window less its scroll bars), `TextBounds` and `TextFits`, each only
+   when it changed. `scroll_at` gives the mouse wheel to the innermost
+   ScrollingFrame under the pointer that can still scroll (40 GUI pixels
+   a notch, a guess; sideways when it only scrolls on X), else to the
+   camera. `UICorner` rounds fills and Stretch images (scale is a share
+   of the shorter side) and hides the border; `UIStroke` is a band
+   outside the box (Border, or Contextual on non-text) or, on text, the
+   letters drawn in the stroke colour shifted in eight directions. The
+   shader cuts corners and bands with a rounded-box distance and one
+   pixel of soft edge. Not yet: rounded Fit/Crop/Tile/Slice images,
+   `LineJoinMode` Bevel (drawn as Miter), `TextStrokeColor3`.
 
 ## Choices made
 

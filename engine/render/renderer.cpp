@@ -118,7 +118,7 @@ struct GuiInstance {
     float color[4];  // sRGB, a = opacity
     float clip[4];   // x0, y0, x1, y1 in GUI pixels
     float uv[4];     // texture u0, v0, u1, v1 for letters and images
-    float kind[4];   // x: 0 filled, 1 letter, 2 image
+    float kind[4];   // x: 0 filled, 1 letter, 2 image; y: corner radius; z: ring width
 };
 
 GuiInstance make_gui_instance(const gui::GuiQuad& q) {
@@ -126,7 +126,7 @@ GuiInstance make_gui_instance(const gui::GuiQuad& q) {
             {q.r, q.g, q.b, q.a},
             {q.clip.x, q.clip.y, q.clip.right(), q.clip.bottom()},
             {q.u0, q.v0, q.u1, q.v1},
-            {q.image ? 2.0f : q.textured ? 1.0f : 0.0f, 0, 0, 0}};
+            {q.image ? 2.0f : q.textured ? 1.0f : 0.0f, q.radius, q.ring, 0}};
 }
 
 // Uniform blocks, laid out as std140 in the shaders (vec4s and a mat4 only,

@@ -23,6 +23,11 @@ constexpr int32_t kZIndexGlobal = 0;
 constexpr int32_t kScrollX = 1, kScrollY = 2, kScrollXY = 4;
 constexpr int32_t kScaleSlice = 1, kScaleTile = 2, kScaleFit = 3, kScaleCrop = 4;
 constexpr int kMaxTiles = 4096;  // a tiny TileSize must not flood the draw list
+constexpr int32_t kStrokeBorder = 1;
+constexpr int32_t kJoinRound = 0;
+// GUI pixels one wheel notch scrolls. A guess: the reference docs give no
+// number.
+constexpr float kWheelStep = 40;
 
 template <typename T>
 T get_or(const Instance& inst, const char* prop, T fallback) {
@@ -72,9 +77,48 @@ Box content_box(const Instance& object, const Box& own) {
     return {own.x + left, own.y + top, std::max(0.0f, own.w - left - right), std::max(0.0f, own.h - top - bottom)};
 }
 
+// The canvas of a ScrollingFrame whose window is `rect`, and which scroll
+// bars show: one along each axis it can scroll when the canvas is bigger
+// than the window.
+struct Scroll {
+    Vector2 canvas;
+    bool bar_x = false, bar_y = false;
+    float thickness = 0;
+};
+
+Scroll scroll_of(const Instance& o, const Box& rect) {
+    Scroll s;
+    const UDim2 canvas = get_or<UDim2>(o, "CanvasSize", {});
+    s.canvas = {resolve(canvas.x, rect.w), resolve(canvas.y, rect.h)};
+    if (!get_or<bool>(o, "ScrollingEnabled", true)) return s;
+    s.thickness = std::max(0.0f, number(o, "ScrollBarThickness", 12));
+    const int32_t dir = enum_value(o, "ScrollingDirection", kScrollXY);
+    s.bar_y = (dir == kScrollY || dir == kScrollXY) && s.canvas.y > rect.h;
+    s.bar_x = (dir == kScrollX || dir == kScrollXY) && s.canvas.x > rect.w;
+    return s;
+}
+
+// UICorner's radius for a box, or 0 without one. Scale is a share of the
+// shorter side, so 0.5 makes a pill or a circle.
+float corner_radius(const Instance& o, const Box& box) {
+    const Instance* corner = child_of_class(o, "UICorner");
+    if (!corner) return 0;
+    const float r = resolve(get_or<UDim>(*corner, "CornerRadius", UDim{0, 8}), std::min(box.w, box.h));
+    return std::clamp(r, 0.0f, std::min(box.w, box.h) / 2);
+}
+
+// The object's enabled UIStroke, or nullptr.
+const Instance* stroke_of(const Instance& o) {
+    const Instance* s = child_of_class(o, "UIStroke");
+    return s && get_or<bool>(*s, "Enabled", true) ? s : nullptr;
+}
+
+bool is_text_object(const Instance& o) { return o.is_a("TextLabel") || o.is_a("TextButton") || o.is_a("TextBox"); }
+
 // One laid-out GuiObject: where it is, what clips it, and the order keys.
 struct Placed {
     const Instance* object = nullptr;
+    size_t layout = 0;  // its entry in GuiDrawList::objects
     Box rect;
     Box clip;
     int32_t z = 1;
@@ -85,10 +129,14 @@ class Builder {
 public:
     Builder(GuiDrawList& out, TextEngine* text, ImageCache* images) : out_(out), text_(text), images_(images) {}
 
-    void screen_gui(const Instance& sg, Vector2 screen) {
+    void screen_gui(Instance& sg, Vector2 screen) {
         placed_.clear();
         top_.clear();
         const Box screen_box{0, 0, screen.x, screen.y};
+        GuiObjectLayout l;
+        l.object = &sg;
+        l.rect = l.clip = screen_box;
+        out_.objects.push_back(l);
         place_children(sg, content_box(sg, screen_box), screen_box, SIZE_MAX);
         if (enum_value(sg, "ZIndexBehavior", 1) == kZIndexGlobal)
             draw_global();
@@ -101,7 +149,7 @@ private:
     // by `clip`, and recurses into each.
     void place_children(const Instance& parent, const Box& content, const Box& clip, size_t parent_index) {
         for (const auto& child : parent.children()) {
-            const Instance& c = *child;
+            Instance& c = *child;
             if (!c.is_a("GuiObject") || !get_or<bool>(c, "Visible", true)) continue;
             Placed p;
             p.object = &c;
@@ -109,6 +157,18 @@ private:
                            get_or<Vector2>(c, "AnchorPoint", {}), enum_value(c, "SizeConstraint", 0), content);
             p.clip = clip;
             p.z = int32_t(number(c, "ZIndex", 1));
+            p.layout = out_.objects.size();
+            GuiObjectLayout l;
+            l.object = &c;
+            l.rect = p.rect;
+            l.clip = clip;
+            l.has_text = is_text_object(c);
+            if (c.is_a("ScrollingFrame")) {
+                const Scroll s = scroll_of(c, p.rect);
+                l.canvas = s.canvas;
+                l.window = {p.rect.w - (s.bar_y ? s.thickness : 0), p.rect.h - (s.bar_x ? s.thickness : 0)};
+            }
+            out_.objects.push_back(l);
             const size_t index = placed_.size();
             placed_.push_back(p);
             (parent_index == SIZE_MAX ? top_ : placed_[parent_index].children).push_back(index);
@@ -137,9 +197,7 @@ private:
     void draw_sibling(std::vector<size_t> kids) {
         std::stable_sort(kids.begin(), kids.end(), [&](size_t a, size_t b) { return placed_[a].z < placed_[b].z; });
         for (size_t i : kids) {
-            draw_object(placed_[i]);
-            draw_image(placed_[i]);
-            draw_text(placed_[i]);
+            draw_one(placed_[i]);
             draw_sibling(placed_[i].children);
             draw_scroll_bars(placed_[i]);
         }
@@ -153,29 +211,49 @@ private:
         for (size_t i = 0; i < order.size(); ++i) order[i] = i;
         std::stable_sort(order.begin(), order.end(),
                          [&](size_t a, size_t b) { return placed_[a].z < placed_[b].z; });
-        for (size_t i : order) {
-            draw_object(placed_[i]);
-            draw_image(placed_[i]);
-            draw_text(placed_[i]);
-        }
+        for (size_t i : order) draw_one(placed_[i]);
         for (size_t i : order) draw_scroll_bars(placed_[i]);
     }
 
-    void add(const Box& rect, Color3 color, float opacity, const Box& clip) {
-        if (empty(rect) || opacity <= 0) return;
+    // An object's own drawing, without its children: background and
+    // border, image, text, stroke on top.
+    void draw_one(const Placed& p) {
+        draw_object(p);
+        draw_image(p);
+        draw_text(p);
+        draw_border_stroke(p);
+    }
+
+    // Adds a filled quad and returns it, or nullptr when nothing of it shows.
+    GuiQuad* add(const Box& rect, Color3 color, float opacity, const Box& clip) {
+        if (empty(rect) || opacity <= 0) return nullptr;
         const Box visible = intersect(rect, clip);
-        if (empty(visible)) return;
+        if (empty(visible)) return nullptr;
         out_.quads.push_back({rect, color.r, color.g, color.b, opacity, clip});
+        return &out_.quads.back();
+    }
+
+    // A rounded fill (radius) or, when ring is above 0, only its outer band
+    // that wide.
+    void add_round(const Box& rect, Color3 color, float opacity, const Box& clip, float radius, float ring) {
+        if (GuiQuad* q = add(rect, color, opacity, clip)) {
+            q->radius = radius;
+            q->ring = ring;
+        }
     }
 
     // The background, then the border over it. The border fades with the
-    // background (BackgroundTransparency applies to both).
+    // background (BackgroundTransparency applies to both). A UICorner
+    // rounds the background and hides the border (flagged: from memory of
+    // how Studio shows it, the docs do not say).
     void draw_object(const Placed& p) {
         const Instance& o = *p.object;
         const float opacity = 1 - std::clamp(number(o, "BackgroundTransparency", 0), 0.0f, 1.0f);
-        add(p.rect, get_or<Color3>(o, "BackgroundColor3", Color3{0.64f, 0.64f, 0.65f}), opacity, p.clip);
+        const float radius = corner_radius(o, p.rect);
+        add_round(p.rect, get_or<Color3>(o, "BackgroundColor3", Color3{0.64f, 0.64f, 0.65f}), opacity, p.clip,
+                  radius, 0);
         const float size = number(o, "BorderSizePixel", 1);
-        if (size <= 0) return;
+        if (size <= 0 || child_of_class(o, "UICorner")) return;
         const int32_t mode = enum_value(o, "BorderMode", kBorderOutline);
         const Box outer = mode == kBorderOutline ? grow(p.rect, size)
                           : mode == kBorderMiddle ? grow(p.rect, size / 2)
@@ -190,11 +268,27 @@ private:
         add({outer.right() - s, outer.y + s, s, outer.h - 2 * s}, c, opacity, p.clip);
     }
 
+    // A UIStroke in Border mode (or Contextual on anything but text) is a
+    // band Thickness wide just outside the box, following its UICorner.
+    // Round joins round the outer corners even without one.
+    void draw_border_stroke(const Placed& p) {
+        const Instance& o = *p.object;
+        const Instance* s = stroke_of(o);
+        if (!s || (is_text_object(o) && enum_value(*s, "ApplyStrokeMode", 0) != kStrokeBorder)) return;
+        const float t = number(*s, "Thickness", 1);
+        if (t <= 0) return;
+        const float r = corner_radius(o, p.rect);
+        const float outer_r = r > 0 || enum_value(*s, "LineJoinMode", kJoinRound) == kJoinRound ? r + t : 0;
+        const float opacity = 1 - std::clamp(number(*s, "Transparency", 0), 0.0f, 1.0f);
+        add_round(grow(p.rect, t), get_or<Color3>(*s, "Color", Color3{0, 0, 0}), opacity, p.clip, outer_r, t);
+    }
+
     // One quad showing the image between u0,v0 and u1,v1 (0..1 of the
-    // whole image), clipped by clip.
-    void add_image(uint32_t id, const Box& rect, float u0, float v0, float u1, float v1, Color3 c, float opacity,
-                   const Box& clip) {
-        if (empty(rect) || opacity <= 0 || empty(intersect(rect, clip))) return;
+    // whole image), clipped by clip. Returns it, or nullptr when nothing of
+    // it shows.
+    GuiQuad* add_image(uint32_t id, const Box& rect, float u0, float v0, float u1, float v1, Color3 c, float opacity,
+                       const Box& clip) {
+        if (empty(rect) || opacity <= 0 || empty(intersect(rect, clip))) return nullptr;
         GuiQuad q;
         q.rect = rect;
         q.r = c.r, q.g = c.g, q.b = c.b, q.a = opacity;
@@ -202,6 +296,7 @@ private:
         q.image = id;
         q.u0 = u0, q.v0 = v0, q.u1 = u1, q.v1 = v1;
         out_.quads.push_back(q);
+        return &out_.quads.back();
     }
 
     // ImageLabels and ImageButtons draw their Image over their background,
@@ -222,7 +317,7 @@ private:
         const Box box = p.rect;
         // Source pixels (sx..sx+sw, sy..sy+sh) to uv.
         auto quad = [&](const Box& dst, float sx, float sy, float sw, float sh, const Box& clip) {
-            add_image(id, dst, sx / iw, sy / ih, (sx + sw) / iw, (sy + sh) / ih, c, opacity, clip);
+            return add_image(id, dst, sx / iw, sy / ih, (sx + sw) / iw, (sy + sh) / ih, c, opacity, clip);
         };
         switch (enum_value(o, "ScaleType", 0)) {
             case kScaleFit: {  // all of the image, as large as fits, centred
@@ -270,8 +365,10 @@ private:
                              off.y + sys[y], sxs[x + 1] - sxs[x], sys[y + 1] - sys[y], p.clip);
                 break;
             }
-            default:  // Stretch
-                quad(box, off.x, off.y, sub.x, sub.y, p.clip);
+            default:  // Stretch, the only one UICorner rounds
+                // shortcut: Fit, Crop, Tile and Slice images keep square
+                // corners; round them when someone needs it.
+                if (GuiQuad* q = quad(box, off.x, off.y, sub.x, sub.y, p.clip)) q->radius = corner_radius(o, box);
         }
     }
 
@@ -280,7 +377,7 @@ private:
     // PlaceholderText in PlaceholderColor3.
     void draw_text(const Placed& p) {
         const Instance& o = *p.object;
-        if (!text_ || !(o.is_a("TextLabel") || o.is_a("TextButton") || o.is_a("TextBox"))) return;
+        if (!text_ || !is_text_object(o)) return;
         TextStyle st;
         st.text = get_or<std::string>(o, "Text", "");
         st.color = get_or<Color3>(o, "TextColor3", st.color);
@@ -296,7 +393,28 @@ private:
         st.scaled = get_or<bool>(o, "TextScaled", false);
         st.truncate = enum_value(o, "TextTruncate", 0);
         st.line_height = number(o, "LineHeight", 1);
-        text_->draw(st, content_box(o, p.rect), p.clip, out_);
+        const Box box = content_box(o, p.rect);
+        // A Contextual UIStroke outlines the letters: the text drawn in the
+        // stroke colour shifted Thickness pixels in eight directions,
+        // under the text itself.
+        // shortcut: overlapping copies make a see-through stroke darker
+        // where they meet; draw a real outline (a distance field atlas) if
+        // that shows.
+        if (const Instance* s = stroke_of(o); s && enum_value(*s, "ApplyStrokeMode", 0) != kStrokeBorder) {
+            const float t = number(*s, "Thickness", 1);
+            TextStyle outline = st;
+            outline.color = get_or<Color3>(*s, "Color", Color3{0, 0, 0});
+            outline.transparency = 1 - (1 - std::clamp(st.transparency, 0.0f, 1.0f)) *
+                                           (1 - std::clamp(number(*s, "Transparency", 0), 0.0f, 1.0f));
+            for (int dy = -1; t > 0 && dy <= 1; ++dy)
+                for (int dx = -1; dx <= 1; ++dx)
+                    if (dx || dy)
+                        text_->draw(outline, {box.x + float(dx) * t, box.y + float(dy) * t, box.w, box.h}, p.clip,
+                                    out_);
+        }
+        const TextFit fit = text_->draw(st, box, p.clip, out_);
+        out_.objects[p.layout].text_bounds = fit.bounds;
+        out_.objects[p.layout].text_fits = fit.fits;
     }
 
     // A ScrollingFrame shows a bar along each axis it can scroll when the
@@ -304,22 +422,21 @@ private:
     // the canvas in view, and its place the share scrolled past.
     void draw_scroll_bars(const Placed& p) {
         const Instance& o = *p.object;
-        if (!o.is_a("ScrollingFrame") || !get_or<bool>(o, "ScrollingEnabled", true)) return;
-        const float t = number(o, "ScrollBarThickness", 12);
+        if (!o.is_a("ScrollingFrame")) return;
+        const Scroll s = scroll_of(o, p.rect);
+        const float t = s.thickness;
         if (t <= 0) return;
-        const int32_t dir = enum_value(o, "ScrollingDirection", kScrollXY);
-        const UDim2 canvas = get_or<UDim2>(o, "CanvasSize", {});
         const Vector2 at = get_or<Vector2>(o, "CanvasPosition", {});
-        const float cw = resolve(canvas.x, p.rect.w), ch = resolve(canvas.y, p.rect.h);
+        const float cw = s.canvas.x, ch = s.canvas.y;
         const Color3 c = get_or<Color3>(o, "ScrollBarImageColor3", Color3{0, 0, 0});
         const float opacity = 1 - std::clamp(number(o, "ScrollBarImageTransparency", 0), 0.0f, 1.0f);
         const Box clip = intersect(p.clip, p.rect);
-        if ((dir == kScrollY || dir == kScrollXY) && ch > p.rect.h) {
+        if (s.bar_y) {
             const float len = p.rect.h * p.rect.h / ch;
             const float y = p.rect.y + std::clamp(at.y / ch, 0.0f, 1.0f) * p.rect.h;
             add({p.rect.right() - t, y, t, len}, c, opacity, clip);
         }
-        if ((dir == kScrollX || dir == kScrollXY) && cw > p.rect.w) {
+        if (s.bar_x) {
             const float len = p.rect.w * p.rect.w / cw;
             const float x = p.rect.x + std::clamp(at.x / cw, 0.0f, 1.0f) * p.rect.w;
             add({x, p.rect.bottom() - t, len, t}, c, opacity, clip);
@@ -360,7 +477,7 @@ Box place(const UDim2& position, const UDim2& size, const Vector2& anchor, int32
 }
 
 GuiDrawList build_gui(const Instance& root, Vector2 screen_size, TextEngine* text, ImageCache* images) {
-    std::vector<const Instance*> screens;
+    std::vector<Instance*> screens;
     for (const auto& c : root.children())
         if (c->is_a("ScreenGui") && get_or<bool>(*c, "Enabled", true)) screens.push_back(c.get());
     std::stable_sort(screens.begin(), screens.end(), [](const Instance* a, const Instance* b) {
@@ -368,8 +485,61 @@ GuiDrawList build_gui(const Instance& root, Vector2 screen_size, TextEngine* tex
     });
     GuiDrawList out;
     Builder builder(out, text, images);
-    for (const Instance* sg : screens) builder.screen_gui(*sg, screen_size);
+    for (Instance* sg : screens) builder.screen_gui(*sg, screen_size);
     return out;
+}
+
+namespace {
+
+bool same(const Value& v, Vector2 want) {
+    const auto* p = std::get_if<Vector2>(&v);
+    return p && p->x == want.x && p->y == want.y;
+}
+
+// Writes a read-only property unless it already holds that value.
+void set_if_changed(Instance& o, const char* prop, Vector2 value) {
+    if (!same(o.get(prop, Access::Engine), value)) o.set(prop, value, Access::Engine);
+}
+
+}  // namespace
+
+void write_absolute(const GuiDrawList& list) {
+    for (const GuiObjectLayout& l : list.objects) {
+        Instance& o = *l.object;
+        set_if_changed(o, "AbsolutePosition", {l.rect.x, l.rect.y});
+        set_if_changed(o, "AbsoluteSize", {l.rect.w, l.rect.h});
+        if (o.is_a("ScrollingFrame")) {
+            set_if_changed(o, "AbsoluteCanvasSize", l.canvas);
+            set_if_changed(o, "AbsoluteWindowSize", l.window);
+        }
+        if (l.has_text) {
+            set_if_changed(o, "TextBounds", l.text_bounds);
+            if (get_or<bool>(o, "TextFits", !l.text_fits) != l.text_fits) o.set("TextFits", l.text_fits, Access::Engine);
+        }
+    }
+}
+
+bool scroll_at(const GuiDrawList& list, Vector2 at, float wheel) {
+    // Later entries are deeper in the tree or on a higher ScreenGui, so the
+    // first hit from the back is the innermost frame.
+    for (auto it = list.objects.rbegin(); it != list.objects.rend(); ++it) {
+        Instance& o = *it->object;
+        if (!o.is_a("ScrollingFrame") || !get_or<bool>(o, "ScrollingEnabled", true)) continue;
+        const Box shown = intersect(it->rect, it->clip);
+        if (at.x < shown.x || at.y < shown.y || at.x >= shown.right() || at.y >= shown.bottom()) continue;
+        const Vector2 max{std::max(0.0f, it->canvas.x - it->window.x), std::max(0.0f, it->canvas.y - it->window.y)};
+        const int32_t dir = enum_value(o, "ScrollingDirection", kScrollXY);
+        // The wheel scrolls down the canvas, or across when it only scrolls
+        // sideways. Up on the wheel moves towards the top.
+        const bool across = dir == kScrollX || (dir == kScrollXY && max.y <= 0);
+        if ((across ? max.x : max.y) <= 0) continue;  // nothing to scroll: let an outer frame have it
+        Vector2 pos = get_or<Vector2>(o, "CanvasPosition", {});
+        float& axis = across ? pos.x : pos.y;
+        axis = std::clamp(axis - wheel * kWheelStep, 0.0f, across ? max.x : max.y);
+        set_if_changed(o, "CanvasPosition", pos);
+        return true;
+    }
+    return false;
 }
 
 }  // namespace goblocks::gui

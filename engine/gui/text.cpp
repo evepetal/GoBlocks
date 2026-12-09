@@ -198,9 +198,9 @@ Vector2 TextEngine::measure(std::string_view text, float size, float line_height
     return {w, h};
 }
 
-void TextEngine::draw(const TextStyle& style, const Box& box, const Box& clip, GuiDrawList& out) {
+TextFit TextEngine::draw(const TextStyle& style, const Box& box, const Box& clip, GuiDrawList& out) {
     const float opacity = 1 - std::clamp(style.transparency, 0.0f, 1.0f);
-    if (style.text.empty() || opacity <= 0) return;
+    if (style.text.empty()) return {};
     const std::u32string text = decode_utf8(style.text);
     const float wrap = style.wrapped ? box.w : 0;
     float size = std::max(1.0f, style.size);
@@ -218,6 +218,15 @@ void TextEngine::draw(const TextStyle& style, const Box& box, const Box& clip, G
         }
     }
     std::vector<Line> lines = break_lines(text, size, wrap);
+    // Half a pixel of slack: widths are sums of fractional advances.
+    auto widest = [&] {
+        float w = 0;
+        for (const Line& l : lines) w = std::max(w, l.width);
+        return w;
+    };
+    TextFit fit;
+    fit.fits = widest() <= box.w + 0.5f &&
+               (float(lines.size()) - 1) * size * style.line_height + size <= box.h + 0.5f;
     if (style.truncate != 0) truncate(lines, size, style.line_height, box);
 
     const stbtt_fontinfo& fi = info(font_info_);
@@ -226,6 +235,8 @@ void TextEngine::draw(const TextStyle& style, const Box& box, const Box& clip, G
     const float ascent_px = float(ascent) * stbtt_ScaleForPixelHeight(&fi, size);
     const float pitch = size * style.line_height;
     const float block = (float(lines.size()) - 1) * pitch + size;
+    fit.bounds = {widest(), block};
+    if (opacity <= 0) return fit;  // invisible text still has a size
     float top = style.y_align == 0 ? box.y : style.y_align == 2 ? box.bottom() - block : box.y + (box.h - block) / 2;
     // Rasterise at output pixels so letters stay sharp; place in GUI pixels.
     const int pixel_size = std::max(1, int(std::lround(size * raster_scale_)));
@@ -259,6 +270,7 @@ void TextEngine::draw(const TextStyle& style, const Box& box, const Box& clip, G
         }
         top += pitch;
     }
+    return fit;
 }
 
 }  // namespace goblocks::gui

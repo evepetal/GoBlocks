@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <utility>
+#include <variant>
 #include <memory>
 #include <string>
 
@@ -386,6 +387,92 @@ void test_image_scale_types() {
 
 }  // namespace
 
+// Absolute* and TextBounds are written back only when they change, so a
+// Changed handler runs once per real change, not every frame.
+void test_write_absolute() {
+    Place p;
+    Instance* f = frame(p.gui, px(10, 20), px(30, 40), 0.1f);
+    Instance* sf = frame(p.gui, px(0, 100), px(200, 100), 0.2f, "ScrollingFrame");
+    sf->set("CanvasSize", UDim2{{0, 0}, {4, 0}}, Access::Engine);  // 200 x 400, so a vertical bar
+    Instance* label = frame(p.gui, px(0, 300), px(200, 40), 0.3f, "TextLabel");
+    label->set("Text", std::string("Hello"), Access::Engine);
+    label->set("TextSize", 14.0, Access::Engine);
+    int changes = 0;
+    f->changed().connect([&](const std::string&) { ++changes; });
+    TextEngine text;
+    write_absolute(build_gui(*p.starter, kScreen, &text));
+    CHECK(changes == 2);  // AbsolutePosition and AbsoluteSize
+    auto v2 = [](const Instance* o, const char* prop) { return std::get<Vector2>(o->get(prop, Access::Engine)); };
+    CHECK(v2(f, "AbsolutePosition").x == 10 && v2(f, "AbsolutePosition").y == 20);
+    CHECK(v2(f, "AbsoluteSize").x == 30 && v2(f, "AbsoluteSize").y == 40);
+    CHECK(v2(p.gui, "AbsoluteSize").x == 800 && v2(p.gui, "AbsoluteSize").y == 600);
+    CHECK(v2(sf, "AbsoluteCanvasSize").y == 400);
+    CHECK(v2(sf, "AbsoluteWindowSize").x == 200 - 12 && v2(sf, "AbsoluteWindowSize").y == 100);
+    const Vector2 bounds = v2(label, "TextBounds");
+    CHECK(bounds.x > 20 && bounds.x < 60 && bounds.y == 14);
+    CHECK(std::get<bool>(label->get("TextFits", Access::Engine)));
+    write_absolute(build_gui(*p.starter, kScreen, &text));
+    CHECK(changes == 2);  // nothing moved: nothing written
+    label->set("Text", std::string("A much longer line of text that cannot possibly fit in a box this narrow"), Access::Engine);
+    write_absolute(build_gui(*p.starter, kScreen, &text));
+    CHECK(!std::get<bool>(label->get("TextFits", Access::Engine)));
+}
+
+// The wheel scrolls the innermost ScrollingFrame under the pointer, within
+// its canvas; elsewhere it is left for the camera.
+void test_scroll_at() {
+    Place p;
+    Instance* outer = frame(p.gui, px(0, 0), px(400, 400), 0.1f, "ScrollingFrame");
+    outer->set("CanvasSize", UDim2{{0, 0}, {2, 0}}, Access::Engine);  // 800 tall
+    Instance* inner = frame(outer, px(0, 0), px(200, 100), 0.2f, "ScrollingFrame");
+    inner->set("CanvasSize", UDim2{{0, 0}, {0, 150}}, Access::Engine);  // 50 to scroll
+    GuiDrawList list = build_gui(*p.starter, kScreen);
+    auto at = [](const Instance* o) { return std::get<Vector2>(o->get("CanvasPosition", Access::Engine)); };
+    CHECK(scroll_at(list, {50, 50}, -1));
+    CHECK(at(inner).y == 40 && at(outer).y == 0);
+    CHECK(scroll_at(list, {50, 50}, -1));
+    CHECK(at(inner).y == 50);  // clamped to the canvas
+    CHECK(scroll_at(list, {300, 300}, -2));
+    CHECK(at(outer).y == 80);
+    CHECK(scroll_at(list, {300, 300}, 5));
+    CHECK(at(outer).y == 0);
+    CHECK(!scroll_at(list, {500, 500}, -1));  // not over a frame
+}
+
+// UICorner rounds the background and hides the border; UIStroke adds a
+// band outside the box, or outlines text.
+void test_corner_and_stroke() {
+    Place p;
+    Instance* f = frame(p.gui, px(100, 100), px(100, 40), 0.1f);
+    f->set("BorderSizePixel", int64_t(2), Access::Engine);
+    auto corner = Instance::create("UICorner", Access::Engine);
+    corner->set("CornerRadius", UDim{0.5f, 0}, Access::Engine);
+    corner->set_parent(f);
+    GuiDrawList list = build_gui(*p.starter, kScreen);
+    CHECK(list.quads.size() == 1);  // no border
+    CHECK(list.quads.size() == 1 && list.quads[0].radius == 20 && list.quads[0].ring == 0);
+    auto stroke = Instance::create("UIStroke", Access::Engine);
+    stroke->set("Thickness", 3.0, Access::Engine);
+    stroke->set("Color", Color3{0.6f, 0, 0}, Access::Engine);
+    stroke->set_parent(f);
+    list = build_gui(*p.starter, kScreen);
+    const GuiQuad* band = quad_of(list, 0.6f);
+    CHECK(band && same(band->rect, {97, 97, 106, 46}) && band->radius == 23 && band->ring == 3);
+    CHECK(order_of(list, 0.6f) > order_of(list, 0.1f));
+    stroke->set("Enabled", false, Access::Engine);
+    CHECK(quad_of(build_gui(*p.starter, kScreen), 0.6f) == nullptr);
+    // On a label, Contextual outlines the letters: eight shifted copies.
+    Instance* label = frame(p.gui, px(10, 300), px(200, 40), 0.3f, "TextLabel");
+    label->set("Text", std::string("Hi"), Access::Engine);
+    auto outline = Instance::create("UIStroke", Access::Engine);
+    outline->set_parent(label);
+    TextEngine text;
+    CHECK(letters(build_gui(*p.starter, kScreen, &text)) == 2 * 9);
+    outline->set("ApplyStrokeMode", EnumValue{"ApplyStrokeMode", 1}, Access::Engine);  // Border: a band instead
+    GuiDrawList bordered = build_gui(*p.starter, kScreen, &text);
+    CHECK(letters(bordered) == 2);
+}
+
 int main() {
     test_image_cache();
     test_image_scale_types();
@@ -400,6 +487,9 @@ int main() {
     test_clipping();
     test_borders();
     test_scrolling_frame();
+    test_write_absolute();
+    test_scroll_at();
+    test_corner_and_stroke();
     if (failures) std::fprintf(stderr, "%d failure(s)\n", failures);
     return failures ? 1 : 0;
 }

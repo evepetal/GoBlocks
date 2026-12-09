@@ -142,8 +142,12 @@ void Editor::viewport_input(float width, float height, float origin_x, float ori
         in.pan_dx = io.MouseDelta.x;
         in.pan_dy = io.MouseDelta.y;
     }
-    // Zooming stays possible while merely hovering a handle.
-    if (hovered && !tools_.dragging() && io.MouseWheel != 0) {
+    // While playing, the wheel scrolls a ScrollingFrame under the pointer
+    // (last frame's layout; GUI pixels are ImGui's units here) before it
+    // zooms. Zooming stays possible while merely hovering a handle.
+    const bool gui_scrolled = hovered && playing() && io.MouseWheel != 0 &&
+                              gui::scroll_at(gui_, {io.MousePos.x - origin_x, io.MousePos.y - origin_y}, io.MouseWheel);
+    if (hovered && !gui_scrolled && !tools_.dragging() && io.MouseWheel != 0) {
         in.zoom = io.MouseWheel;
         in.zoom_direction = pointer_ray().direction;
     }
@@ -233,12 +237,14 @@ void Editor::render_viewport(SDL_GPUCommandBuffer* cmd) {
     frame.camera = &camera_;
     frame.time = float(SDL_GetTicks() - start_ticks_) / 1000.0f;
     // The on-screen interface, laid out in GUI pixels over the viewport.
-    gui_.quads.clear();
+    gui_ = {};
     if (const Instance* root = interface_root(service("Players"), service("StarterGui"))) {
         gui_text_.set_raster_scale(view_scale_);
         gui_text_.begin_frame();
         gui_ = gui::build_gui(*root, {float(view_width_) / view_scale_, float(view_height_) / view_scale_},
                               &gui_text_, &gui_images_);
+        // Only while playing: in edit mode the writes would reach undo.
+        if (playing()) gui::write_absolute(gui_);
         frame.gui = &gui_;
         frame.gui_atlas = &gui_text_.atlas();
         frame.gui_images = &gui_images_;

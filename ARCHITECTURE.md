@@ -684,8 +684,11 @@ editor's viewport shows `StarterGui` while editing and the player's
 `PlayerGui` in Play. Text (`text.hpp`) uses stb_truetype and the built-in
 Source Sans 3 font, rasterised into a glyph atlas the renderer samples.
 Images (`images.hpp`) load once from local files with stb_image and are
-uploaded once as their own textures. The `Absolute*` properties and input
-come next. Design:
+uploaded once as their own textures. `UICorner` and `UIStroke` are drawn
+by the shader from a radius and band width on each quad. While playing,
+`write_absolute` fills in the read-only `Absolute*`, `TextBounds` and
+`TextFits` properties, and the mouse wheel scrolls ScrollingFrames
+(`scroll_at`). Button and text input come next. Design:
 `docs/design/0009-gui-objects.md`.
 
 ## Where to make common changes

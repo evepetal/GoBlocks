@@ -40,6 +40,13 @@ struct TextStyle {
     float line_height = 1;    // LineHeight, a multiple of the size
 };
 
+// What draw laid out: the size of the text as drawn (TextBounds), and
+// whether all of it fits the box before any truncation (TextFits).
+struct TextFit {
+    Vector2 bounds;
+    bool fits = true;
+};
+
 class TextEngine {
 public:
     TextEngine();
@@ -61,7 +68,7 @@ public:
     // Lays the text out inside box (aligned, wrapped, scaled, truncated as
     // the style says) and adds one textured quad per letter to out, each
     // clipped by clip.
-    void draw(const TextStyle& style, const Box& box, const Box& clip, GuiDrawList& out);
+    TextFit draw(const TextStyle& style, const Box& box, const Box& clip, GuiDrawList& out);
 
     const GlyphAtlas& atlas() const { return atlas_; }
 

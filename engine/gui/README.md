@@ -14,8 +14,7 @@ player's `PlayerGui` in Play).
 | `images.hpp/.cpp` | `ImageCache`: loads the file an `Image` names, once (stb_image); `local_path` says which ids are local files. |
 | `gui_font_data.cpp` (build folder) | The built-in font as a byte array, made by `cmake/GuiDependencies.cmake`. |
 
-How it works, the steps still to come (text, images, writing `Absolute*`
-properties back, scrolling with the mouse) and why it is built this way:
+How it works and why it is built this way:
 `docs/design/0009-gui-objects.md`. In short:
 
 - A `GuiObject` is placed in its parent's content box:
@@ -24,14 +23,20 @@ properties back, scrolling with the mouse) and why it is built this way:
 - `ZIndexBehavior` Sibling draws a parent, then its children by `ZIndex`;
   Global orders the whole `ScreenGui` by `ZIndex`. Ties keep tree order.
 - Clipping is a rectangle carried on each quad; the renderer discards
-  pixels outside it.
+  pixels outside it. `UICorner` and `UIStroke` set a corner radius and a
+  band width on a quad, which the shader cuts with a rounded-box distance.
+- While playing, the editor calls `write_absolute` (Absolute*,
+  `TextBounds`, `TextFits`, only when changed) and gives the mouse wheel
+  to `scroll_at` before the camera.
 
 ## Rules
 
 - Uses `engine/core`, stb_truetype and stb_image (`modules.txt`), plus
   the Source Sans 3 font. All are fetched by `cmake/GuiDependencies.cmake`, pinned by hash, and
   listed with their licences in `THIRD_PARTY_NOTICES.md`.
-- Reads instances, never writes them. The only state kept between
+- Layout reads instances and never writes them; only `write_absolute`
+  and `scroll_at` write, and the editor calls them only in Play, so undo
+  never sees them. The only state kept between
   frames is the text engine's glyph atlas, which its owner (the editor)
   keeps.
 - Public header: `gui_layout.hpp`.
@@ -39,7 +44,7 @@ properties back, scrolling with the mouse) and why it is built this way:
 
 ## Not done yet
 
-- Online and `rbxasset://` images, `Font`/`FontFace`, `RichText`, text stroke, `Rotation`,
-  `UICorner`, `UIStroke`, layouts
-  (`UIListLayout` and friends), `AutomaticSize`, input and the read-only
-  `Absolute*` properties.
+- Online and `rbxasset://` images, `Font`/`FontFace`, `RichText`,
+  `TextStrokeColor3`, `Rotation`, layouts (`UIListLayout` and friends),
+  `AutomaticSize`, button and text input, rounded corners on Fit, Crop,
+  Tile and Slice images.

@@ -337,6 +337,10 @@ int main() {
         image->set("BackgroundTransparency", 1.0, Access::Engine);
         image->set("Image", picture, Access::Engine);
         image->set_parent(sg.get());
+        // Rounded into a circle by a UICorner: the corners of its box stay empty.
+        auto round = Instance::create("UICorner", Access::Engine);
+        round->set("CornerRadius", UDim{0.5f, 0}, Access::Engine);
+        round->set_parent(image.get());
         // Half-size GUI pixels: every GUI pixel covers two output pixels.
         gui::TextEngine text;
         text.set_raster_scale(2);
@@ -374,6 +378,9 @@ int main() {
         const Pixel orange = pixel(2 * 60, 2 * 160);
         std::fprintf(stderr, "gui image %d %d %d\n", orange.r, orange.g, orange.b);
         CHECK(orange.r > 240 && orange.g > 100 && orange.g < 160 && orange.b < 30);
+        const Pixel corner = pixel(2 * 42, 2 * 142);
+        std::fprintf(stderr, "gui rounded corner %d %d %d\n", corner.r, corner.g, corner.b);
+        CHECK(!(corner.r > 240 && corner.g > 100 && corner.g < 160 && corner.b < 30));
         if (const char* out = std::getenv("GOBLOCKS_GUI_OUT")) {
             if (FILE* f = std::fopen(out, "wb")) {
                 std::fprintf(f, "P6\n%d %d\n255\n", kWidth, kHeight);

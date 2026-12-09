@@ -5,6 +5,10 @@
 // so it runs without a GPU (tests) and the renderer only ever sees the
 // GuiDrawList. Rules and reasons: docs/design/0009-gui-objects.md.
 //
+// While playing, write_absolute copies the results back into the
+// read-only Absolute*, TextBounds and TextFits properties, and scroll_at
+// moves a ScrollingFrame under the mouse wheel; those are the only writes.
+//
 // Units are GUI pixels, device-independent, with (0, 0) at the top left of
 // the viewport and y growing downwards, as in Roblox.
 #pragma once
@@ -44,11 +48,30 @@ struct GuiQuad {
     bool textured = false;
     uint32_t image = 0;  // ImageCache id; 0 for fills and letters
     float u0 = 0, v0 = 0, u1 = 0, v1 = 0;
+    // Fills and single images only: corners rounded to this radius
+    // (UICorner), and when ring is above 0 only a band this wide inside the
+    // edge is drawn (UIStroke).
+    float radius = 0, ring = 0;
 };
 
-// Everything to draw, back to front.
+// Where layout put one ScreenGui or GuiObject, for write_absolute and
+// scroll_at.
+struct GuiObjectLayout {
+    Instance* object = nullptr;
+    Box rect;                 // AbsolutePosition and AbsoluteSize
+    Box clip;                 // the part of the screen its ancestors let it show in
+    Vector2 canvas;           // ScrollingFrame: AbsoluteCanvasSize
+    Vector2 window;           // ScrollingFrame: AbsoluteWindowSize (the box less its scroll bars)
+    bool has_text = false;    // TextLabel, TextButton or TextBox
+    Vector2 text_bounds;      // TextBounds
+    bool text_fits = true;    // TextFits
+};
+
+// Everything to draw, back to front, and where each object went (in tree
+// order, ScreenGuis by DisplayOrder).
 struct GuiDrawList {
     std::vector<GuiQuad> quads;
+    std::vector<GuiObjectLayout> objects;
 };
 
 // Scale * parent + Offset on one axis.
@@ -70,5 +93,19 @@ class ImageCache;  // images.hpp
 // image labels and buttons draw no image.
 GuiDrawList build_gui(const Instance& root, Vector2 screen_size, TextEngine* text = nullptr,
                       ImageCache* images = nullptr);
+
+// Sets AbsolutePosition, AbsoluteSize, AbsoluteCanvasSize,
+// AbsoluteWindowSize, TextBounds and TextFits from the layout, each only
+// when it changed, so their Changed events fire once per real change. Call
+// only while playing: in edit mode these writes would reach undo and the
+// Properties panel every frame.
+void write_absolute(const GuiDrawList& list);
+
+// The mouse wheel turned by `wheel` notches (up is positive) with the
+// pointer at `at`, in GUI pixels. Scrolls the innermost ScrollingFrame
+// under the pointer that can scroll, clamped to its canvas, and returns
+// true; returns false when there is none, so the wheel can go to the
+// camera.
+bool scroll_at(const GuiDrawList& list, Vector2 at, float wheel);
 
 }  // namespace goblocks::gui
