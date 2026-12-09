@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cfloat>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -445,6 +446,19 @@ int Editor::run_self_test() {
     leave_after_save_ = true;
     handle_dialog_answer(true, "");
     check(leaving_ == Leave::None && !leave_after_save_ && running_, "cancelling Save forgets the pending quit");
+    // A new part lands on what the middle of the view looks at.
+    {
+        frame();
+        const render::Ray ahead = camera_.ray(0, 0, float(view_width_) / float(view_height_));
+        render::Vec3 n;
+        float dist = 0;
+        const bool looking_at_something = render::pick_part(scene_.parts(), ahead, &dist, &n) != nullptr;
+        insert_part(1);
+        const Vector3 pos = std::get<CFrame>(selection_.front()->get("CFrame")).pos;
+        check(looking_at_something, "the starter view looks at the baseplate");
+        check(std::fabs(pos.y - 4) > 1e-3f || std::fabs(pos.x) > 1e-3f || std::fabs(pos.z) > 1e-3f,
+              "a new part is placed on the surface in view, not at the origin");
+    }
     // My Models: save the selection, list it, insert it back, delete it.
     models_dir_override_ = dir / "models";
     insert_part(1);

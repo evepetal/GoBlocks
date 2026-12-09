@@ -6,6 +6,7 @@
 #include <SDL3/SDL.h>
 
 #include <algorithm>
+#include <cmath>
 
 namespace goblocks::editor {
 
@@ -137,6 +138,20 @@ void Editor::insert_part(int shape) {
     p->set("Shape", EnumValue{"PartType", shape});
     CFrame at;
     at.pos = Vector3{0, 4, 0};
+    // Rest it on whatever the middle of the view looks at, so a new part
+    // appears where the person is looking instead of at the origin.
+    if (view_width_ > 0 && view_height_ > 0 && !playing()) {
+        const render::Ray ray = camera_.ray(0, 0, float(view_width_) / float(view_height_));
+        float dist = 0;
+        render::Vec3 n;
+        if (render::pick_part(scene_.parts(), ray, &dist, &n)) {
+            const Vector3 size = std::get<Vector3>(p->get("Size"));
+            // How far the part's box reaches along the surface normal.
+            const float reach = (std::fabs(n.x) * size.x + std::fabs(n.y) * size.y + std::fabs(n.z) * size.z) * 0.5f;
+            const render::Vec3 c = ray.origin + ray.direction * dist + n * reach;
+            at.pos = Vector3{c.x, c.y, c.z};
+        }
+    }
     p->set("CFrame", at);
     checkpoint("Insert Part");
 }
