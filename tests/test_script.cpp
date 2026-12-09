@@ -885,6 +885,62 @@ static void test_remote_functions() {
 
 // ---- 2. Luau files
 
+// RunService: events fire in frame order with their arguments, the Is
+// methods follow the side, and BindToRenderStep runs by priority.
+static void test_run_service() {
+    {
+        Log log;
+        auto game = make_full_place();
+        add_script(game->find_first_child("ReplicatedFirst"), "LocalScript", "Frame", R"(
+            local rs = game:GetService("RunService")
+            print("client", rs:IsClient(), rs:IsServer(), rs:IsRunning(), rs:IsEdit())
+            local order = {}
+            rs:BindToRenderStep("late", 300, function(dt) table.insert(order, "late") end)
+            rs:BindToRenderStep("early", 100, function(dt) table.insert(order, "early") end)
+            rs:BindToRenderStep("gone", 200, function() table.insert(order, "gone") end)
+            rs:UnbindFromRenderStep("gone")
+            rs.RenderStepped:Connect(function(dt) table.insert(order, "render") end)
+            rs.PreSimulation:Connect(function(dt) table.insert(order, "presim") end)
+            rs.Stepped:Connect(function(t, dt) table.insert(order, "stepped " .. t .. " " .. dt) end)
+            rs.Heartbeat:Connect(function(dt)
+                table.insert(order, "heartbeat " .. dt)
+                print(table.concat(order, ","))
+                order = {}
+            end)
+        )");
+        ScriptRunner client(game, log.sink(), {}, Side::Client);
+        client.start();
+        CHECK(count_prints(log, "client true false true false") == 1);
+        client.pre_render(0.5);
+        client.pre_simulation(0.5);
+        client.step(0.5);
+        CHECK(count_prints(log, "early,late,render,presim,stepped 0 0.5,heartbeat 0.5") == 1);
+    }
+    {
+        Log log;
+        auto game = make_full_place();
+        add_script(game->find_first_child("ServerScriptService"), "Script", "S", R"(
+            local rs = game:GetService("RunService")
+            print("server", rs:IsClient(), rs:IsServer(), rs:IsStudio(), rs:IsRunMode())
+            rs.RenderStepped:Connect(function() print("render on server") end)
+            print(pcall(rs.BindToRenderStep, rs, "x", 1, function() end))
+        )");
+        ScriptRunner server(game, log.sink(), {}, Side::Server);
+        server.start();
+        CHECK(count_prints(log, "server false true true false") == 1);
+        server.pre_render(0.1);
+        CHECK(count_prints(log, "render on server") == 0);
+        CHECK(log.last_print().find("false") == 0);
+    }
+    {
+        // Outside Play (edit mode) the editor counts as the server.
+        Log log;
+        ScriptVM vm(make_full_place(), log.sink());
+        CHECK(vm.run_source("local rs = game:GetService('RunService') print(rs:IsServer(), rs:IsClient(), rs:IsEdit())"));
+        CHECK(log.last_print() == "true false true");
+    }
+}
+
 static bool run_file(const std::filesystem::path& path) {
     std::ifstream in(path);
     std::stringstream ss;
@@ -937,6 +993,7 @@ int main(int argc, char** argv) {
     test_data_stores();
     test_remote_events();
     test_remote_functions();
+    test_run_service();
 
     if (argc > 1) {
         std::vector<std::filesystem::path> files;
