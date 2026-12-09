@@ -35,11 +35,15 @@ So changing a pinned version, a library switch or the compiler flags makes
 a new key, old bundles simply stop matching, and the build compiles the
 libraries itself until someone publishes a bundle for the new key. CI does
 that on pushes to `main` (the "Publish prebuilt dependencies" job): for its
-own build every time it is missing, and, when `deps/` or `cmake/` changed,
-for Ubuntu 24.04 cloud containers too, built inside an Ubuntu container by
+own build every time it is missing, and, when the dependency files or the
+Ubuntu image changed, for Ubuntu 24.04 cloud containers too, built inside an Ubuntu container by
 `build-ubuntu-bundles.sh` (the plain build and CI's sanitizer build).
 
 ## What is in a bundle
+
+On the release, each `<key>.tar.gz` has a `<key>.tar.gz.sha256` beside it
+(the `sha256sum` format). A download that does not match it is not used.
+Inside the archive:
 
     bundle.txt        what it is and the settings it was built with
     lib/              libSDL3.a, libLuau.*.a, libJolt.a, libmanifold.a,

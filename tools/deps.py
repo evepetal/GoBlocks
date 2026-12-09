@@ -26,7 +26,8 @@ Commands:
         the release already has it. Then reconfigure BUILD_DIR to use it.
 
     python3 tools/deps.py list
-        Lists the bundles on the "deps" release.
+        Lists the files on the "deps" release. Each bundle has a .sha256
+        file beside it; a download that does not match it is not used.
 
 Everything this script does can be done by hand: deps/README.md shows the
 plain cmake, tar and gh commands.
@@ -123,19 +124,37 @@ def download(key, quiet):
             print("deps.py: gh (the GitHub CLI) is not installed", file=sys.stderr)
         return False
     assets = {asset["name"]: asset["id"] for asset in (release() or {}).get("assets", [])}
-    if key + ".tar.gz" not in assets:
+    name = key + ".tar.gz"
+    if name not in assets or name + ".sha256" not in assets:
         return False
     with tempfile.TemporaryDirectory() as temp:
-        archive = Path(temp) / (key + ".tar.gz")
-        with archive.open("wb") as out:
-            result = subprocess.run(
-                ["gh", "api", "-H", "Accept: application/octet-stream",
-                 "repos/" + repo_name() + "/releases/assets/" + str(assets[key + ".tar.gz"])],
-                stdout=out, timeout=600)
-        if result.returncode != 0:
+        archive = Path(temp) / name
+        checksum = Path(temp) / (name + ".sha256")
+        for asset, path in ((name, archive), (name + ".sha256", checksum)):
+            with path.open("wb") as out:
+                result = subprocess.run(
+                    ["gh", "api", "-H", "Accept: application/octet-stream",
+                     "repos/" + repo_name() + "/releases/assets/" + str(assets[asset])],
+                    stdout=out, timeout=600)
+            if result.returncode != 0:
+                return False
+        # The .sha256 file is uploaded with the bundle (see upload()). A
+        # damaged or swapped archive does not match it and is not used.
+        expected = checksum.read_text().split()[0]
+        if sha256_of(archive) != expected:
+            print("deps.py: " + name + " does not match its .sha256 file; not using it",
+                  file=sys.stderr)
             return False
         unpack(archive, cache_root() / key)
     return True
+
+
+def sha256_of(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as file:
+        for block in iter(lambda: file.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
 
 
 def unpack(archive, target):
@@ -241,6 +260,16 @@ def command_build(args):
 
 
 def upload(archive):
+    """Adds a bundle and its .sha256 file (same format as sha256sum) to the release."""
+    checksum = archive.with_name(archive.name + ".sha256")
+    checksum.write_text(sha256_of(archive) + "  " + archive.name + "\n")
+    upload_file(archive)
+    upload_file(checksum)
+
+
+def upload_file(path):
+    """Adds one file to the release, replacing a file of the same name."""
+    archive = Path(path)
     repo = repo_name()
     info = release()
     if info is None:
@@ -252,7 +281,7 @@ def upload(archive):
     for asset in info.get("assets", []):  # replace an older copy
         if asset["name"] == archive.name:
             gh_api("-X", "DELETE", "repos/" + repo + "/releases/assets/" + str(asset["id"]), check=True)
-    gh_api("-X", "POST", "-H", "Content-Type: application/gzip", "--input", str(archive),
+    gh_api("-X", "POST", "-H", "Content-Type: application/octet-stream", "--input", str(archive),
            "https://uploads.github.com/repos/" + repo + "/releases/" + str(info["id"])
            + "/assets?name=" + archive.name, check=True)
     print("deps.py: uploaded " + archive.name + " to the " + RELEASE_TAG + " release")
@@ -261,6 +290,24 @@ def upload(archive):
 def released_bundles():
     """File names of the bundles on the release (empty if there is none)."""
     return [asset["name"] for asset in (release() or {}).get("assets", [])]
+
+
+def recipe_hash():
+    """A hash of the dependency files alone (no compiler or flags)."""
+    recipe = hashlib.sha256()
+    for name in RECIPE_FILES:
+        recipe.update((REPO_ROOT / name).read_bytes())
+    return recipe.hexdigest()[:12]
+
+
+def command_recipe_hash(args):
+    print(recipe_hash())
+    return 0
+
+
+def command_upload(args):
+    upload_file(args.file)
+    return 0
 
 
 def command_list(args):
@@ -286,6 +333,11 @@ def main():
     build.set_defaults(run=command_build)
 
     commands.add_parser("list", help="list bundles on the release").set_defaults(run=command_list)
+    commands.add_parser("recipe-hash", help="hash of the dependency files (CI uses it)"
+                        ).set_defaults(run=command_recipe_hash)
+    upload_one = commands.add_parser("upload", help="add one file to the release (CI uses it)")
+    upload_one.add_argument("file")
+    upload_one.set_defaults(run=command_upload)
 
     args = parser.parse_args()
     return args.run(args)

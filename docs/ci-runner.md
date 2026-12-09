@@ -38,9 +38,16 @@ compiled-library bundle that matches the CI build (`deps/README.md`) and
 adds it to the `deps` release, but only when the release does not have it
 yet, so normally it finishes in seconds. The Configure step passes the job's
 token to CMake so it can download that bundle; with the build tree kept
-between runs it rarely needs to. When a push changes `deps/` or `cmake/`, the same job
-also builds the Ubuntu 24.04 bundles that cloud containers use, inside an
-Ubuntu container (`deps/build-ubuntu-bundles.sh`, which needs podman). Podman
+between runs it rarely needs to. The same job also builds the Ubuntu 24.04
+bundles that cloud containers use, inside an Ubuntu container
+(`deps/build-ubuntu-bundles.sh`), whenever the dependency files or the
+Ubuntu image changed since the last time (a marker file on the release
+records both).
+
+Podman is optional. Without it that step only prints a warning and CI
+stays green; what is lost is that cloud threads compile the pinned
+libraries themselves, about two extra minutes per fresh build. The CI
+build itself does not need podman. Podman
 runs containers without root, but needs the runner's user to own a range of
 sub-user ids. If `podman run --rm docker.io/library/ubuntu:24.04 true`
 complains about them, add a range once:

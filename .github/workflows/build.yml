@@ -117,8 +117,6 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 2
       - name: Build and upload the bundle if the release lacks it
         env:
           GH_TOKEN: ${{ github.token }}
@@ -129,19 +127,28 @@ jobs:
             exit 0
           fi
           python3 tools/deps.py build "$tree" --upload --if-missing
-      - name: Ubuntu bundles for cloud containers, when the libraries changed
+      - name: Ubuntu bundles for cloud containers, when they are out of date
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if git diff --quiet HEAD^ HEAD -- deps cmake; then
-            echo "No change to deps/ or cmake/; the Ubuntu bundles are current."
-            exit 0
-          fi
           if ! command -v podman >/dev/null; then
             echo "::warning::podman is not installed on the runner (docs/ci-runner.md), so no Ubuntu bundles were built."
             exit 0
           fi
+          # A marker file on the release records the dependency files and
+          # the Ubuntu image the current bundles were built from. When both
+          # are unchanged there is nothing to do.
+          image=docker.io/library/ubuntu:24.04
+          podman pull -q "$image" > /dev/null
+          digest=$(podman image inspect --format '{{.Digest}}' "$image" | sed 's/^sha256://' | cut -c1-12)
+          marker="ubuntu-bundles-$(python3 tools/deps.py recipe-hash)-$digest.txt"
+          if python3 tools/deps.py list | grep -qx "$marker"; then
+            echo "The Ubuntu bundles are current ($marker)."
+            exit 0
+          fi
           bash deps/build-ubuntu-bundles.sh
+          echo "Ubuntu bundles built at $GITHUB_SHA" > "$RUNNER_TEMP/$marker"
+          python3 tools/deps.py upload "$RUNNER_TEMP/$marker"
 
   flatpak:
     name: Flatpak
