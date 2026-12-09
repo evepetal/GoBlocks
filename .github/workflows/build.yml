@@ -16,12 +16,19 @@ on:
     # does not build every branch push twice.
     branches: [main]
     tags: ['v*']
+    # Changes that only touch Markdown or docs/ need no build. (Tags always
+    # build: GitHub does not apply path filters to tag pushes.)
+    paths-ignore: ['**.md', 'docs/**']
   pull_request:
+    paths-ignore: ['**.md', 'docs/**']
   workflow_dispatch:
 
 concurrency:
   group: build-${{ github.ref }}
-  cancel-in-progress: true
+  # A new push to a pull request replaces its older run. Runs on main and tags
+  # finish, so a quick run of merges cannot keep cancelling the nightly
+  # Flatpak; they queue instead.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:
@@ -36,6 +43,23 @@ jobs:
           for tool in cmake ninja g++ python3 glslangValidator; do
             command -v "$tool" >/dev/null || { echo "::error::$tool is missing on the runner (see docs/ci-runner.md)"; exit 1; }
           done
+      # Keep the build tree between runs, one per runner (two runners share
+      # this PC), so Ninja only rebuilds what changed and the pinned libraries
+      # are not downloaded again. ccache, when installed, covers the rest.
+      - name: Reuse build tree and compiler cache
+        run: |
+          tree="$HOME/.cache/goblocks-ci/$RUNNER_NAME/build-debug"
+          mkdir -p "$tree"
+          ln -sfn "$tree" build
+          if command -v ccache >/dev/null; then
+            # The launcher is read on first configure only, so start the
+            # cache over if this tree was configured before ccache existed.
+            if [ -f "$tree/CMakeCache.txt" ] && ! grep -q ccache "$tree/CMakeCache.txt"; then
+              rm -f "$tree/CMakeCache.txt"
+            fi
+            echo "CMAKE_C_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
+            echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
+          fi
       - name: Configure
         run: >-
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DGOBLOCKS_WERROR=ON
@@ -70,7 +94,7 @@ jobs:
           # State outside the workspace, so downloads are reused between runs
           # (checkout cleans the workspace).
           flatpak-builder --user --install-deps-from=flathub --disable-rofiles-fuse \
-            --state-dir="$HOME/.cache/goblocks-flatpak-builder" \
+            --state-dir="$HOME/.cache/goblocks-ci/$RUNNER_NAME/flatpak-builder" \
             --force-clean --repo="$RUNNER_TEMP/flatpak-repo" \
             "$RUNNER_TEMP/flatpak-build" packaging/flatpak/io.github.evepetal.GoBlocks.yml
           flatpak build-bundle "$RUNNER_TEMP/flatpak-repo" GoBlocks.flatpak io.github.evepetal.GoBlocks \

@@ -14,7 +14,24 @@ and `v*` tags only.
 - Runs as the user, not root, through the systemd user unit
   `~/.config/systemd/user/github-actions-runner.service`. It starts at login
   and stops at logout, so CI waits in the queue while nobody is logged in.
+- A second runner, `runner-2`, lives in `~/actions-runner-2` with its own
+  unit `github-actions-runner-2.service`, so two PRs build side by side. Each
+  build is limited to 6 parallel jobs (`CMAKE_BUILD_PARALLEL_LEVEL`) so the
+  two share the PC's 12 threads.
 - Builds run at low CPU and I/O priority so the desktop stays responsive.
+
+## Caches
+
+Each runner keeps its Debug build tree in
+`~/.cache/goblocks-ci/<runner name>/build-debug` (the workspace's `build` is a
+link to it), so Ninja rebuilds only what changed and the pinned libraries are
+not downloaded again. Compiles also go through `ccache` (shared by both
+runners) when it is installed. The Flatpak job keeps its flatpak-builder state
+in the same per-runner folder. If a cached tree ever gets into a bad state,
+delete `~/.cache/goblocks-ci` and the next run starts fresh.
+
+Pull requests and pushes that only change Markdown files or `docs/` skip the
+build.
 
 Useful commands:
 
@@ -22,6 +39,7 @@ Useful commands:
 systemctl --user status github-actions-runner
 journalctl --user -u github-actions-runner -f
 systemctl --user restart github-actions-runner
+# the second runner: same commands with github-actions-runner-2
 ```
 
 ## Packages the jobs expect
@@ -32,7 +50,7 @@ Jobs cannot use sudo, so the build tools are installed on the PC (Arch Linux):
 sudo pacman -S --needed cmake ninja gcc python glslang vulkan-swrast \
   libx11 libxext libxrandr libxcursor libxi libxss libxtst libxkbcommon \
   wayland wayland-protocols mesa libdrm libpulse dbus systemd-libs \
-  flatpak flatpak-builder
+  flatpak flatpak-builder ccache
 ```
 
 The Flatpak job uses a per-user Flatpak install and pulls the
