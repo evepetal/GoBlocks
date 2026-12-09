@@ -75,15 +75,82 @@ vec2 cells(vec2 p) {
     return sqrt(vec2(d1, d2));
 }
 
-// The editor sky: pale at the horizon, deeper blue overhead, a soft grey
-// below the horizon, and a gentle glow around the sun. Linear colour.
-vec3 sky_color(vec3 dir, vec3 sun) {
+// Everything the sky and the air depend on, filled from SceneLighting by
+// renderer.cpp (sky_params). Colours marked sRGB are as stored on the
+// instances; the shaders turn them linear.
+struct SkyParams {
+    vec4 sun;        // xyz toward the sun, w = Sky.SunAngularSize in radians
+    vec4 moon;       // xyz toward the moon, w = Sky.MoonAngularSize in radians
+    vec4 misc;       // x = day (1) to night (0), y = chance a star cell has a star, z = exposure, w = sun and moon shown
+    vec4 air;        // Atmosphere: x Density, y Offset, z Haze, w Glare
+    vec4 air_color;  // rgb Atmosphere.Color (sRGB), w = 1 when there is an Atmosphere
+    vec4 air_decay;  // rgb Atmosphere.Decay (sRGB), w = Atmosphere.StartDistance
+    vec4 fog_color;  // rgb Lighting.FogColor (sRGB), w = 1 when Lighting's fog is on
+    vec4 fog_range;  // x = FogStart, y = FogEnd
+};
+
+// How far away the sky counts as being, for Lighting's fog: a FogEnd
+// below this greys the sky too, as a small FogEnd does in Studio.
+const float kSkyFogDistance = 5000.0;
+
+// The sky's colour in a direction, without the sun, moon and stars (sky.frag
+// adds those): a blue day gradient, a deep blue night, a warm band on the
+// sun's side at dawn and dusk, and the Atmosphere's haze on top. GoBlocks'
+// own model, tuned by eye. Linear colour, before exposure.
+vec3 sky_dome(vec3 dir, SkyParams s) {
+    float day = s.misc.x;
+    vec3 sun = s.sun.xyz;
     float up = dir.y;
-    vec3 zenith = to_linear(vec3(0.36, 0.60, 0.88));
-    vec3 horizon = to_linear(vec3(0.78, 0.88, 0.96));
-    vec3 ground = to_linear(vec3(0.55, 0.58, 0.62));
+    vec3 zenith = mix(to_linear(vec3(0.03, 0.05, 0.12)), to_linear(vec3(0.36, 0.60, 0.88)), day);
+    vec3 horizon = mix(to_linear(vec3(0.08, 0.11, 0.20)), to_linear(vec3(0.78, 0.88, 0.96)), day);
+    vec3 ground = mix(to_linear(vec3(0.05, 0.06, 0.08)), to_linear(vec3(0.55, 0.58, 0.62)), day);
     vec3 c = up > 0.0 ? mix(horizon, zenith, pow(up, 0.6)) : mix(horizon, ground, pow(-up, 0.4));
-    float s = max(dot(dir, sun), 0.0);
-    c += to_linear(vec3(1.0, 0.95, 0.82)) * (pow(s, 600.0) * 4.0 + pow(s, 12.0) * 0.18);
+
+    // Dawn and dusk: while the sun is near the horizon, the horizon on its
+    // side turns orange.
+    float low = 1.0 - smoothstep(0.0, 0.3, abs(sun.y + 0.03));
+    float side = 0.5 + 0.5 * dot(normalize(dir.xz + vec2(1e-5)), normalize(sun.xz + vec2(1e-5)));
+    c = mix(c, to_linear(vec3(1.0, 0.55, 0.30)), low * side * side * side * exp(-abs(up) * 5.0) * 0.85);
+
+    // A soft glow around the sun by day.
+    float toward = max(dot(dir, sun), 0.0);
+    c += to_linear(vec3(1.0, 0.95, 0.82)) * pow(toward, 12.0) * 0.18 * day;
+
+    if (s.air_color.w > 0.5) {
+        // Haze tints the sky toward Atmosphere.Color near the horizon, and
+        // toward Decay away from the sun once there is Glare. Glare also
+        // widens the glow around the sun. Density thickens the horizon.
+        float haze = s.air.z / (s.air.z + 1.5);
+        float near_horizon = pow(1.0 - clamp(up, 0.0, 1.0), 3.0);
+        float away = 0.5 - 0.5 * dot(dir, sun);
+        vec3 tint = to_linear(mix(s.air_color.rgb, s.air_decay.rgb, away * min(s.air.w, 1.0))) * mix(0.08, 1.0, day);
+        c = mix(c, tint, haze * near_horizon);
+        c += to_linear(s.air_color.rgb) * s.air.w * haze * pow(toward, 6.0) * 0.4 * day;
+        c = mix(c, horizon * 1.05, s.air.x * 0.6 * near_horizon);
+    }
+    if (s.fog_color.w > 0.5) {
+        float f = clamp((kSkyFogDistance - s.fog_range.x) / max(s.fog_range.y - s.fog_range.x, 1e-3), 0.0, 1.0);
+        c = mix(c, to_linear(s.fog_color.rgb), f);
+    }
     return c;
+}
+
+// The air between the camera and a surface `dist` studs away along
+// `view_dir` (from the camera): Lighting's linear fog, or with an
+// Atmosphere, a fade into the sky's own colour at that point of the
+// horizon. Offset darkens what far parts fade to, so their outlines stay.
+vec3 apply_air(vec3 lit, vec3 view_dir, float dist, SkyParams s) {
+    if (s.fog_color.w > 0.5) {
+        float f = clamp((dist - s.fog_range.x) / max(s.fog_range.y - s.fog_range.x, 1e-3), 0.0, 1.0);
+        return mix(lit, to_linear(s.fog_color.rgb), f);
+    }
+    if (s.air_color.w > 0.5) {
+        // 0.0015 is a guess: at the default Density (0.395) a part 1,000
+        // studs away is about half faded.
+        float d = max(dist - s.air_decay.w, 0.0);
+        float f = 1.0 - exp(-d * s.air.x * 0.0015);
+        vec3 far = sky_dome(normalize(vec3(view_dir.x, max(view_dir.y, 0.0) * 0.3 + 1e-4, view_dir.z)), s);
+        return mix(lit, far * (1.0 - 0.7 * s.air.y), f);
+    }
+    return lit;
 }

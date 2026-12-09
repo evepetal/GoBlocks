@@ -131,13 +131,19 @@ GuiInstance make_gui_instance(const gui::GuiQuad& q) {
 
 // Uniform blocks, laid out as std140 in the shaders (vec4s and a mat4 only,
 // so there is no padding to get wrong).
+// SkyParams in common.glsl: what the sky and the air depend on.
+struct SkyParams {
+    Vec4 sun, moon, misc, air, air_color, air_decay, fog_color, fog_range;
+};
 struct SkyUniforms {
-    Vec4 right, up, look, sun;
+    Vec4 right, up, look;
+    SkyParams sky;
 };
 struct LightUniforms {
-    Vec4 sun, ambient, outdoor_ambient, camera;
+    Vec4 sun, light_color, ambient, outdoor_ambient, shift_top, shift_bottom, camera;
     Mat4 shadow;         // world to shadow map
     Vec4 shadow_params;  // on, studs per texel, 1 / depth range, shadow distance
+    SkyParams sky;
 };
 struct GridUniforms {
     Mat4 view_projection;
@@ -150,6 +156,20 @@ struct GridUniforms {
 constexpr float kGridLift = 0.04f;
 
 Vec4 v4(Vec3 v, float w) { return {v.x, v.y, v.z, w}; }
+
+SkyParams sky_params(const SceneLighting& l) {
+    const SceneAtmosphere& a = l.atmosphere;
+    constexpr float kRadians = kPi / 180;
+    constexpr float kStarCells = 6 * 120 * 120;  // sky.frag's star cells over the whole sphere
+    return {v4(l.sun, l.sun_angular_size * kRadians),
+            v4(l.moon, l.moon_angular_size * kRadians),
+            {l.day, float(l.star_count) / kStarCells, l.exposure, l.celestial_bodies ? 1.0f : 0.0f},
+            {a.density, a.offset, a.haze, a.glare},
+            v4(a.color, l.has_atmosphere ? 1.0f : 0.0f),
+            v4(a.decay, a.start_distance),
+            v4(l.fog_color, l.fog ? 1.0f : 0.0f),
+            {l.fog_start, l.fog_end, 0, 0}};
+}
 
 }  // namespace
 
@@ -984,8 +1004,9 @@ SDL_GPUTexture* Renderer::render(SDL_GPUCommandBuffer* cmd, int width, int heigh
 
     const SceneLighting& light = frame.lighting;
     const float t = std::tan(cam.fov_y_degrees * kPi / 360.0f);
+    const SkyParams sky_look = sky_params(light);
     const SkyUniforms sky{v4(cam.right_vector() * (t * aspect), 0), v4(cam.up_vector() * t, 0),
-                          v4(cam.look_vector(), 0), v4(light.sun_direction, 0)};
+                          v4(cam.look_vector(), 0), sky_look};
     SDL_BindGPUGraphicsPipeline(pass, sky_pipeline_);
     SDL_PushGPUFragmentUniformData(cmd, 0, &sky, sizeof sky);
     SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
@@ -994,11 +1015,15 @@ SDL_GPUTexture* Renderer::render(SDL_GPUCommandBuffer* cmd, int width, int heigh
     // studs (for the shader's bias), and how far shadows reach.
 
     const LightUniforms lu{v4(light.sun_direction, light.brightness),
+                           v4(light.light_color, 0),
                            v4(light.ambient, 0),
                            v4(light.outdoor_ambient, 0),
+                           v4(light.color_shift_top, 0),
+                           v4(light.color_shift_bottom, light.shadow_softness),
                            v4(eye, frame.time),
                            frame.shadow.view_projection,
-                           {shadows ? 1.0f : 0.0f, frame.shadow.texel, 1 / frame.shadow.depth_range, kShadowDistance}};
+                           {shadows ? 1.0f : 0.0f, frame.shadow.texel, 1 / frame.shadow.depth_range, kShadowDistance},
+                           sky_look};
     const SDL_GPUTextureSamplerBinding shadow_binding{shadow_map_, shadow_sampler_};
     SDL_PushGPUVertexUniformData(cmd, 0, &view_projection, sizeof view_projection);
     SDL_PushGPUFragmentUniformData(cmd, 0, &lu, sizeof lu);

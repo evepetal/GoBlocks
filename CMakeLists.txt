@@ -37,6 +37,7 @@ add_library(goblocks_core STATIC
     engine/core/instance_id.cpp
     engine/core/attributes.cpp
     engine/core/brickcolor.cpp
+    engine/core/lighting.cpp
     engine/core/clone.cpp)
 add_dependencies(goblocks_core goblocks_api)
 target_include_directories(goblocks_core PUBLIC ${CMAKE_SOURCE_DIR} ${API_OUT})
@@ -91,6 +92,7 @@ add_library(goblocks_script STATIC
     engine/script/local_player.cpp
     engine/script/pack.cpp
     engine/script/datastore_api.cpp
+    engine/script/lighting_api.cpp
     engine/script/remotes.cpp
     ${GOBLOCKS_SCRIPT_TYPE_SOURCES})
 target_link_libraries(goblocks_script PUBLIC goblocks_core goblocks_codec goblocks_datastore Luau.VM Luau.Compiler PRIVATE goblocks_profile)

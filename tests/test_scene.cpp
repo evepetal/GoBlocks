@@ -303,6 +303,24 @@ int main() {
     const SceneLighting l = read_lighting(lighting);
     CHECK(l.sun_direction.y > 0.85f);
     CHECK_NEAR(l.brightness, 3, 1e-6);
+    CHECK(l.day == 1 && !l.fog && !l.has_atmosphere);
+    // At night the light comes from the moon, dimmer and bluer.
+    lighting->set("ClockTime", 0.0);
+    const SceneLighting night = read_lighting(lighting);
+    CHECK(night.day == 0 && night.sun_direction.y > 0.85f);
+    CHECK(night.light_color.z > night.light_color.x && night.light_color.x < 0.2f);
+    // Fog is on only with a FogEnd below the default, and off again with
+    // an Atmosphere, whose values are clamped to their ranges.
+    lighting->set("FogEnd", 500.0);
+    CHECK(read_lighting(lighting).fog);
+    Instance* air = add("Atmosphere", lighting);
+    air->set("Haze", 50.0);
+    const SceneLighting hazy = read_lighting(lighting);
+    CHECK(!hazy.fog && hazy.has_atmosphere && hazy.atmosphere.haze == 10);
+    CHECK_NEAR(hazy.atmosphere.density, 0.395f, 1e-6);
+    Instance* sky = add("Sky", lighting);
+    sky->set("StarCount", int64_t(9000));
+    CHECK(read_lighting(lighting).star_count == 5000);
 
     // Picking hits the nearest part along the ray.
     const Ray down{{10, 50, 0}, {0, -1, 0}};

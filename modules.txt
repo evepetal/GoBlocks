@@ -54,7 +54,7 @@ library stb       stb_truetype.h stb_image.h
 
 module engine/core
   about The object model: values, reflection, instances, signals, attributes.
-  public value.hpp instance.hpp reflection.hpp api_types.hpp signal.hpp error.hpp brickcolor.hpp instance_id.hpp preserved.hpp
+  public value.hpp instance.hpp reflection.hpp api_types.hpp signal.hpp error.hpp brickcolor.hpp instance_id.hpp preserved.hpp lighting.hpp
   tests properties signals contract_files contract_undo contract_shapes
 
 module engine/codec

@@ -23,6 +23,7 @@ void register_globals(lua_State* L);       // globals.cpp: print, task, require.
 void register_signals(lua_State* L);       // signals.cpp: RBXScriptSignal and Connection
 void register_datastore_api(lua_State* L); // datastore_api.cpp: DataStoreService methods
 void register_remote_api(lua_State* L);    // remotes.cpp: RemoteEvent methods and events
+void register_lighting_api(lua_State* L);  // lighting_api.cpp: the clock, sun and moon
 // Instance methods written in Luau (WaitForChild). Needs task and warn, so
 // register_globals calls it last.
 void register_luau_methods(lua_State* L);
