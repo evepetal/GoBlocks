@@ -84,6 +84,20 @@ Box content_box(const Instance& object, const Box& own) {
     return {own.x + left, own.y + top, std::max(0.0f, own.w - left - right), std::max(0.0f, own.h - top - bottom)};
 }
 
+// The UIScale of an object: how many screen pixels one of its own (and
+// its descendants') pixels takes. 1 without one.
+float ui_scale(const Instance& o) {
+    const Instance* s = child_of_class(o, "UIScale");
+    return s ? std::clamp(number(*s, "Scale", 1), 1e-7f, 1000.0f) : 1.0f;
+}
+
+// content_box for a box drawn `scale` times its own size: the padding's
+// offsets grow with it.
+Box scaled_content_box(const Instance& object, const Box& rect, float scale) {
+    const Box in = content_box(object, {0, 0, rect.w / scale, rect.h / scale});
+    return {rect.x + in.x * scale, rect.y + in.y * scale, in.w * scale, in.h * scale};
+}
+
 // The canvas of a ScrollingFrame whose window is `rect`, and which scroll
 // bars show: one along each axis it can scroll when the canvas is bigger
 // than the window.
@@ -93,11 +107,11 @@ struct Scroll {
     float thickness = 0;
 };
 
-Scroll scroll_of(const Instance& o, const Box& rect, Vector2 canvas) {
+Scroll scroll_of(const Instance& o, const Box& rect, Vector2 canvas, float scale) {
     Scroll s;
     s.canvas = canvas;
     if (!get_or<bool>(o, "ScrollingEnabled", true)) return s;
-    s.thickness = std::max(0.0f, number(o, "ScrollBarThickness", 12));
+    s.thickness = std::max(0.0f, number(o, "ScrollBarThickness", 12)) * scale;
     const int32_t dir = enum_value(o, "ScrollingDirection", kScrollXY);
     s.bar_y = (dir == kScrollY || dir == kScrollXY) && s.canvas.y > rect.h;
     s.bar_x = (dir == kScrollX || dir == kScrollXY) && s.canvas.x > rect.w;
@@ -105,11 +119,13 @@ Scroll scroll_of(const Instance& o, const Box& rect, Vector2 canvas) {
 }
 
 // UICorner's radius for a box, or 0 without one. Scale is a share of the
-// shorter side, so 0.5 makes a pill or a circle.
-float corner_radius(const Instance& o, const Box& box) {
+// shorter side, so 0.5 makes a pill or a circle; the offset grows with
+// UIScale (`scale`).
+float corner_radius(const Instance& o, const Box& box, float scale) {
     const Instance* corner = child_of_class(o, "UICorner");
     if (!corner) return 0;
-    const float r = resolve(get_or<UDim>(*corner, "CornerRadius", UDim{0, 8}), std::min(box.w, box.h));
+    const UDim u = get_or<UDim>(*corner, "CornerRadius", UDim{0, 8});
+    const float r = u.scale * std::min(box.w, box.h) + float(u.offset) * scale;
     return std::clamp(r, 0.0f, std::min(box.w, box.h) / 2);
 }
 
@@ -195,6 +211,11 @@ Box sized(const Instance& c, const Box& content, TextEngine* text) {
             }
         }
     }
+    // A UIScale in the object scales it too, around its AnchorPoint. All
+    // the above is in its own pixels, so it is applied last.
+    const float k = ui_scale(c);
+    w *= k;
+    h *= k;
     b.x += anchor.x * (b.w - w);
     b.y += anchor.y * (b.h - h);
     b.w = w;
@@ -354,6 +375,7 @@ struct Placed {
     Box rect;
     Box clip;
     int32_t z = 1;
+    float scale = 1;  // screen pixels per pixel of its own (UIScale above and in it)
     std::vector<size_t> children;  // indices of its laid-out children, in tree order
 };
 
@@ -369,7 +391,8 @@ public:
         l.object = &sg;
         l.rect = l.clip = screen_box;
         out_.objects.push_back(l);
-        place_children(sg, content_box(sg, screen_box), screen_box, SIZE_MAX);
+        const float scale = ui_scale(sg);
+        place_children(sg, scaled_content_box(sg, screen_box, scale), screen_box, SIZE_MAX, scale);
         if (enum_value(sg, "ZIndexBehavior", 1) == kZIndexGlobal)
             draw_global();
         else
@@ -377,21 +400,29 @@ public:
     }
 
 private:
-    // Lays out the GuiObject children of `parent` inside `content`, clipped
-    // by `clip`, and recurses into each.
-    // First every child is sized (sized()), then a UIListLayout or
-    // UIGridLayout in `parent` may move them, then each is recorded and
-    // recursed into.
-    void place_children(const Instance& parent, const Box& content, const Box& clip, size_t parent_index) {
+    // Lays out the GuiObject children of `parent` inside `content` (screen
+    // pixels), clipped by `clip`, and recurses into each. `scale` is the
+    // parent's screen pixels per pixel of its own (UIScale): children are
+    // sized and arranged in the parent's own pixels (size_children), then
+    // mapped to the screen.
+    void place_children(const Instance& parent, const Box& content, const Box& clip, size_t parent_index,
+                        float scale) {
         std::vector<Instance*> kids;
         std::vector<Box> rects;
-        const GuiLayoutResult res = size_children(parent, content, text_, kids, rects);
-        if (res.layout) out_.layouts.push_back(res);
+        GuiLayoutResult res = size_children(parent, {0, 0, content.w / scale, content.h / scale}, text_, kids, rects);
+        if (res.layout) {
+            // Read-only sizes are in screen pixels.
+            res.content_size = {res.content_size.x * scale, res.content_size.y * scale};
+            res.cell_size = {res.cell_size.x * scale, res.cell_size.y * scale};
+            out_.layouts.push_back(res);
+        }
         for (size_t k = 0; k < kids.size(); ++k) {
             Instance& c = *kids[k];
+            const Box& r = rects[k];
             Placed p;
             p.object = &c;
-            p.rect = rects[k];
+            p.rect = {content.x + r.x * scale, content.y + r.y * scale, r.w * scale, r.h * scale};
+            p.scale = scale * ui_scale(c);
             p.clip = clip;
             p.z = int32_t(number(c, "ZIndex", 1));
             p.layout = out_.objects.size();
@@ -401,7 +432,8 @@ private:
             l.clip = clip;
             l.has_text = is_text_object(c);
             if (c.is_a("ScrollingFrame")) {
-                const Scroll s = scroll_of(c, p.rect, canvas_of(c, p.rect, text_));
+                const Vector2 own_canvas = canvas_of(c, {0, 0, p.rect.w / p.scale, p.rect.h / p.scale}, text_);
+                const Scroll s = scroll_of(c, p.rect, {own_canvas.x * p.scale, own_canvas.y * p.scale}, p.scale);
                 l.canvas = s.canvas;
                 l.window = {p.rect.w - (s.bar_y ? s.thickness : 0), p.rect.h - (s.bar_x ? s.thickness : 0)};
             }
@@ -410,7 +442,7 @@ private:
             placed_.push_back(p);
             (parent_index == SIZE_MAX ? top_ : placed_[parent_index].children).push_back(index);
 
-            Box inner = content_box(c, p.rect);
+            Box inner = scaled_content_box(c, p.rect, p.scale);
             Box inner_clip = clip;
             if (c.is_a("ScrollingFrame")) {
                 // Children live on the canvas, which scrolls under the
@@ -418,12 +450,12 @@ private:
                 const Vector2 canvas = out_.objects[p.layout].canvas;
                 const Vector2 at = get_or<Vector2>(c, "CanvasPosition", {});
                 const Box canvas_box{p.rect.x - at.x, p.rect.y - at.y, canvas.x, canvas.y};
-                inner = content_box(c, canvas_box);
+                inner = scaled_content_box(c, canvas_box, p.scale);
                 inner_clip = intersect(clip, p.rect);
             } else if (get_or<bool>(c, "ClipsDescendants", false)) {
                 inner_clip = intersect(clip, p.rect);
             }
-            place_children(c, inner, inner_clip, index);
+            place_children(c, inner, inner_clip, index, p.scale);
         }
     }
 
@@ -485,10 +517,10 @@ private:
     void draw_object(const Placed& p) {
         const Instance& o = *p.object;
         const float opacity = 1 - std::clamp(number(o, "BackgroundTransparency", 0), 0.0f, 1.0f);
-        const float radius = corner_radius(o, p.rect);
+        const float radius = corner_radius(o, p.rect, p.scale);
         add_round(p.rect, get_or<Color3>(o, "BackgroundColor3", Color3{0.64f, 0.64f, 0.65f}), opacity, p.clip,
                   radius, 0);
-        const float size = number(o, "BorderSizePixel", 1);
+        const float size = number(o, "BorderSizePixel", 1) * p.scale;
         if (size <= 0 || child_of_class(o, "UICorner")) return;
         const int32_t mode = enum_value(o, "BorderMode", kBorderOutline);
         const Box outer = mode == kBorderOutline ? grow(p.rect, size)
@@ -511,9 +543,9 @@ private:
         const Instance& o = *p.object;
         const Instance* s = stroke_of(o);
         if (!s || (is_text_object(o) && enum_value(*s, "ApplyStrokeMode", 0) != kStrokeBorder)) return;
-        const float t = number(*s, "Thickness", 1);
+        const float t = number(*s, "Thickness", 1) * p.scale;
         if (t <= 0) return;
-        const float r = corner_radius(o, p.rect);
+        const float r = corner_radius(o, p.rect, p.scale);
         const float outer_r = r > 0 || enum_value(*s, "LineJoinMode", kJoinRound) == kJoinRound ? r + t : 0;
         const float opacity = 1 - std::clamp(number(*s, "Transparency", 0), 0.0f, 1.0f);
         add_round(grow(p.rect, t), get_or<Color3>(*s, "Color", Color3{0, 0, 0}), opacity, p.clip, outer_r, t);
@@ -570,7 +602,8 @@ private:
             }
             case kScaleTile: {  // repeated at TileSize from the top left, cut at the box
                 const UDim2 tile = get_or<UDim2>(o, "TileSize", UDim2{{1, 0}, {1, 0}});
-                const float tw = resolve(tile.x, box.w), th = resolve(tile.y, box.h);
+                const float tw = tile.x.scale * box.w + float(tile.x.offset) * p.scale;
+                const float th = tile.y.scale * box.h + float(tile.y.offset) * p.scale;
                 if (tw <= 0 || th <= 0) break;
                 const int nx = int(std::ceil(box.w / tw)), ny = int(std::ceil(box.h / th));
                 if (nx * ny > kMaxTiles) break;
@@ -583,7 +616,7 @@ private:
             }
             case kScaleSlice: {  // nine-slice: corners keep their size, edges and middle stretch
                 const Rect centre = get_or<Rect>(o, "SliceCenter", Rect{});
-                const float s = std::max(0.0f, number(o, "SliceScale", 1));
+                const float s = std::max(0.0f, number(o, "SliceScale", 1)) * p.scale;
                 if (centre.max.x <= centre.min.x || centre.max.y <= centre.min.y) {
                     quad(box, off.x, off.y, sub.x, sub.y, p.clip);  // no centre given: stretch
                     break;
@@ -604,7 +637,7 @@ private:
             default:  // Stretch, the only one UICorner rounds
                 // shortcut: Fit, Crop, Tile and Slice images keep square
                 // corners; round them when someone needs it.
-                if (GuiQuad* q = quad(box, off.x, off.y, sub.x, sub.y, p.clip)) q->radius = corner_radius(o, box);
+                if (GuiQuad* q = quad(box, off.x, off.y, sub.x, sub.y, p.clip)) q->radius = corner_radius(o, box, p.scale);
         }
     }
 
@@ -621,7 +654,7 @@ private:
             st.text = get_or<std::string>(o, "PlaceholderText", "");
             st.color = get_or<Color3>(o, "PlaceholderColor3", st.color);
         }
-        st.size = number(o, "TextSize", 14);
+        st.size = number(o, "TextSize", 14) * p.scale;
         st.transparency = number(o, "TextTransparency", 0);
         st.x_align = enum_value(o, "TextXAlignment", 2);
         st.y_align = enum_value(o, "TextYAlignment", 1);
@@ -633,9 +666,11 @@ private:
             st.min_scaled = number(*tc, "MinTextSize", 1);
             st.max_scaled = number(*tc, "MaxTextSize", 100);
         }
+        st.min_scaled *= p.scale;
+        st.max_scaled *= p.scale;
         st.truncate = enum_value(o, "TextTruncate", 0);
         st.line_height = number(o, "LineHeight", 1);
-        const Box box = content_box(o, p.rect);
+        const Box box = scaled_content_box(o, p.rect, p.scale);
         // A Contextual UIStroke outlines the letters: the text drawn in the
         // stroke colour shifted Thickness pixels in eight directions,
         // under the text itself.
@@ -643,7 +678,7 @@ private:
         // where they meet; draw a real outline (a distance field atlas) if
         // that shows.
         if (const Instance* s = stroke_of(o); s && enum_value(*s, "ApplyStrokeMode", 0) != kStrokeBorder) {
-            const float t = number(*s, "Thickness", 1);
+            const float t = number(*s, "Thickness", 1) * p.scale;
             TextStyle outline = st;
             outline.color = get_or<Color3>(*s, "Color", Color3{0, 0, 0});
             outline.transparency = 1 - (1 - std::clamp(st.transparency, 0.0f, 1.0f)) *
@@ -665,7 +700,7 @@ private:
     void draw_scroll_bars(const Placed& p) {
         const Instance& o = *p.object;
         if (!o.is_a("ScrollingFrame")) return;
-        const Scroll s = scroll_of(o, p.rect, out_.objects[p.layout].canvas);
+        const Scroll s = scroll_of(o, p.rect, out_.objects[p.layout].canvas, p.scale);
         const float t = s.thickness;
         if (t <= 0) return;
         const Vector2 at = get_or<Vector2>(o, "CanvasPosition", {});

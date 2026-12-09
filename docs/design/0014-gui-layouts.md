@@ -1,8 +1,8 @@
 # 0014: GUI layouts and size constraints
 
-- **Status:** Accepted (steps 1 and 2 done; UIScale is step 3)
+- **Status:** Accepted (all three steps done; open questions below)
 - **Module:** `engine/gui`
-- **Pull request:** PR 100 (step 1, with this note); steps 2 and 3 get their own
+- **Pull request:** PR 100 (step 1, with this note), PR 102 (step 2), and the UIScale PR (step 3)
 
 ## What and why
 
@@ -73,8 +73,15 @@ Step 2 (`AutomaticSize`, `AutomaticCanvasSize`, `UITextSizeConstraint`):
 - `UITextSizeConstraint` keeps `TextScaled` text within
   `MinTextSize..MaxTextSize` (guess: unscaled text is left alone).
 
-Step 3 adds `UIScale`: a scale carried down the tree that multiplies every
-offset, text size, border and stroke below the object.
+Step 3 (`UIScale`): every object is sized and arranged in its own
+pixels, and `place_children` carries a scale (screen pixels per own
+pixel) down the tree, multiplying it by each object's `UIScale` (in a
+`ScreenGui` too). A child's box is mapped to the screen with its parent's
+scale; its own `UIScale` grows it around its `AnchorPoint`. Padding,
+borders, strokes, corner offsets, text sizes, scroll bars, tiles and
+slices are multiplied by the object's scale when drawn. Read-only sizes
+(`AbsoluteSize`, `AbsoluteContentSize`) are in screen pixels (guess).
+`CanvasPosition` stays in screen pixels.
 
 ## Choices made
 

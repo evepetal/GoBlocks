@@ -665,6 +665,40 @@ void test_text_size_constraint() {
     CHECK(height() == 12);  // too big to fit, but never below the minimum
 }
 
+// UIScale scales its object around the AnchorPoint and everything inside:
+// offsets, padding, layout padding, borders and text.
+void test_ui_scale() {
+    Place p;
+    Instance* box = frame(p.gui, px(400, 300), px(100, 50), 0.1f);
+    box->set("AnchorPoint", Vector2{0.5f, 0.5f}, Access::Engine);
+    box->set("BorderSizePixel", int64_t(2), Access::Engine);
+    box->set("BorderColor3", Color3{0.9f, 0, 0}, Access::Engine);
+    Instance* scale = component(box, "UIScale");
+    scale->set("Scale", 2.0, Access::Engine);
+    Instance* a = frame(box, px(0, 0), px(10, 10), 0.2f);
+    a->set("Name", std::string("A"), Access::Engine);
+    Instance* b = frame(box, px(0, 0), {{0.5f, 0}, {0, 10}}, 0.3f);
+    b->set("Name", std::string("B"), Access::Engine);
+    component(box, "UIListLayout")->set("Padding", UDim{0, 5}, Access::Engine);
+    auto pad = Instance::create("UIPadding", Access::Engine);
+    pad->set("PaddingLeft", UDim{0, 4}, Access::Engine);
+    pad->set_parent(box);
+    TextEngine text;
+    GuiDrawList out = build_gui(*p.starter, kScreen, &text);
+    CHECK(same(quad_of(out, 0.1f)->rect, {300, 250, 200, 100}));
+    // Children in the box's own pixels (100 x 50, padding 4), times 2.
+    CHECK(same(quad_of(out, 0.2f)->rect, {308, 250, 20, 20}));
+    CHECK(same(quad_of(out, 0.3f)->rect, {308, 280, 96, 20}));  // 0.5 of 96, 5 px padding
+    CHECK(same(quad_of(out, 0.9f)->rect, {296, 246, 208, 4}));  // the top border strip, 4 px
+    CHECK(out.layouts[0].content_size.x == 96 && out.layouts[0].content_size.y == 50);
+    // Text doubles too.
+    Instance* label = frame(box, px(0, 0), px(40, 20), 0.4f, "TextLabel");
+    label->set("TextSize", 10.0, Access::Engine);
+    label->set("Text", std::string("Hi"), Access::Engine);
+    out = build_gui(*p.starter, kScreen, &text);
+    CHECK(out.objects.back().text_bounds.y == 20);
+}
+
 int main() {
     test_image_cache();
     test_image_scale_types();
@@ -688,6 +722,7 @@ int main() {
     test_automatic_size();
     test_automatic_canvas();
     test_text_size_constraint();
+    test_ui_scale();
     if (failures) std::fprintf(stderr, "%d failure(s)\n", failures);
     return failures ? 1 : 0;
 }

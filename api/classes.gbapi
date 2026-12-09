@@ -779,3 +779,7 @@ class UITextSizeConstraint : UIConstraint
   @Behavior
   MinTextSize int = 1
   MaxTextSize int = 100
+
+class UIScale : UIComponent
+  @Behavior
+  Scale float = 1
