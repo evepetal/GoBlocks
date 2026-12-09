@@ -609,6 +609,27 @@ struct PhysicsWorld::Impl {
 
     // ---- simulating ----
 
+    // How many pieces to cut each 1/240 s step into so that no spinning body
+    // turns its far end further than the body is thick in one piece. The
+    // linear sweep (LinearCast) only follows a body's centre, so a long thin
+    // bar spinning fast would otherwise swing across a thin post between two
+    // steps without ever overlapping it. A body's tips move
+    // |omega| * radius * dt in a step; its thickness is the shape's inner
+    // radius. Most frames nothing spins that fast and this returns 1.
+    int spin_pieces() {
+        JPH::BodyInterface& bi = system.GetBodyInterface();
+        float worst = 1;
+        for (auto& [ptr, record] : bodies) {
+            if (record->assembly.anchored || record->id.IsInvalid() || !bi.IsActive(record->id)) continue;
+            const float omega = bi.GetAngularVelocity(record->id).Length();
+            JPH::RefConst<JPH::Shape> shape = bi.GetShape(record->id);
+            const float reach = shape->GetLocalBounds().GetExtent().Length();
+            const float thickness = std::max(shape->GetInnerRadius(), kMinPartSize);
+            worst = std::max(worst, static_cast<float>(omega * reach / kStepsPerSecond / thickness));
+        }
+        return std::clamp(static_cast<int>(std::ceil(worst)), 1, kMaxSpinPieces);
+    }
+
     void simulate(double dt) {
         accumulator += dt;
         // The small epsilon stops 1/60 s from rounding down to 3.999 steps.
@@ -621,7 +642,14 @@ struct PhysicsWorld::Impl {
             accumulator -= steps / kStepsPerSecond;
         }
         // One Update with N collision steps is N fixed 1/240 s steps.
-        system.Update(static_cast<float>(steps / kStepsPerSecond), steps, temp.get(), jobs.get());
+        const int pieces = spin_pieces();
+        if (pieces == 1) {
+            system.Update(static_cast<float>(steps / kStepsPerSecond), steps, temp.get(), jobs.get());
+        } else {
+            // Same elapsed time, in smaller steps (only while something spins this fast).
+            for (int i = 0; i < steps * pieces; ++i)
+                system.Update(static_cast<float>(1.0 / (kStepsPerSecond * pieces)), 1, temp.get(), jobs.get());
+        }
 
         JPH::BodyInterface& bi = system.GetBodyInterface();
         std::vector<BodyRecord*> records;

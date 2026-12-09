@@ -571,6 +571,31 @@ static void test_fast_parts_do_not_tunnel() {
     }
 }
 
+// A long thin part spinning fast moves its tips further in one step than a
+// post is thick, and the straight-line sweep does not see rotation. The bar
+// spins about Y through the origin; a thin post stands 3 studs from the
+// centre, 30 degrees round from the bar. The bar's body is 0.4 thick, so it
+// meets the post at about 24 degrees. One 240 Hz step at 150 rad/s turns it
+// 36 degrees, past the post, with no overlap at either end of the step.
+static void test_spinning_bars_do_not_tunnel() {
+    const float kPi = 3.14159265f, post_angle = 30 * kPi / 180;
+    for (float spin : {150.0f, 200.0f}) {
+        auto ws = make("Workspace");
+        ws->set("Gravity", 0.0);
+        // A positive spin about Y turns +X toward -Z.
+        auto post = part(ws.get(), {3 * std::cos(post_angle), 0, -3 * std::sin(post_angle)}, {0.2f, 40, 0.2f});
+        post->set("Anchored", true);
+        auto bar = part(ws.get(), {0, 0, 0}, {10, 0.4f, 0.4f});
+        PhysicsWorld world(ws);
+        world.set_running(true);
+        bar->set("AssemblyAngularVelocity", Vector3{0, spin, 0});
+        world.step(1.0 / 240);  // exactly one fixed step
+        const CFrame c = std::get<CFrame>(bar->get("CFrame"));
+        const float turned = std::atan2(-c.rot[6], c.rot[0]) * 180 / kPi;  // the bar's heading
+        CHECK(turned < 31.0f);  // stopped at the post (about 24), not carried past it
+    }
+}
+
 // Sleep: an assembly at rest stops simulating, and anything that changes
 // what it rests on, or pushes it, wakes it again (research/optimization.md,
 // "Physics sleep and throttling").
@@ -736,6 +761,7 @@ int main() {
     test_edits_stay_local();
     test_fast_falls();
     test_fast_parts_do_not_tunnel();
+    test_spinning_bars_do_not_tunnel();
     test_sleep_and_wake();
     test_union_collision_fidelity();
     test_hollow_union_collision();

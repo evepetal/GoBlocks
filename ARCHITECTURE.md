@@ -535,10 +535,13 @@ Jolt is linked privately; no header outside this folder includes it.
   so a fast part meets a thin wall or floor instead of stepping over it.
   The bounce starts on the next step, so a fast part can be up to one
   step (1/240 s) late after a hit. Slower bodies step as before and cost
-  the same. Two gaps remain: rotation is not swept, so a long thin part
-  that spins fast can still pass through things, and in a dense pile-up
-  at several hundred studs a second the solver can still push the odd
-  part through a thin wall.
+  the same. Rotation is not swept, so `spin_pieces` cuts each 1/240 s
+  step into up to 16 smaller ones while a body's far end would turn
+  further than the body is thick in one step (`kMaxSpinPieces`). That
+  costs extra steps only while something spins that fast. A spin so fast
+  that even 16 pieces move a tip more than the body's thickness can still
+  pass a thin post, and in a dense pile-up at several hundred studs a
+  second the solver can still push the odd part through a thin wall.
 - **Handlers can edit during write-back.** Writes suppress only their own
   Changed echo. Anything a handler changes meanwhile (removing a part,
   anchoring another) is queued and applied at the next sync.

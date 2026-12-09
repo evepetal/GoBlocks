@@ -22,6 +22,9 @@ constexpr float kMinPartSize = 0.001f;
 // than real Roblox parts do; these are deliberately higher.
 constexpr float kMaxSpeed = 10000.0f;         // studs per second
 constexpr float kMaxAngularSpeed = 200.0f;    // radians per second
+// The most pieces a 1/240 s step is cut into for fast spinning bodies. Each
+// piece costs a whole simulation step, so this bounds the worst frame.
+constexpr int kMaxSpinPieces = 16;
 constexpr float kMaxGravity = 100000.0f;      // studs per second squared
 
 inline bool is_finite(const Vector3& v) {
