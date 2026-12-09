@@ -98,7 +98,8 @@ void Editor::draw_properties() {
                             ImGui::EndCombo();
                         }
                     } else if constexpr (std::is_same_v<X, InstanceRef>) {
-                        ImGui::TextUnformatted(x.ptr ? x.ptr->name().c_str() : "nil");
+                        Instance* target = x.get();
+                        ImGui::TextUnformatted(target ? target->name().c_str() : "nil");
                     } else if constexpr (std::is_same_v<X, std::optional<PhysicalProperties>>) {
                         ImGui::TextUnformatted(x ? "Custom" : "Default");
                     } else {

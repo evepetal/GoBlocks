@@ -82,7 +82,7 @@ int main() {
 
     // Tree and Parent property.
     auto model = Instance::create("Model");
-    part->set("Parent", InstanceRef{model.get()});
+    part->set("Parent", InstanceRef{model});
     CHECK(part->parent() == model.get());
     CHECK(model->find_first_child("Part") == part.get());
     CHECK(!throws([&] { model->set_parent(part.get()); }).empty());  // cycle
@@ -91,8 +91,8 @@ int main() {
 
     // Ref properties check the class.
     auto folder = Instance::create("Folder");
-    CHECK(!throws([&] { model->set("PrimaryPart", InstanceRef{folder.get()}); }).empty());
-    model->set("PrimaryPart", InstanceRef{part.get()});
+    CHECK(!throws([&] { model->set("PrimaryPart", InstanceRef{folder}); }).empty());
+    model->set("PrimaryPart", InstanceRef{part});
 
     // Abstract, service and offline classes.
     CHECK(!throws([] { Instance::create("BasePart"); }).empty());
@@ -133,6 +133,63 @@ int main() {
     CHECK(!r.find_global("loadstring") && r.excluded_global_reason("loadstring"));
     CHECK(!r.find_global("CatalogSearchParams") && r.excluded_global_reason("CatalogSearchParams"));
     CHECK(!r.find_global("io") && !r.excluded_global_reason("game"));
+
+    // References are weak: a freed instance reads as nil, never as a
+    // dangling pointer (ASan would catch one here).
+    {
+        auto holder = Instance::create("Model");
+        auto target = Instance::create("Part");
+        holder->set("PrimaryPart", InstanceRef{target});
+        CHECK(std::get<InstanceRef>(holder->get("PrimaryPart")).get() == target.get());
+        target.reset();  // last owner gone, as when the Luau collector frees it
+        Value v = holder->get("PrimaryPart");
+        CHECK(std::get<InstanceRef>(v).get() == nullptr && !std::get<InstanceRef>(v));
+        CHECK(values_equal(v, InstanceRef{}));  // a freed ref equals nil
+        CHECK(holder->modified_properties().empty());
+    }
+
+    // A child kept alive elsewhere outlives its parent and is detached.
+    {
+        auto root = Instance::create("Folder");
+        auto kept = Instance::create("Folder");
+        kept->set_parent(root.get());
+        root.reset();
+        CHECK(kept->parent() == nullptr);
+        CHECK(std::get<InstanceRef>(kept->get("Parent")).get() == nullptr);
+    }
+
+    // Depth limit, and freeing a deep tree does not recurse.
+    {
+        auto root = Instance::create("Folder");
+        Instance* tip = root.get();
+        for (int i = 0; i < kMaxTreeDepth - 1; ++i) {
+            auto f = Instance::create("Folder");
+            f->set_parent(tip);
+            tip = f.get();
+        }  // tip is on the last allowed level
+        auto extra = Instance::create("Folder");
+        CHECK(!throws([&] { extra->set_parent(tip); }).empty());
+        CHECK(extra->parent() == nullptr);
+        // Moving a subtree checks its height too.
+        auto a = Instance::create("Folder");
+        auto b = Instance::create("Folder");
+        b->set_parent(a.get());
+        CHECK(!throws([&] { a->set_parent(tip->parent()); }).empty());
+        CHECK(throws([&] { a->set_parent(tip->parent()->parent()); }).empty());
+        root.reset();  // frees all kMaxTreeDepth levels without recursing
+    }
+    {
+        // Built from the leaf upward: every step reparents the whole chain
+        // so far, which exercises the subtree height check.
+        std::shared_ptr<Instance> chain = Instance::create("Folder");
+        for (int i = 0; i < kMaxTreeDepth - 2; ++i) {
+            auto up = Instance::create("Folder");
+            chain->set_parent(up.get());
+            chain = up;
+        }
+        CHECK(throws([&] { Instance::create("Folder")->set_parent(chain.get()); }).empty());
+        chain.reset();  // frees all kMaxTreeDepth levels
+    }
 
     std::printf("created %d classes; %d failure(s)\n", created, failures);
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;

@@ -47,13 +47,20 @@ player, command-line tools).
 
 - **Value** is a `std::variant` of every property type (bool, number,
   string, Color3, Vector3, CFrame, UDim2, enum values, instance references…).
+  `InstanceRef` holds a `weak_ptr`: a property never keeps an instance alive,
+  and a freed instance reads as nil. Use `get()` for a quick look and
+  `lock()` when the next call could free it.
 - **Reflection** wraps the generated tables: `find_class`, `properties(c)`
   (inherited first), `find_enum`, `default_value`, `find_global`. It also
   knows the exclusion list, so online-only classes cannot be created.
 - **Instance** is one node of the tree. It owns its children
-  (`shared_ptr`), knows its parent (raw pointer), and stores only the
-  properties that differ from the class default. `get` and `set` check types
-  and, for `Access::Script`, read-only and hidden flags.
+  (`shared_ptr`), knows its parent (raw pointer, cleared when the parent
+  dies), and stores only the properties that differ from the class default.
+  `get` and `set` check types and, for `Access::Script`, read-only and
+  hidden flags. A tree is at most `kMaxTreeDepth` (4096) levels deep, root included (the
+  file reader uses the same constant), checked
+  in `set_parent`; the destructor frees a subtree with a loop, not
+  recursion, and detaches children that are still referenced elsewhere.
 - **Signal** (`signal.hpp`) is a list of handlers: `connect` returns a
   `Connection` that can `disconnect`; `fire` runs the handlers connected
   before it started, so handlers may connect, disconnect or even destroy

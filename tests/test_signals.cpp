@@ -105,7 +105,7 @@ static void test_property_changed() {
     auto model = Instance::create("Model");
     int parent_fires = 0;
     part->property_changed_signal("Parent").connect([&] { ++parent_fires; });
-    part->set("Parent", InstanceRef{model.get()});
+    part->set("Parent", InstanceRef{model});
     CHECK(parent_fires == 1 && changed.back() == "Parent");
     part->set_parent(model.get());  // same parent: no event
     CHECK(parent_fires == 1);
@@ -179,7 +179,7 @@ static void test_attributes() {
     CHECK(!throws([&] { part->set_attribute("caf\xc3\xa9", 1.0); }).empty());  // non-ASCII
     CHECK(!throws([&] { part->set_attribute(std::string(101, 'a'), 1.0); }).empty());
     CHECK(throws([&] { part->set_attribute(std::string(100, 'a'), 1.0); }).empty());
-    CHECK(!throws([&] { part->set_attribute("Owner", InstanceRef{part.get()}); }).empty());
+    CHECK(!throws([&] { part->set_attribute("Owner", InstanceRef{part}); }).empty());
     CHECK(!throws([&] { part->set_attribute("Sides", Faces{1}); }).empty());
     CHECK(!throws([&] { part->attribute_changed_signal("bad name"); }).empty());
 

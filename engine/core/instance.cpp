@@ -1,6 +1,7 @@
 #include "instance.hpp"
 
 #include <algorithm>
+#include <utility>
 
 namespace goblocks {
 std::shared_ptr<Instance> Instance::create(std::string_view class_name, Access access) {
@@ -26,6 +27,25 @@ Instance::Instance(const api::ClassInfo& c) : class_(&c) {
     values_["Name"] = std::string(c.name);
 }
 
+Instance::~Instance() {
+    // Taking the children out before they die means each one's destructor
+    // finds an empty list, so freeing a subtree never recurses.
+    std::vector<std::shared_ptr<Instance>> pending = std::exchange(children_, {});
+    while (!pending.empty()) {
+        std::shared_ptr<Instance> child = std::move(pending.back());
+        pending.pop_back();
+        child->parent_ = nullptr;  // never leave a pointer to a dead parent
+        if (child.use_count() == 1) {  // we hold the last reference: it dies next
+            for (auto& grandchild : child->children_) pending.push_back(std::move(grandchild));
+            child->children_.clear();
+        }
+    }
+}
+
+InstanceRef::InstanceRef(Instance* p) {
+    if (p) weak_ = p->weak_from_this();
+}
+
 bool Instance::is_a(std::string_view name) const { return Reflection::get().is_a(*class_, name); }
 
 std::string Instance::name() const { return std::get<std::string>(values_.at("Name")); }
@@ -38,8 +58,15 @@ Instance* Instance::find_first_child(std::string_view n) const {
 
 void Instance::set_parent(Instance* new_parent) {
     if (new_parent == parent_) return;
-    for (Instance* a = new_parent; a; a = a->parent_)
+    int parent_depth = 0;  // ancestors new_parent has
+    for (Instance* a = new_parent; a; a = a->parent_) {
         if (a == this) throw PropertyError{"Attempt to set parent of " + name() + " would result in a circular reference"};
+        if (a != new_parent) ++parent_depth;
+    }
+    // Levels from the root down to the deepest node being moved.
+    if (new_parent && parent_depth + 2 + subtree_height() > kMaxTreeDepth)
+        throw PropertyError{"Cannot parent " + name() + ": the tree would be deeper than " +
+                            std::to_string(kMaxTreeDepth) + " levels"};
     std::shared_ptr<Instance> self = shared_from_this();  // keep alive while moving
     // Hold the old parent too: a ChildRemoved handler may release it.
     std::shared_ptr<Instance> old_parent = parent_ ? parent_->shared_from_this() : nullptr;
@@ -59,6 +86,21 @@ void Instance::set_parent(Instance* new_parent) {
     if (new_parent) new_parent->child_added_.fire(this);
     if (parent_ != new_parent) return;
     fire_property_changed("Parent");
+}
+
+int Instance::subtree_height() const {
+    // Level by level instead of recursively, for the same reason as the
+    // destructor. Bounded by kMaxTreeDepth because every tree is.
+    int height = 0;
+    std::vector<const Instance*> level{this}, next;
+    for (;;) {
+        next.clear();
+        for (const Instance* i : level)
+            for (const auto& c : i->children_) next.push_back(c.get());
+        if (next.empty()) return height;
+        ++height;
+        level.swap(next);
+    }
 }
 
 Signal<>& Instance::property_changed_signal(std::string_view prop) {
@@ -106,8 +148,8 @@ void Instance::validate(const api::PropInfo& p, const Value& v) const {
         if (!ok) throw PropertyError{std::string("Invalid Enum.") + p.type_arg + " value for " + p.name};
     }
     if (p.type == T::Ref) {
-        const auto& ref = std::get<InstanceRef>(v);
-        if (ref.ptr && !ref.ptr->is_a(p.type_arg))
+        Instance* target = std::get<InstanceRef>(v).get();
+        if (target && !target->is_a(p.type_arg))
             throw PropertyError{std::string(p.name) + " must be a " + p.type_arg};
     }
 }
@@ -117,7 +159,7 @@ void Instance::set(std::string_view prop, Value value, Access access) {
     if (prop == "Parent") {
         auto* ref = std::get_if<InstanceRef>(&value);
         if (!ref) throw PropertyError{"Parent must be an Instance or nil"};
-        set_parent(ref->ptr);
+        set_parent(ref->get());
         return;
     }
     const api::PropInfo& p = require_prop(prop);

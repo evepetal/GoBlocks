@@ -19,7 +19,8 @@ bool is_recorded(const api::PropInfo& p) {
 }
 
 void keep_referenced(const Value& v, std::vector<std::shared_ptr<Instance>>& out) {
-    if (auto* ref = std::get_if<InstanceRef>(&v); ref && ref->ptr) out.push_back(ref->ptr->shared_from_this());
+    if (auto* ref = std::get_if<InstanceRef>(&v))
+        if (auto target = ref->lock()) out.push_back(std::move(target));
 }
 
 // Clears a flag on every exit path, including a throwing write.

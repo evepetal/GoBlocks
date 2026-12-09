@@ -34,7 +34,7 @@ bool values_equal(const Value& a, const Value& b, double tolerance) {
                        (!x || (x->density == y->density && x->friction == y->friction &&
                                x->elasticity == y->elasticity));
             else if constexpr (std::is_same_v<X, EnumValue>) return x.value == y.value;
-            else if constexpr (std::is_same_v<X, InstanceRef>) return x.ptr == y.ptr;
+            else if constexpr (std::is_same_v<X, InstanceRef>) return x.get() == y.get();  // freed == nil
             else return false;
         },
         a);

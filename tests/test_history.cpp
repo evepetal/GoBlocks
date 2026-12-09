@@ -216,7 +216,7 @@ static void test_delete_keeps_references_alive() {
     // Drop both steps' worth of history except the reference itself: undo
     // must still be able to point PrimaryPart at a live part.
     CHECK(h.undo());
-    CHECK(std::get<InstanceRef>(model->get("PrimaryPart")).ptr == weak.lock().get());
+    CHECK(std::get<InstanceRef>(model->get("PrimaryPart")).get() == weak.lock().get());
 
     // Resetting forgets the steps and releases what only they held.
     h.reset();

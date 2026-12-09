@@ -14,8 +14,21 @@
 
 namespace goblocks {
 
+// Deepest a tree may be, in levels: a root is level 1, so an instance can
+// have at most kMaxTreeDepth - 1 ancestors. Keeps any recursive code
+// (scripts, editor panels, file readers) far from the stack limit. The place
+// file reader uses this same constant, so any tree the engine allows can be
+// saved and loaded again.
+inline constexpr int kMaxTreeDepth = 4096;
+
 class Instance : public std::enable_shared_from_this<Instance> {
 public:
+    // Frees the subtree without recursion, so a deep tree cannot overflow
+    // the stack. Children still referenced elsewhere are detached.
+    ~Instance();
+    Instance(const Instance&) = delete;
+    Instance& operator=(const Instance&) = delete;
+
     // Creates a new instance of a class. Throws PropertyError for unknown,
     // abstract or offline-excluded classes; Access::Script also refuses
     // classes marked nocreate (services, Player).
@@ -32,7 +45,8 @@ public:
     Instance* find_first_child(std::string_view name) const;
 
     // Moves this instance under new_parent (nullptr detaches it). A parent
-    // keeps its children alive. Throws PropertyError on cycles.
+    // keeps its children alive. Throws PropertyError on cycles and when the
+    // result would be deeper than kMaxTreeDepth.
     void set_parent(Instance* new_parent);
 
     // Property access by name. "Parent" and "ClassName" are handled here
@@ -80,6 +94,8 @@ private:
     const api::PropInfo& require_prop(std::string_view prop) const;
     void validate(const api::PropInfo& p, const Value& v) const;
     void fire_property_changed(const std::string& prop);
+    // Levels below this instance: 0 for a leaf.
+    int subtree_height() const;
 
     const api::ClassInfo* class_;
     Instance* parent_ = nullptr;

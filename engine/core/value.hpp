@@ -2,7 +2,9 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <variant>
@@ -28,7 +30,28 @@ struct PhysicalProperties {
           friction_weight = 1, elasticity_weight = 1;
 };
 struct EnumValue { const char* enum_name = nullptr; int32_t value = 0; };
-struct InstanceRef { Instance* ptr = nullptr; };
+// A reference from a property (Parent, PrimaryPart, ObjectValue.Value) to an
+// instance. Weak on purpose: a property must not keep an instance alive, and
+// once the instance is freed (for example by the Luau collector) the
+// reference reads as nil instead of pointing at freed memory.
+class InstanceRef {
+public:
+    InstanceRef() = default;
+    InstanceRef(std::nullptr_t) {}
+    InstanceRef(const std::shared_ptr<Instance>& p) : weak_(p) {}
+    // From a raw pointer to an instance made by Instance::create. Defined in
+    // instance.cpp, where Instance is complete.
+    InstanceRef(Instance* p);
+
+    // The instance, or nullptr if it was never set or has been freed. Hold
+    // lock() instead when the call that follows could free it.
+    Instance* get() const { return weak_.lock().get(); }
+    std::shared_ptr<Instance> lock() const { return weak_.lock(); }
+    explicit operator bool() const { return !weak_.expired(); }
+
+private:
+    std::weak_ptr<Instance> weak_;
+};
 struct Nil {};
 
 using Value = std::variant<
