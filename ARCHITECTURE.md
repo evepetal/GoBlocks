@@ -598,7 +598,7 @@ actions to change it.
 
 ## The transform tools (`editor/tools`)
 
-The Select, Move, Scale and Rotate tools, built as plain C++ so tests can
+The Select, Move, Scale, Rotate and Transform tools (Transform shows the Move arrows and the Rotate rings together, and follows the Move/Rotate axis rule below), built as plain C++ so tests can
 drive them with a scripted pointer (`tests/test_tools.cpp`).
 
 | File | Job |

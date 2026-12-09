@@ -67,6 +67,13 @@ float distance_to_segment(Vec2 p, Vec2 a, Vec2 b) {
 std::vector<HandleShape> layout_handles(HandleKind kind, const TransformBox& box, const ViewInfo& view) {
     std::vector<HandleShape> out;
     if (kind == HandleKind::None || !view.camera) return out;
+    if (kind == HandleKind::Transform) {
+        // Rings first: hit_test lets the later of two equally near handles
+        // win, so where an arrow crosses a ring the arrow is picked.
+        out = layout_handles(HandleKind::Rotate, box, view);
+        for (HandleShape& arrow : layout_handles(HandleKind::Move, box, view)) out.push_back(std::move(arrow));
+        return out;
+    }
     const Vec3 centre = to_vec(box.frame.pos);
     const float px = view.stud_per_pixel(centre);
 
@@ -131,6 +138,7 @@ Handle hit_test(const std::vector<HandleShape>& shapes, Vec2 pointer) {
                     d = std::min(d, distance_to_segment(pointer, s.screen[i], s.screen[i + 1]));
                 break;
             case HandleKind::None:
+            case HandleKind::Transform:
                 break;
         }
         if (d <= best_d) {
@@ -175,6 +183,7 @@ void draw_handles(const std::vector<HandleShape>& shapes, Handle hot, Overlay& o
                     out.lines.push_back({s.screen[i], s.screen[i + 1], color, thick});
                 break;
             case HandleKind::None:
+            case HandleKind::Transform:
                 break;
         }
     }
