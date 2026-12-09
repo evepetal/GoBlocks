@@ -27,7 +27,13 @@ Each runner keeps its Debug build tree in
 link to it), so Ninja rebuilds only what changed and the pinned libraries are
 not downloaded again. Compiles also go through `ccache` (shared by both
 runners) when it is installed. The Flatpak job keeps its flatpak-builder state
-in the same per-runner folder. If a cached tree ever gets into a bad state,
+in the same per-runner folder, including its own compiler cache
+(`--ccache`), so the pinned libraries are compiled once, not every nightly.
+
+So on the runner a pull request or nightly rarely compiles SDL, Luau, Jolt,
+Manifold or Dear ImGui again; prebuilt bundles (below) are for fresh build
+trees, such as cloud containers. The Flatpak never uses a bundle, so
+`--ccache` is what saves it that work. If a cached tree ever gets into a bad state,
 delete `~/.cache/goblocks-ci` and the next run starts fresh.
 
 Pull requests and pushes that only change Markdown files or `docs/` skip the
