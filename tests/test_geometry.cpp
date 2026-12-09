@@ -193,12 +193,46 @@ static void test_triangle_limit() {
     CHECK(!impossible.solid && impossible.error.find("limit") != std::string::npos);
 }
 
+// Simplifying (for far-away unions) lowers the triangle count of curved
+// solids while keeping them closed, about the same size and coloured; a box
+// has nothing to merge.
+static void test_simplified() {
+    Solid ball = Solid::from_part(PartShape::Ball, {8, 8, 8}, at(0, 0, 0), {1, 0, 0});
+    Solid block = Solid::from_part(PartShape::Block, {4, 4, 4}, at(4, 0, 0), {0, 0, 1});
+    auto u = combine(Combine::Union, {{ball}, {block}});
+    CHECK(u.solid.has_value());
+    if (!u.solid) return;
+    const Solid& full = *u.solid;
+    Solid medium = full.simplified(0.25);
+    Solid low = full.simplified(0.8);  // Low on a union this size (capped at a twentieth of its size)
+    CHECK(medium.is_valid() && !medium.is_empty() && low.is_valid() && !low.is_empty());
+    CHECK(medium.triangle_count() < full.triangle_count());
+    CHECK(low.triangle_count() < medium.triangle_count());
+    CHECK(near(medium.volume(), full.volume(), 0.05));
+    CHECK(near(low.volume(), full.volume(), 0.15));
+    const Solid::Box fb = full.bounds_in({}), lb = low.bounds_in({});
+    CHECK(std::abs(lb.size.x - fb.size.x) <= 1.0f && std::abs(lb.size.y - fb.size.y) <= 2.0f);
+    // Both face colours survive.
+    Mesh m = low.to_mesh(0);
+    bool red = false, blue = false;
+    for (Color3 c : m.colors) {
+        red = red || (c.r > 0.9f && c.b < 0.1f);
+        blue = blue || (c.b > 0.9f && c.r < 0.1f);
+    }
+    CHECK(red && blue);
+    CHECK(near(mesh_volume(m), low.volume(), 1e-3));  // still closed and wound outward
+
+    CHECK(block.simplified(1.0).triangle_count() == block.triangle_count());
+    CHECK(full.simplified(0).triangle_count() == full.triangle_count());
+}
+
 int main() {
     test_primitives();
     test_booleans();
     test_colors();
     test_smoothing();
     test_triangle_limit();
+    test_simplified();
     if (failures) {
         std::fprintf(stderr, "%d geometry check(s) failed\n", failures);
         return 1;

@@ -94,6 +94,11 @@ Solid Solid::recolored(Color3 color) const {
     if (!impl_->valid) return *this;
     return SolidAccess::make(painted(impl_->manifold, color)); }
 
+Solid Solid::simplified(double tolerance) const {
+    if (!impl_->valid || !(tolerance > 0)) return *this;
+    return SolidAccess::make(impl_->manifold.Simplify(tolerance));
+}
+
 bool Solid::is_valid() const { return impl_->valid; }
 bool Solid::is_empty() const { return impl_->manifold.IsEmpty(); }
 double Solid::volume() const { return impl_->manifold.Volume(); }

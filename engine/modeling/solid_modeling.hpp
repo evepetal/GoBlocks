@@ -62,7 +62,9 @@ RebuildResult rebuild_operation_data(const Instance& operation, std::vector<std:
                                      int triangle_limit = geometry::kTriangleLimit);
 
 // The mesh to draw any part that solid modelling understands, in the part's
-// own frame. nullopt for anything else.
-std::optional<geometry::Mesh> mesh_for(const Instance& part);
+// own frame. nullopt for anything else. A tolerance above 0 (studs) gives an
+// operation a simpler mesh for drawing it far away (RenderFidelity); it is
+// ignored for the plain part shapes, which are already small.
+std::optional<geometry::Mesh> mesh_for(const Instance& part, double tolerance = 0);
 
 }  // namespace goblocks::modeling

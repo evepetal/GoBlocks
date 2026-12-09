@@ -32,6 +32,11 @@ public:
     // a stored union back into the world at its current size and place.
     Solid transformed(const CFrame& cframe, Vector3 scale = {1, 1, 1}) const;
     Solid recolored(Color3 color) const;
+    // This solid with detail smaller than tolerance studs merged away: edges
+    // are collapsed wherever that moves the surface less than tolerance. The
+    // result stays closed and keeps face colours. Used for the lower
+    // RenderFidelity levels of far-away unions. 0 or less returns it as is.
+    Solid simplified(double tolerance) const;
 
     bool is_valid() const;
     bool is_empty() const;

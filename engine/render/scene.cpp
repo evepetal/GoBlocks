@@ -75,7 +75,7 @@ Vec3 world_half_extents(const std::array<float, 9>& r, Vec3 size) {
 
 }  // namespace
 
-bool read_part(const Instance& c, MeshCache* meshes, PartDraw* out) {
+bool read_part(const Instance& c, MeshCache* meshes, PartDraw* out, Detail detail) {
     if (!c.is_a("BasePart")) return false;
     PartDraw& d = *out;
     d = PartDraw{};
@@ -93,7 +93,7 @@ bool read_part(const Instance& c, MeshCache* meshes, PartDraw* out) {
     d.cast_shadow = get_or<bool>(c, "CastShadow", true);
     if (c.is_a("SpawnLocation")) d.mark = TopMark::Spawn;
     if (meshes && c.is_a("PartOperation")) {
-        d.mesh = meshes->get(c);
+        d.mesh = meshes->get(c, detail);
         if (d.mesh) d.color = {1, 1, 1};  // the mesh carries the colours
     }
     if (c.is_a("NegateOperation")) {
@@ -132,7 +132,36 @@ SceneParts collect_parts(const Instance& workspace, MeshCache* meshes) {
     return out;
 }
 
-std::shared_ptr<const geometry::Mesh> MeshCache::get(const Instance& part) {
+Detail detail_for(int32_t render_fidelity, float distance, Detail current) {
+    constexpr int32_t kPrecise = 1, kPerformance = 2;  // Enum.RenderFidelity
+    if (render_fidelity == kPrecise) return Detail::Full;
+    // Automatic, and any value we do not know, uses the documented distances.
+    const float medium_from = render_fidelity == kPerformance ? 125 : 250;
+    const float low_from = render_fidelity == kPerformance ? 250 : 500;
+    auto level_at = [&](float d) {
+        return d < medium_from ? Detail::Full : d < low_from ? Detail::Medium : Detail::Low;
+    };
+    const Detail plain = level_at(distance);
+    if (plain == current) return current;
+    // Look again as if the part were kDetailMargin studs closer to where it
+    // is now: it only moves once it is that far past the boundary.
+    const bool coarser = int(plain) > int(current);
+    return level_at(coarser ? distance - kDetailMargin : distance + kDetailMargin);
+}
+
+double detail_tolerance(Detail detail, Vec3 part_size) {
+    double studs = detail == Detail::Low ? 1.0 : detail == Detail::Medium ? 0.25 : 0.0;
+    // Measured: a twentieth keeps a ball union within 15% of its volume.
+    const double cap = 0.05 * double(length(part_size));
+    return std::min(studs, cap);
+}
+
+float distance_to_box(Vec3 p, Vec3 lo, Vec3 hi) {
+    const Vec3 nearest{std::clamp(p.x, lo.x, hi.x), std::clamp(p.y, lo.y, hi.y), std::clamp(p.z, lo.z, hi.z)};
+    return length(p - nearest);
+}
+
+std::shared_ptr<const geometry::Mesh> MeshCache::get(const Instance& part, Detail detail) {
     const auto data = modeling::operation_data(part);
     const goblocks::Vector3 size = get_or<goblocks::Vector3>(part, "Size", {4, 1, 2});
     const Color3 color = get_or<Color3>(part, "Color", Color3{});
@@ -141,20 +170,44 @@ std::shared_ptr<const geometry::Mesh> MeshCache::get(const Instance& part) {
                                     number(part, "SmoothingAngle", 0)};
     Entry& e = entries_[&part];
     e.used = true;
-    if (e.key != key || e.data != data) {
+    const bool changed = e.key != key || e.data != data;
+    if (changed) {
         e.key = key;
         e.data = data;
-        e.mesh = nullptr;  // let go first, so an unshared old mesh can expire
-        std::weak_ptr<const geometry::Mesh>* slot = data ? &shared_[{data.get(), key}] : nullptr;
-        if (slot) e.mesh = slot->lock();
-        if (!e.mesh) {
-            auto mesh = modeling::mesh_for(part);
-            e.mesh = mesh ? std::make_shared<const geometry::Mesh>(std::move(*mesh)) : nullptr;
-            if (slot) *slot = e.mesh;
-        }
-        prune_shared();  // the part's old settings may have left an empty slot
+        e.meshes = {};  // let go first, so unshared old meshes can expire
+        e.built = {};
     }
-    return e.mesh;
+    // Each level needs the one above it (to tell whether simplifying helped),
+    // so build from Full down to the level asked for.
+    const int level = std::clamp(int(detail), 0, kDetailCount - 1);
+    for (int l = 0; l <= level; ++l)
+        if (!e.built[l]) build(part, e, l);
+    if (changed) prune_shared();  // the part's old settings may have left empty slots
+    return e.meshes[level];
+}
+
+void MeshCache::build(const Instance& part, Entry& e, int level) {
+    e.built[level] = true;
+    std::vector<float> slot_key = e.key;
+    slot_key.push_back(float(level));
+    std::weak_ptr<const geometry::Mesh>* slot = e.data ? &shared_[{e.data.get(), slot_key}] : nullptr;
+    if (slot) {
+        e.meshes[level] = slot->lock();
+        if (e.meshes[level]) return;  // a copy of this union built it already
+    }
+
+    const goblocks::Vector3 size = get_or<goblocks::Vector3>(part, "Size", {4, 1, 2});
+    const double tolerance = detail_tolerance(Detail(level), to_vec(size));
+    const std::shared_ptr<const geometry::Mesh> finer = level > 0 ? e.meshes[level - 1] : nullptr;
+    if (level > 0 && (!finer || tolerance <= 0)) {
+        e.meshes[level] = finer;  // nothing to simplify
+    } else {
+        auto mesh = modeling::mesh_for(part, tolerance);
+        if (!mesh) e.meshes[level] = nullptr;
+        else if (finer && mesh->triangle_count() >= finer->triangle_count()) e.meshes[level] = finer;
+        else e.meshes[level] = std::make_shared<const geometry::Mesh>(std::move(*mesh));
+    }
+    if (slot) *slot = e.meshes[level];
 }
 
 void MeshCache::forget(const Instance* part) {

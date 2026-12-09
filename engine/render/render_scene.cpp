@@ -2,6 +2,7 @@
 #include "render_scene.hpp"
 
 #include <cmath>
+#include <variant>
 
 #include "engine/core/instance.hpp"
 
@@ -183,11 +184,20 @@ void RenderScene::update() {
     for (uint32_t id : dirty_) refresh(id);
     dirty_.clear();
     // Unions are re-checked every frame: their geometry can be replaced
-    // without a property change. The mesh cache makes this a cheap compare.
+    // without a property change, and their level of detail follows the
+    // camera. The mesh cache makes this a cheap compare; a level's mesh is
+    // only built the first time it is needed.
     for (uint32_t id : operations_) {
         Entry& e = entries_[id];
         if (!e.instance || e.alive.expired()) continue;
-        auto mesh = meshes_.get(*e.instance);
+        if (!detail_origin_) {
+            e.detail = Detail::Full;
+        } else if (e.drawn) {
+            Vec3 lo, hi;
+            part_box(e.draw, &lo, &hi);
+            e.detail = detail_for(e.render_fidelity, distance_to_box(*detail_origin_, lo, hi), e.detail);
+        }
+        auto mesh = meshes_.get(*e.instance, e.detail);
         if (mesh != e.draw.mesh) refresh(id);
     }
     if (lists_dirty_) rebuild_lists();
@@ -197,7 +207,14 @@ void RenderScene::refresh(uint32_t id) {
     Entry& e = entries_[id];
     if (!e.instance || e.alive.expired()) return;
     const bool was_drawn = e.drawn;
-    e.drawn = read_part(*e.instance, &meshes_, &e.draw);
+    if (e.is_operation) {
+        try {
+            Value v = e.instance->get("RenderFidelity", Access::Engine);
+            if (auto* f = std::get_if<EnumValue>(&v)) e.render_fidelity = f->value;
+        } catch (const PropertyError&) {
+        }
+    }
+    e.drawn = read_part(*e.instance, &meshes_, &e.draw, e.detail);
     if (e.drawn) {
         Vec3 lo, hi;
         part_box(e.draw, &lo, &hi);

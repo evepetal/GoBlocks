@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -79,8 +80,14 @@ public:
     void attach(Instance* workspace);
     void detach();
 
-    // Re-reads the parts that changed since the last call. Call once per
-    // frame, before parts() or cull().
+    // Where the camera is, for choosing each union's level of detail
+    // (RenderFidelity) in update(). Without one, or after nullopt, every
+    // union is drawn at full detail.
+    void set_detail_origin(std::optional<Vec3> position) { detail_origin_ = position; }
+
+    // Re-reads the parts that changed since the last call, and moves unions
+    // to the level of detail their distance from the detail origin calls
+    // for. Call once per frame, before parts() or cull().
     void update();
 
     // Every drawn part, for picking and the transform tools. As of the last
@@ -106,6 +113,8 @@ private:
         PartDraw draw;
         bool drawn = false;  // a BasePart that is not fully transparent
         bool is_operation = false;
+        int32_t render_fidelity = 0;  // Enum.RenderFidelity, for operations
+        Detail detail = Detail::Full;  // the level draw.mesh is at
     };
 
     void hook_children(const Instance& parent, std::vector<Connection>& into);
@@ -126,6 +135,7 @@ private:
     // place with no unions costs nothing per frame.
     std::unordered_set<uint32_t> operations_;
     bool lists_dirty_ = true;
+    std::optional<Vec3> detail_origin_;
     MeshCache meshes_;
     SpatialGrid grid_;
     SceneParts all_;

@@ -48,6 +48,7 @@ void Editor::draw_viewport() {
 
         Instance* ws = service("Workspace");
         scene_.attach(ws);  // free when it is the same Workspace as last frame
+        scene_.set_detail_origin(camera_.position());  // far unions get simpler meshes (RenderFidelity)
         scene_.update();
 
         if (SDL_GPUTexture* tex = renderer_.prepare(view_width_, view_height_)) {

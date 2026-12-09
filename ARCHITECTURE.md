@@ -559,7 +559,7 @@ drive them with a scripted pointer (`tests/test_tools.cpp`).
 
 | File | Job |
 | --- | --- |
-| `scene.hpp/.cpp` | The only file that reads instances. Turns Workspace into `PartDraw` lists (opaque and transparent; unions and other operations carry their own mesh from `modeling::mesh_for`, cached in `MeshCache` until they change; NegateOperations are see-through red), finds the grid plane (top of the part named Baseplate), reads Lighting, and does click picking and focus bounds. Also the size rule for round shapes (`part_render_size`). |
+| `scene.hpp/.cpp` | The only file that reads instances. Turns Workspace into `PartDraw` lists (opaque and transparent; unions and other operations carry their own mesh from `modeling::mesh_for`, cached in `MeshCache` until they change, with simpler meshes for far-away unions by RenderFidelity; NegateOperations are see-through red), finds the grid plane (top of the part named Baseplate), reads Lighting, and does click picking and focus bounds. Also the size rule for round shapes (`part_render_size`). |
 | `render_scene.hpp/.cpp` | `RenderScene`: the Workspace's parts kept between frames. It follows the tree through ChildAdded, ChildRemoved and Changed and re-reads only the parts that changed (with `read_part` from `scene.cpp`). Parts are filed in `SpatialGrid`, a hash map of 64-stud cells, and `cull` tests whole cells against the camera frustum (`frustum.hpp`) and only tests single parts in cells across the edge. The editor draws the culled list and clicks against the full list. |
 | `frustum.hpp` | The six view planes from a view-projection matrix, and the box-against-frustum test. |
 | `shadows.hpp/.cpp` | Fits the sun's orthographic shadow view around the camera's view out to 250 studs, snapped to texels. The editor culls the render scene against it to get the casters (opaque parts with CastShadow on); the renderer draws them into a depth map and `part.frag` reads it with hardware comparison. Lighting.GlobalShadows turns it off. |
@@ -597,6 +597,7 @@ not look at CanQuery or CanTouch, so queries and drawing stay independent.
 | Add a script global | `engine/script/globals.cpp`, and its line in `api/globals.gbapi` |
 | Change how a part shape looks | `engine/geometry/primitives.cpp` (and the rules in `primitives.hpp`, which the renderer follows) |
 | Change what a union inherits or where it sits | `engine/modeling/solid_modeling.cpp` (`kCarriedOver`, `make_operation`) |
+| Change when far unions get simpler meshes (RenderFidelity) | `detail_for` and `detail_tolerance` in `engine/render/scene.cpp`; see `docs/design/0001-render-fidelity.md` |
 | Change how a material looks | its row in `engine/render/materials.cpp`; a new pattern also needs a branch in `shaders/part.frag` |
 | Draw a new part class | `shape_of` in `engine/render/scene.cpp` (and a mesh in `engine/geometry/primitives.cpp` if it is a new shape) |
 | Change how a tool's handles look or how big they are | `editor/tools/handles.cpp` (the sizes and colours at the top) |

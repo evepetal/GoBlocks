@@ -225,12 +225,18 @@ RebuildResult rebuild_operation_data(const Instance& operation, std::vector<std:
     return out;
 }
 
-std::optional<geometry::Mesh> mesh_for(const Instance& part) {
+std::optional<geometry::Mesh> mesh_for(const Instance& part, double tolerance) {
     if (is_operation(part)) {
         auto data = operation_data(part);
         if (!data) return std::nullopt;
         Solid local = data->solid.transformed({}, scale_since_made(part, *data));
         if (!local.is_valid()) return std::nullopt;
+        // Simplified at the current size, so the tolerance is in real studs.
+        // If simplifying ever left nothing, draw full detail instead.
+        if (tolerance > 0) {
+            Solid simple = local.simplified(tolerance);
+            if (simple.is_valid() && !simple.is_empty()) local = simple;
+        }
         std::optional<Color3> one_color;
         if (get<bool>(part, "UsePartColor")) one_color = get<Color3>(part, "Color");
         float angle = static_cast<float>(get<double>(part, "SmoothingAngle"));

@@ -31,11 +31,22 @@ panel (`editor/viewport.cpp`) feeds it input and shows what it draws.
 - How it fits together, and where to make common changes, is in
   `ARCHITECTURE.md` under "The renderer".
 
+## Level of detail (RenderFidelity)
+
+Unions far from the camera are drawn with simpler meshes: Full, Medium
+(0.25-stud tolerance) and Low (1 stud), picked by distance and
+RenderFidelity in `RenderScene::update()` from the point the editor sets
+with `set_detail_origin`. The rules and the reasons are in
+`docs/design/0001-render-fidelity.md`.
+
 ## Known costs
 
 - A union's mesh is rebuilt and uploaded again whenever its Size changes, so
   dragging a resize handle on a union rebuilds it every frame. Fine for the
   sizes people build today; revisit if large unions feel slow to resize.
+- A union's Medium and Low meshes are built on the main thread the first
+  time the camera moves far enough away, which can cost a few
+  milliseconds once for a large union.
 
 ## Design note: culling, instancing and CastShadow
 

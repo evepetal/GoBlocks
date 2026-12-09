@@ -54,6 +54,30 @@ struct PartDraw {
     std::shared_ptr<const geometry::Mesh> mesh;
 };
 
+// How much detail a union is drawn with (RenderFidelity). Each level below
+// Full merges away detail smaller than its tolerance (detail_tolerance).
+enum class Detail : int { Full = 0, Medium = 1, Low = 2 };
+constexpr int kDetailCount = 3;
+
+// The level for a part with the given RenderFidelity (Enum.RenderFidelity
+// value) whose box is distance studs from the camera, given the level it
+// has now. Automatic: Full under 250 studs, Medium to 500, Low beyond.
+// Precise: always Full. Performance: the Automatic distances halved (the
+// docs only say it "drops detail as needed"; see
+// docs/design/0001-render-fidelity.md). A part changes level only once it
+// is kDetailMargin studs past a boundary, so it does not flicker when the
+// camera sits on one.
+constexpr float kDetailMargin = 10;
+Detail detail_for(int32_t render_fidelity, float distance, Detail current);
+
+// How far, in studs, a level may move the surface: 0 for Full, 0.25 for
+// Medium, 1 for Low, but never more than a twentieth of the length of the
+// part's size, so small unions keep their shape.
+double detail_tolerance(Detail detail, Vec3 part_size);
+
+// Distance from point to the nearest point of the box lo..hi; 0 inside it.
+float distance_to_box(Vec3 point, Vec3 lo, Vec3 hi);
+
 // Keeps each solid-modelled part's mesh between frames, so it is only
 // rebuilt when something it depends on changes (Size, Color, UsePartColor,
 // SmoothingAngle, or the geometry itself). Parts with the same geometry
@@ -61,9 +85,13 @@ struct PartDraw {
 // the renderer uploads it once and draws all the copies in one instanced
 // draw. With collect_parts, entries for parts not seen in a frame are
 // dropped at the next one; RenderScene calls forget instead.
+// Each part keeps up to one mesh per Detail level, built the first time
+// that level is asked for. A level that comes out no smaller than the one
+// above it (nothing to simplify) is that same mesh, so it stays in the
+// same instanced draw.
 class MeshCache {
 public:
-    std::shared_ptr<const geometry::Mesh> get(const Instance& part);
+    std::shared_ptr<const geometry::Mesh> get(const Instance& part, Detail detail = Detail::Full);
     void end_frame();                    // forget parts not asked for since the last call
     void forget(const Instance* part);   // forget one part now
 
@@ -73,13 +101,15 @@ private:
         // The operation's geometry. Held, not just compared by address, so a freed
         // geometry's address cannot be reused by a new one and match by mistake.
         std::shared_ptr<const void> data;
-        std::shared_ptr<const geometry::Mesh> mesh;
+        std::array<std::shared_ptr<const geometry::Mesh>, kDetailCount> meshes;  // by Detail
+        std::array<bool, kDetailCount> built{};  // meshes[i] is current (it may be null: no geometry)
         bool used = false;
     };
+    void build(const Instance& part, Entry& e, int level);
     void prune_shared();  // drop shared_ slots whose mesh has gone
 
     std::map<const Instance*, Entry> entries_;
-    // Built meshes by (geometry, settings). Weak, so a mesh goes when the
+    // Built meshes by (geometry, settings and level). Weak, so a mesh goes when the
     // last part using it does. The geometry's address is safe as a key: a
     // live mesh here is held by an entry, which holds the geometry alive.
     std::map<std::pair<const void*, std::vector<float>>, std::weak_ptr<const geometry::Mesh>> shared_;
@@ -92,8 +122,8 @@ struct SceneParts {
 
 // Reads one instance into *out. Returns false, and draws nothing, for
 // anything that is not a BasePart and for fully transparent parts. With a
-// cache, a union gets its own mesh.
-bool read_part(const Instance& part, MeshCache* meshes, PartDraw* out);
+// cache, a union gets its own mesh, at the given level of detail.
+bool read_part(const Instance& part, MeshCache* meshes, PartDraw* out, Detail detail = Detail::Full);
 
 // The world-space box around a part as drawn (rotation included).
 void part_box(const PartDraw& d, Vec3* lo, Vec3* hi);
