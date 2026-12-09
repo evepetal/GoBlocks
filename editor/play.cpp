@@ -91,6 +91,7 @@ void Editor::start_play() {
     server_game_ = copy;
     remote_bus_ = std::make_unique<replication::RemoteBus>();
     server_scripts_ = std::make_unique<script::ScriptRunner>(copy, sink, script::VMLimits{}, script::Side::Server);
+    server_input_ = input::InputHost::install(server_scripts_->vm());
     // With one client, FireClient and FireAllClients both reach it.
     script::set_remote_sink(server_scripts_->vm(), script::RemoteSide::Server, [this](script::RemoteCall call) {
         remote_bus_->send_to_client(to_bus(std::move(call), nullptr));
@@ -109,7 +110,7 @@ void Editor::start_play() {
     // until the Avatar Settings panel lets the user choose.
     for (const auto& players : copy->children()) {
         if (!players->is_a("Players") || players->children().empty()) continue;
-        characters::spawn_character(*copy, *players->children().back(), characters::RigPreset::Jointed);
+        characters::spawn_character(*copy, *players->children().back());
     }
     following_ = false;
 
@@ -126,6 +127,8 @@ void Editor::start_play() {
         if (twin) client_player_ = twin->weak_from_this();
     }
     client_scripts_ = std::make_unique<script::ScriptRunner>(client, sink, script::VMLimits{}, script::Side::Client);
+    client_input_ = input::InputHost::install(client_scripts_->vm());
+    connect_play_gamepads();
     script::set_remote_sink(client_scripts_->vm(), script::RemoteSide::Client, [this](script::RemoteCall call) {
         // The server learns who sent it: the client's own player.
         remote_bus_->send_to_server(to_bus(std::move(call), client_player_.lock()));
@@ -157,8 +160,10 @@ void Editor::stop_play() {
     selection_.clear();
     // Scripts stop before their worlds go: the client first, then the server.
     client_scripts_.reset();
+    client_input_.reset();  // after its VM (engine/input/input.hpp)
     replicator_.reset();
     server_scripts_.reset();
+    server_input_.reset();
     remote_bus_.reset();
     physics_.reset();
     server_game_.reset();

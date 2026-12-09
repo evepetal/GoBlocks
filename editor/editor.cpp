@@ -32,6 +32,9 @@ bool Editor::init() {
         SDL_Log("GoBlocks: SDL_Init failed: %s", SDL_GetError());
         return false;
     }
+    // Gamepads are optional: without them (no udev in a sandbox) play
+    // input still has the keyboard and mouse.
+    if (!SDL_InitSubSystem(SDL_INIT_GAMEPAD)) SDL_Log("GoBlocks: no gamepad support: %s", SDL_GetError());
     start_ticks_ = SDL_GetTicks();
     const float scale = SDL_GetDisplayContentScale(SDL_GetPrimaryDisplay());
     window_ = SDL_CreateWindow("GoBlocks", int(1600 * scale), int(900 * scale),
@@ -64,6 +67,8 @@ bool Editor::init() {
         layout_path_ = (config_dir() / "layout.ini").string();
         first_layout_ = !std::filesystem::exists(layout_path_);
         io.IniFilename = layout_path_.c_str();
+        settings_path_ = config_dir() / "settings.ini";
+        settings_.load(settings_path_);
     }
     apply_theme(scale);
 
@@ -101,6 +106,10 @@ void Editor::shutdown() {
     ImGui::DestroyContext();
     selection_.clear();
     game_.reset();
+    for (SDL_Gamepad*& pad : gamepads_) {
+        if (pad) SDL_CloseGamepad(pad);
+        pad = nullptr;
+    }
     SDL_ReleaseWindowFromGPUDevice(device_, window_);
     SDL_DestroyGPUDevice(device_);
     SDL_DestroyWindow(window_);
@@ -119,6 +128,7 @@ void Editor::frame() {
         ImGui_ImplSDL3_ProcessEvent(&e);
         // Pick up plugins added or edited while the editor was in the background.
         if (e.type == SDL_EVENT_WINDOW_FOCUS_GAINED && plugins_) plugins_->rescan();
+        if (e.type >= SDL_EVENT_GAMEPAD_AXIS_MOTION && e.type <= SDL_EVENT_GAMEPAD_STEAM_HANDLE_UPDATED) gamepad_event(e);
         if (e.type == SDL_EVENT_QUIT ||
             (e.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED && e.window.windowID == SDL_GetWindowID(window_)))
             leave_place(Leave::Quit);
@@ -150,6 +160,7 @@ void Editor::frame() {
         if (io.KeyCtrl && !io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_S)) save();
         if (io.KeyCtrl && io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_S)) save_dialog();
         if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Q)) leave_place(Leave::Quit);
+        if (io.KeyAlt && !io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_S, false)) show_settings_ = true;
         if (io.KeyCtrl && !io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_Z)) undo();
         if (io.KeyCtrl && (ImGui::IsKeyPressed(ImGuiKey_Y) || (io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_Z)))) redo();
         if (io.KeyCtrl && !io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_G)) group_selection();
@@ -200,6 +211,8 @@ void Editor::frame() {
     if (show_demo_) ImGui::ShowDemoWindow(&show_demo_);
     draw_unsaved_prompt();
     draw_plugin_manager();
+    draw_settings();
+    draw_avatar_settings();
     if (show_about_) {
         ImGui::OpenPopup("About GoBlocks");
         show_about_ = false;

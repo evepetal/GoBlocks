@@ -17,6 +17,8 @@ layers, and each layer only uses the layers below it:
   │
  editor              the window: panels, ribbon, Move/Scale/Rotate tools, 3D view
   │
+  ├── engine/input       UserInputService and ContextActionService in Play
+  │        │  uses script
   ├── engine/plugins     Studio plugins: plugin global, toolbars, Selection, ChangeHistoryService
   │        │  uses history and script
   ├── engine/script      Luau: sandboxed VM, task scheduler, instance API, data types
@@ -152,6 +154,13 @@ what a class has, read its `.gbapi` entry, or run
 - **Tree events**: `set_parent` fires `child_removed()` on the old parent
   and `child_added()` on the new one after the tree is updated, then the
   child's own Changed("Parent"). These back ChildAdded and ChildRemoved.
+  Then `descendant_removing()` and `descendant_added()` fire on every old
+  or new ancestor for the child and its subtree (DescendantRemoving fires
+  after the move, unlike the reference engine; note 0019).
+- **Tags** (`tags.cpp`): `add_tag`, `remove_tag`, `has_tag`, `tags()`,
+  kept one per line in the hidden `Tags` property, so files, Clone and
+  undo carry them. A tag change fires `tag_changed_below()` on the
+  instance and each ancestor, which CollectionService watches at the root.
 - **Attributes** (`attributes.cpp`): `set_attribute`, `get_attribute`,
   `attributes()` (sorted by name), `attribute_changed()` and
   `attribute_changed_signal(name)`. Names are 1–100 letters, digits or
@@ -240,6 +249,9 @@ How it fits together:
   scripts have run, delivers them into the other world's VM with
   `deliver_remote`, with instances swapped for their twins
   (`docs/design/0010-server-and-client-worlds.md`).
+- **CollectionService.** `collection_service.cpp` binds the service's
+  tag methods and per-tag added/removed signals, fed by the place root's
+  descendant and tag signals (`docs/design/0019-wider-services.md`).
 - **RunService.** `run_service.cpp` gives RunService its events and
   methods. A played frame goes: client `pre_render` (BindToRenderStep
   functions by priority, then PreRender/RenderStepped), server
@@ -578,6 +590,8 @@ Jolt is linked privately; no header outside this folder includes it.
 | `toolbar.cpp` | Menu bar, ribbon tabs and buttons, command bar (runs Luau on the open place, or on the world shown during Play), status bar. |
 | `explorer.cpp` | Explorer panel: the instance tree, search, Shift-click ranges, drag the selection to reparent, open to a selected row. |
 | `properties.cpp` | Properties panel: one widget per value type, grouped by category. With several objects selected, the shared properties, edited on all at once. |
+| `settings_dialog.cpp` | The Settings window (File > Settings, Alt+S): page list, search, categories of rows, Reset all. Also writes `settings.ini` after a change. The store itself (definitions, limits, file format) is `editor/settings`; design note 0015. |
+| `avatar.cpp` | Avatar Settings window: the place's player character (`StarterPlayer.CharacterRig`: Blocky, Jointed or Custom) and the custom rig, a Model named StarterCharacter in StarterPlayer. |
 | `toolbox.cpp` | Toolbox panel: parts, materials and My Models (saved `.gbm` files); local only, no online store. |
 | `output.cpp` | Output panel: the log with filters. |
 | `profiler.cpp` | Profiler panel (View > Profiler, Ctrl+Alt+F6): a frame-time graph of recent frames (click a bar to inspect it), a timeline of that frame's zones, and per-zone totals. Data comes from `engine/profile`. |
@@ -598,7 +612,7 @@ actions to change it.
 
 ## The transform tools (`editor/tools`)
 
-The Select, Move, Scale and Rotate tools, built as plain C++ so tests can
+The Select, Move, Scale, Rotate and Transform tools (Transform shows the Move arrows and the Rotate rings together, and follows the Move/Rotate axis rule below), built as plain C++ so tests can
 drive them with a scripted pointer (`tests/test_tools.cpp`).
 
 | File | Job |
@@ -722,6 +736,19 @@ mouse wheel scrolls ScrollingFrames (`scroll_at`). Button and text input
 come next. Design: `docs/design/0009-gui-objects.md`, layouts
 `docs/design/0014-gui-layouts.md`.
 
+## Player input (`engine/input`)
+
+While playing, the editor (`editor/play_input.cpp`) turns the keys and
+mouse over the 3D view, and SDL gamepads, into `Enum.KeyCode` and
+`Enum.UserInputType` numbers and reports them to the client world's
+`InputHost`. The host keeps what is held, updates one reused `InputObject`
+per key, button or stick, calls the ContextActionService actions bound to
+that input (highest priority first, until one does not pass), then fires
+UserInputService's InputBegan, InputChanged or InputEnded. The server
+world has a host too, never fed, so its scripts can call the methods.
+Keys reach scripts only while the 3D view has focus and no text field is
+being typed in. Design: `docs/design/0016-player-input.md`.
+
 ## Where to make common changes
 
 | I want to… | Change |
@@ -730,6 +757,7 @@ come next. Design: `docs/design/0009-gui-objects.md`, layouts
 | Read a Roblox property saved under another name | a row in `kAliases` in `engine/formats/roblox_xml.cpp` |
 | Change how a value is written in files | `engine/formats/value_text.cpp` and `docs/file-format.md`; bump the format version only if old readers would misread it |
 | Add optional data to native files | a new feature name in `kKnownFeatures` (`native_xml.cpp`) and the spec |
+| Add or change an editor setting | `editor/settings/settings.cpp` (the list), then read it with `settings_.number(id)` where it takes effect |
 | Add a ribbon button | `toolbar.cpp` (`draw_ribbon`) and an icon line in `assets/icons/icons.map` |
 | Add a panel | a new `editor/<panel>.cpp`, a `draw_<panel>` method in `editor.hpp`, a call in `Editor::frame`, a dock slot in `default_layout`, and the file in `CMakeLists.txt` |
 | Change colours or spacing | `editor/style.hpp` and `style.cpp` |

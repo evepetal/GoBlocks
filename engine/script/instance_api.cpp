@@ -235,6 +235,36 @@ int m_clone(lua_State* L) {
     return 1;
 }
 
+// ---- tags (also reached through CollectionService)
+
+int m_add_tag(lua_State* L) {
+    auto self = check_shared(L, 1);
+    const char* tag = luaL_checkstring(L, 2);
+    guarded(L, [&] { self->add_tag(tag); });
+    return 0;
+}
+int m_remove_tag(lua_State* L) {
+    auto self = check_shared(L, 1);
+    const char* tag = luaL_checkstring(L, 2);
+    guarded(L, [&] { self->remove_tag(tag); });
+    return 0;
+}
+int m_has_tag(lua_State* L) {
+    auto self = check_shared(L, 1);
+    lua_pushboolean(L, self->has_tag(luaL_checkstring(L, 2)));
+    return 1;
+}
+int m_get_tags(lua_State* L) {
+    auto self = check_shared(L, 1);
+    std::vector<std::string> tags = self->tags();
+    lua_createtable(L, int(tags.size()), 0);
+    for (size_t i = 0; i < tags.size(); ++i) {
+        lua_pushlstring(L, tags[i].data(), tags[i].size());
+        lua_rawseti(L, -2, int(i + 1));
+    }
+    return 1;
+}
+
 // ---- attributes and change signals
 
 int m_get_attribute(lua_State* L) {
@@ -333,6 +363,7 @@ const luaL_Reg kInstanceMethods[] = {
     {"Clone", m_clone}, {"clone", m_clone},
     {"GetAttribute", m_get_attribute}, {"SetAttribute", m_set_attribute},
     {"GetAttributes", m_get_attributes},
+    {"AddTag", m_add_tag}, {"RemoveTag", m_remove_tag}, {"HasTag", m_has_tag}, {"GetTags", m_get_tags},
     {"GetPropertyChangedSignal", m_get_property_changed_signal},
     {"GetAttributeChangedSignal", m_get_attribute_changed_signal},
     {nullptr, nullptr}};

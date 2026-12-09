@@ -11,6 +11,8 @@
 //   Move    an arrow out of each of the box's six faces
 //   Scale   a ball out of each of the six faces
 //   Rotate  a ring around each of the three axes
+//   Transform  both at once: the Move arrows and the Rotate rings. Only a
+//              tool uses it; every handle on screen is a Move or Rotate one.
 #pragma once
 
 #include <cstdint>
@@ -56,7 +58,7 @@ struct ViewInfo {
     float stud_per_pixel(Vec3 world) const;
 };
 
-enum class HandleKind { None, Move, Scale, Rotate };
+enum class HandleKind { None, Move, Scale, Rotate, Transform };
 
 struct Handle {
     HandleKind kind = HandleKind::None;

@@ -31,6 +31,7 @@ namespace goblocks::script {
 
 struct RemoteState;      // remotes.cpp
 struct RunServiceState;  // run_service.cpp
+struct CollectionState;  // collection_service.cpp
 
 // Which world a VM plays in Play (docs/design/0010-server-and-client-worlds.md).
 // Both: one world plays both sides (tests).
@@ -160,6 +161,7 @@ public:
     // signals. Made by remotes.cpp on first use.
     std::shared_ptr<RemoteState>& remote_state() { return remote_state_; }
     std::shared_ptr<RunServiceState>& run_service_state() { return run_service_state_; }
+    std::shared_ptr<CollectionState>& collection_state() { return collection_state_; }
 
     // Whether this VM runs a playing place, and for which side. A VM that
     // is not playing is the edit-mode command bar or a plugin. RunService's
@@ -207,6 +209,7 @@ private:
     std::shared_ptr<datastore::LocalStore> data_stores_;
     std::shared_ptr<RemoteState> remote_state_;
     std::shared_ptr<RunServiceState> run_service_state_;
+    std::shared_ptr<CollectionState> collection_state_;
     bool playing_ = false;
     Side side_ = Side::Both;
     int event_depth_ = 0;

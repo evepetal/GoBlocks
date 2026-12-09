@@ -35,6 +35,8 @@ void Editor::draw_menu_bar() {
         if (ImGui::MenuItem("Save", "Ctrl+S")) save();
         if (ImGui::MenuItem("Save As...", "Ctrl+Shift+S")) save_dialog();
         ImGui::Separator();
+        if (ImGui::MenuItem("Settings...", "Alt+S")) show_settings_ = true;
+        ImGui::Separator();
         if (ImGui::MenuItem("Quit", "Ctrl+Q")) leave_place(Leave::Quit);
         ImGui::EndMenu();
     }
@@ -241,7 +243,7 @@ void Editor::draw_ribbon() {
             if (ribbon_button("home.anchor", "Anchor", false, has_sel)) toggle_on_selection("Anchored");
             break;
         case 2:  // Avatar
-            if (ribbon_button("avatar.settings", "Settings")) later("Avatar settings", "a release after 0.1");
+            if (ribbon_button("avatar.settings", "Settings")) show_avatar_ = true;
             if (ribbon_button("home.character", "Character")) later("Characters", "M3");
             if (ribbon_button("avatar.setup", "Setup")) later("Rig setup", "a release after 0.1");
             divider();
