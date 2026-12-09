@@ -195,8 +195,8 @@ if(GOBLOCKS_BUILD_EDITOR)
         editor/editor.cpp editor/actions.cpp editor/toolbar.cpp editor/style.cpp editor/icons.cpp
         editor/explorer.cpp editor/properties.cpp editor/toolbox.cpp editor/output.cpp editor/viewport.cpp
         editor/transform_tools.cpp editor/tools/overlay_imgui.cpp
-        editor/self_test.cpp editor/files.cpp editor/modeling.cpp)
-    target_link_libraries(goblocks_editor PUBLIC goblocks_core goblocks_history goblocks_formats goblocks_modeling goblocks_renderer goblocks_tools goblocks_script imgui nanosvg Luau.VM Luau.Compiler)
+        editor/self_test.cpp editor/files.cpp editor/modeling.cpp editor/play.cpp)
+    target_link_libraries(goblocks_editor PUBLIC goblocks_core goblocks_history goblocks_formats goblocks_modeling goblocks_renderer goblocks_tools goblocks_script imgui nanosvg Luau.VM Luau.Compiler goblocks_physics)
     target_compile_definitions(goblocks_editor PRIVATE
         GOBLOCKS_VERSION="${PROJECT_VERSION}" GOBLOCKS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
     if(NOT MSVC)

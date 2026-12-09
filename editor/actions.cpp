@@ -51,6 +51,7 @@ void Editor::checkpoint(const std::string& step) {
 }
 
 void Editor::undo() {
+    if (playing()) return;  // the undo list belongs to the edit place, not the play copy
     checkpoint(pending_step_);  // a half-finished edit becomes its own step first
     const std::string name = history_->can_undo().value_or("");
     if (history_->undo()) log(LogLine::Info, "Undid " + (name.empty() ? std::string("Edit") : name) + ".");
@@ -58,6 +59,7 @@ void Editor::undo() {
 }
 
 void Editor::redo() {
+    if (playing()) return;
     const std::string name = history_->can_redo().value_or("");
     if (history_->redo()) log(LogLine::Info, "Redid " + (name.empty() ? std::string("Edit") : name) + ".");
     prune_selection();

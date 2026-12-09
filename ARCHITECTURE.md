@@ -423,6 +423,7 @@ Jolt is linked privately; no header outside this folder includes it.
 | `properties.cpp` | Properties panel: one widget per value type, grouped by category. |
 | `toolbox.cpp` | Toolbox panel: local parts and materials only (no online store). |
 | `output.cpp` | Output panel: the log with filters. |
+| `play.cpp` | Play, Pause and Stop (also F5 and Shift+F5). Play copies the place with `Instance::clone` (references inside it move to the copies), swaps it in as `game_`, and runs `engine/physics` on it; Stop throws the copy away, so nothing done while playing reaches the place being edited. Undo and redo are off while playing; Save writes the edit place, and opening or starting a place stops play. |
 | `viewport.cpp` | The Viewport panel: shows the renderer's texture, turns mouse and keys into camera moves, clicks into selection, and records the 3D pass each frame. |
 | `transform_tools.cpp` | Connects `editor/tools` to the editor: fills a `ToolFrame` from Dear ImGui input, applies a requested selection, draws the overlay. Called first in `viewport_input`, so a tool that takes the mouse blocks camera drags and clicks. |
 | `self_test.cpp` | `goblocks --editor-test`: opens the real editor offscreen, draws frames, runs the main actions and checks every panel drew. CTest runs it as `editor_headless`; CI runs it on software Vulkan (lavapipe) and fails if it cannot start. |
@@ -430,7 +431,8 @@ Jolt is linked privately; no header outside this folder includes it.
 | `icons.hpp/.cpp` | Loads `icons.map`, rasterises Lucide SVGs with NanoSVG and uploads them as GPU textures. |
 | `paths.hpp` | Where bundled data (`share/goblocks` or the source tree's `assets/`) and user settings (the layout file) live. |
 
-Each frame: SDL events → Dear ImGui new frame → bars → dock space →
+Each frame: SDL events → Dear ImGui new frame → play step (physics, while
+playing) → bars → dock space →
 panels (the Viewport reads the scene and sizes the 3D texture) → the 3D
 pass into that texture → the UI pass into the swapchain. Panels read the place directly and call
 actions to change it.

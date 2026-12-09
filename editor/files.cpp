@@ -40,6 +40,7 @@ const SDL_DialogFileFilter kSaveFilters[] = {{"GoBlocks place", "gbp"}, {"GoBloc
 }  // namespace
 
 void Editor::set_place(std::shared_ptr<Instance> place, std::filesystem::path path) {
+    stop_play();  // a new or opened place replaces the one being played
     tools_.cancel();  // a drag in progress belongs to the old place's history
     selection_.clear();
     history_.reset();
@@ -150,7 +151,8 @@ bool Editor::save_place(std::filesystem::path path) {
     if (path.extension().empty()) path.replace_extension(".gbp");
     std::vector<std::string> warnings;
     try {
-        Instance* roots[] = {game_.get()};
+        // While playing, game_ is the throwaway copy; save the real place.
+        Instance* roots[] = {playing() ? edit_game_.get() : game_.get()};
         formats::save_file(path, roots, &warnings);
     } catch (const formats::FormatError& e) {
         log(LogLine::Error, "Could not save " + path.filename().string() + ": " + e.message);

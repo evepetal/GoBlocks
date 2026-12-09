@@ -7,6 +7,7 @@
 //   toolbar.cpp     menu bar, ribbon, command bar, status bar
 //   explorer.cpp, properties.cpp, toolbox.cpp, output.cpp
 //                   one panel each
+//   play.cpp        Play, Pause and Stop: physics on a copy of the place
 //   viewport.cpp    the 3D view: camera input, clicking, and handing the
 //                   scene to the renderer (engine/render)
 //   style.hpp/.cpp  colours, theme and shared UI helpers
@@ -25,6 +26,7 @@
 #include "engine/render/camera.hpp"
 #include "engine/render/renderer.hpp"
 #include "engine/history/history.hpp"
+#include "engine/physics/physics_world.hpp"
 #include "icons.hpp"
 #include "tools/tool_controller.hpp"
 
@@ -139,6 +141,18 @@ private:
     std::unique_ptr<History> history_;
     std::string pending_step_ = "Edit";  // name for edits not yet in a step
     std::vector<Instance*> selection_;
+
+    // ---- Play mode (play.cpp) ----
+    // While playing, game_ is a throwaway copy of the place and edit_game_
+    // holds the place being edited; Stop swaps them back.
+    void start_play();   // Play, or resume when paused
+    void pause_play();   // toggles pause
+    void stop_play();
+    void step_play(double dt);  // once per frame, before the bars are drawn
+    bool playing() const { return physics_ != nullptr; }
+    std::shared_ptr<Instance> edit_game_;
+    std::unique_ptr<physics::PhysicsWorld> physics_;  // only while playing
+    bool play_paused_ = false;
 
     // Panel visibility.
     bool show_explorer_ = true, show_properties_ = true, show_toolbox_ = true,

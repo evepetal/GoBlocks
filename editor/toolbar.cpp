@@ -68,7 +68,7 @@ void Editor::draw_menu_bar() {
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("Test")) {
-        if (ImGui::MenuItem("Play", "F5")) later("Play mode", "M3");
+        if (ImGui::MenuItem("Play", "F5")) start_play();
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("Window")) {
@@ -125,13 +125,13 @@ void Editor::draw_ribbon() {
     }
     // Row 1: play controls on the left, tabs centred.
     if (icon_button("play", "play.start", "Play", kAccentHover))
-        later("Play mode", "M3");
+        start_play();
     ImGui::SameLine();
     if (icon_button("pause", "play.pause", "Pause", kText))
-        later("Play mode", "M3");
+        pause_play();
     ImGui::SameLine();
     if (icon_button("stop", "play.stop", "Stop", kError))
-        later("Play mode", "M3");
+        stop_play();
     static const char* tabs[] = {"Home", "Model", "Avatar", "UI", "Script", "Plugins"};
     float tabs_w = 0;
     for (const char* t : tabs) tabs_w += ImGui::CalcTextSize(t).x + 28;

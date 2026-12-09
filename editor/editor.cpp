@@ -148,6 +148,7 @@ void Editor::frame() {
         if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_L, false)) tool_local_ = !tool_local_;
     }
 
+    step_play(io.DeltaTime);  // physics before anything draws this frame's place
     draw_menu_bar();
     draw_ribbon();
     draw_status_bar();  // outermost: the very bottom row
