@@ -11,6 +11,7 @@ tested on its own.
 | `reflection.hpp/.cpp` | Looking up classes, properties, enums and script globals. The tables come from `api/*.gbapi` (see below). |
 | `instance.hpp/.cpp` | `Instance`: a node of the tree, its properties, parent and children, and its change events. |
 | `attributes.cpp` | Custom attributes on instances. |
+| `clone.cpp` | `Instance::clone`: copying a subtree, as Clone() does. |
 | `signal.hpp` | `Signal` and `Connection`: the event type behind Changed, ChildAdded and friends. |
 | `error.hpp` | `Error`, the base of every exception the engine throws. |
 

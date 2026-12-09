@@ -1,96 +1,99 @@
 # GoBlocks architecture
 
 This is the map of the code: what each part does, how the parts connect, and
-where to make a given kind of change. Keep it current: a change that adds,
+where to make a given kind of change. It is written so that a person can
+find their way around, change things and check the code without any tools
+beyond an editor, a terminal and CMake. Keep it current: a change that adds,
 moves or removes a module updates this file in the same commit.
 
-## The big picture
+## The modules
+
+GoBlocks is split into modules. A module is one folder of C++ with one job,
+its own `README.md`, and a written list of what it may use. They sit in
+layers, and each layer only uses the layers below it:
 
 ```
-api/*.gbapi ──(tools/gen_api.py, at build time)──> reflection.gen.hpp + api.json
-                                                          │
-engine/core   Value · Reflection · Instance  <────────────┘
-     │            the object model: a tree of instances whose
-     │            properties come from the generated tables
-     ├──────> engine/history   History: undo and redo, fed by the
-     │                         object model's change signals
-     ├──────> engine/plugins   PluginHost, Plugin, Selection,
-     │                         ChangeHistoryService (uses engine/history)
-     ├──────> engine/physics   PhysicsWorld: parts and welds simulated
-     │                         with Jolt, also fed by change signals
-     ├──────> engine/formats   open and save place and model files
-     │                         (native .gbpx/.gbmx, Roblox XML import)
-     ▼
-engine/render scene reading, part meshes, materials, camera
-     │            (plain C++), and the SDL GPU renderer that
-     │            draws sky, parts and the stud grid
-     ▼
-engine/geometry   Mesh · part shapes · Solid (booleans via Manifold)
-     │            plain geometry: no instances, no GPU
-     ▼
-engine/modeling   Union · Intersect · Negate · Separate on instances
-     │            builds operation parts; the caller edits the tree
-     ▼
-engine/script ScriptVM · TaskScheduler · bindings (uses Luau)
-     │            runs Luau scripts against the object model
-     ▼
-editor/       Editor (SDL3 window + GPU, Dear ImGui panels)
-     │            shows and edits one place: a DataModel tree
-     ▼
-app/main.cpp  goblocks executable: no arguments opens the editor,
-              flags print what the API database contains or
-              check and convert files
+ app                 the goblocks executable: picks the editor or a command-line job
+  │
+ editor              the window: panels, ribbon, Move/Scale/Rotate tools, 3D view
+  │
+  ├── engine/plugins     Studio plugins: plugin global, toolbars, Selection, ChangeHistoryService
+  │        │  uses history and script
+  ├── engine/script      Luau: sandboxed VM, task scheduler, instance API, data types
+  ├── engine/history     undo and redo
+  ├── engine/formats     open and save place and model files
+  ├── engine/render      draws the place on the GPU (only renderer.* touches the GPU)
+  ├── engine/physics     Jolt physics, only during Play and only on unanchored parts
+  ├── engine/modeling    Union, Intersect, Negate, Separate on parts
+  │        │  render, physics and modeling all use geometry
+  ├── engine/geometry    shapes as triangle meshes, and booleans on solids
+  │
+ engine/core         the object model: values, classes, instances, signals
+  ▲
+ api/*.gbapi         every class, property and enum, as plain text
 ```
 
-Dependencies point one way only: `editor` uses `engine`, `engine` never
-includes anything from `editor`, `engine/script` uses `engine/core` (never
-the reverse), and `engine/core` uses no third-party
-library. Inside the engine, `geometry` uses only `core/value.hpp`, and only
-`geometry/solid.cpp` includes Manifold. Within `engine/render`, only `renderer.*` touches SDL; the rest is
-plain C++ that tests can run without a GPU. That keeps the engine usable without a window (tests, a future
-player, command-line tools).
+The rules, in plain words:
 
-## Module rules
+1. **Downward only.** Nothing in `engine/` includes anything from `editor/`
+   or `app/`, so the engine runs without a window (tests, command-line
+   tools, a future player).
+2. **`engine/core` uses nothing.** No other module and no third-party
+   library, so the object model can be read and tested on its own.
+3. **Each third-party library stays in the modules that need it.** Jolt only
+   in `engine/physics`, Manifold only in `engine/geometry` (and there only
+   in `solid.cpp`), Luau in `script` and `plugins`, SDL in
+   `render` and `editor`, LZ4 and Zstandard only in `formats`, Dear ImGui
+   and NanoSVG only in `editor`.
+4. **Modules talk through their headers.** A module may include another
+   module's headers only if its `uses` line in `modules.txt` names that
+   module.
 
-`modules.txt` lists every module, what it is for, which other modules and
-third-party libraries it may include, and which tests check it. It is the
-written-down version of the paragraph above, in a form a script can check:
-`python3 tools/modules.py check` reads every `#include` and fails on one
-that crosses a boundary the file does not allow. CI runs it first on every
-pull request. To add a dependency, add it to the module's `uses` line and
-say why in the pull request; the reviewer checks that line like code.
+`modules.txt` is the exact form of these rules: one block per module with
+what it is for, what it uses, which libraries it includes and which tests
+check it. `python3 tools/modules.py check` reads every `#include` in the
+code and fails, naming the file and line, if one breaks a rule. CI runs it
+first on every pull request. To add a dependency, add it to the module's
+`uses` line and say why in the pull request; the reviewer checks that line
+like code.
 
-Each module folder has a `README.md`: what the module does, its files, and
-the rules that apply to it. Read that before changing a module.
+Every module folder has a `README.md` with its files, where to start
+reading, and the rules that apply to it; the check fails without one. Read
+it before changing a module. The sections further down this file explain
+how each module behaves in more depth.
 
-Big changes start with a one-page design note in `docs/design/` (see the
-README there for when one is needed), reviewed before the code.
+Big changes start with a one-page design note in `docs/design/` (its README
+says when one is needed), reviewed before the code.
 
-## Folders
+## Checking the code by hand
+
+Everything CI does can be run from a terminal, in this order:
+
+```
+python3 tools/modules.py check                  # module rules
+cmake -S . -B build -G Ninja                    # configure (fetches pinned libraries)
+cmake --build build                             # build
+ctest --test-dir build --output-on-failure      # every test
+```
+
+Nothing is hidden in generated code except the class tables:
+`tools/gen_api.py` turns `api/*.gbapi` into `reflection.gen.hpp` in the
+build folder. To see what a class has, read its `.gbapi` entry, or run
+`./build/goblocks --class Part`.
+
+## Other folders
 
 | Folder | Job | Read first |
 | --- | --- | --- |
 | `api/` | The class database: every class, property, enum and script global, in a small text format. The single source of truth for what exists. | `classes.gbapi` |
-| `modules.txt` | The module rules: which module may include which, and which tests check each one. | the comment at its top |
-| `tools/` | Build-time scripts. `gen_api.py` checks the database and writes the C++ tables; `fetch_icons.py` vendors and checks icons; `modules.py` checks `modules.txt` and picks the tests a pull request needs. | `gen_api.py` docstring |
-| `engine/core/` | The object model. `value.*` (property value types and comparing them), `signal.hpp` (event handlers), `reflection.*` (look up classes, properties, enums, globals), `error.hpp` (`Error`, the std::runtime_error base of every engine error), `instance.*` (the tree of objects), `attributes.cpp` (custom data on instances), `clone.cpp` (`Instance::clone`), `brickcolor.*` (the named colour palette and nearest-colour lookup), `instance_id.*` (stable IDs), `preserved.hpp` (file data kept for saving back). | `instance.hpp` |
-| `engine/render/` | The 3D view: reads Workspace into draw lists, builds the five part shapes, the material looks, the viewport camera, and draws it all with the SDL GPU API. | `scene.hpp`, then `renderer.hpp` |
-| `engine/geometry/` | Geometry with no instances or GPU in it. `mesh.hpp` (the triangle mesh the renderer draws), `primitives.*` (Block, Ball, Cylinder, Wedge, CornerWedge meshes), `solid.*` (closed solids and booleans, wrapping Manifold), `cframe_math.hpp`. | `solid.hpp` |
-| `engine/modeling/` | Solid modelling on instances: `solid_modeling.*` (Union, Intersect, Negate, Separate, the mesh for any part) and `operation_data.*` (each operation's stored geometry and source parts). | `solid_modeling.hpp` |
-| `engine/script/` | Luau scripting: the sandboxed VM, the task scheduler, and everything scripts can see (Instance, Enum, data types, globals). | `script_vm.hpp` |
-| `engine/physics/` | Rigid-body physics on Jolt (`PhysicsWorld`): assemblies, mass, Anchored, CanCollide, welds, the simulation step. Jolt stays inside this folder. | `physics_world.hpp` |
-| `engine/history/` | Undo and redo for one place (`History`): records property, attribute and parent changes, groups them into steps with waypoints or recordings. | `history.hpp` |
-| `engine/formats/` | Place and model files: the native binary and XML formats, Roblox binary and XML import, and the import report. Specified in `docs/file-format.md`. | `files.hpp` |
-| `docs/` | Specifications: `file-format.md` (every format GoBlocks reads or writes). `design/`: one-page design notes for big features, and the template. `ci-runner.md`: the CI machine. | `design/README.md` |
-| `editor/tools/` | The Move, Scale and Rotate tools: handle layout and hit testing, drags with snapping, undo recordings. Plain C++, tested without a window. | `tool_controller.hpp` |
-| `engine/plugins/` | Local plugins and the Studio services they use: `plugin_host.*` (find, load, reload, disable plugins), `plugin.*` (the `plugin` global, toolbars, buttons, actions), `settings.*` (GetSetting/SetSetting and their JSON files), `selection.*` (the Selection service), `change_history.*` (ChangeHistoryService per plugin). | `plugin_host.hpp` |
-| `editor/` | The editor window. One `Editor` class whose methods are split by job, one file each (below). | `editor.hpp` |
-| `app/` | `main.cpp`, the `goblocks` executable. | |
-| `tests/` | Tests run by CTest. `tests/luau/*.luau` are script tests, one fresh VM each. | `test_script.cpp` header |
+| `modules.txt` | The module rules (above). | the comment at its top |
+| `tools/` | Scripts. `gen_api.py` checks the database and writes the C++ tables; `fetch_icons.py` vendors and checks icons; `modules.py` checks `modules.txt` and picks the tests a pull request needs. | each script's opening comment |
+| `tests/` | Tests run by CTest, one `test_<name>.cpp` per test. `tests/luau/*.luau` are script tests, one fresh VM each. | `test_script.cpp` header |
+| `docs/` | `file-format.md` (every format GoBlocks reads or writes), `design/` (design notes and the template), `ci-runner.md` (the CI machine). | `design/README.md` |
 | `assets/` | Data shipped with the app: `icons/icons.map` (editor action → Lucide icon) and the vendored Lucide SVGs. | |
-| `cmake/` | `Dependencies.cmake`: the pinned libraries the editor needs; `Manifold.cmake`: the mesh boolean library the engine needs. `FormatDependencies.cmake`: LZ4 and Zstandard for the file formats. `Shaders.cmake`: compiles GLSL to SPIR-V headers at build time. `BuildSpeed.cmake`: optional unity builds, precompiled headers and the mold linker, all off by default. | |
+| `cmake/` | `Dependencies.cmake`, `Manifold.cmake`, `Jolt.cmake`, `Luau.cmake`, `FormatDependencies.cmake` (LZ4 and Zstandard): the pinned libraries and how they are built. `Shaders.cmake`: GLSL to SPIR-V at build time. `BuildSpeed.cmake`: optional unity builds, precompiled headers and the mold linker, all off by default. | |
 | `packaging/` | Desktop file, app icon, metainfo and the Flatpak manifest. | |
-| `.github/workflows/` | CI: build and test with sanitizers, build the Flatpak, publish releases. Linux jobs run on a self-hosted runner (see `docs/ci-runner.md`). | `build.yml` |
+| `.github/workflows/` | CI: the module check, build and test with sanitizers, the Flatpak, releases. Linux jobs run on a self-hosted runner (`docs/ci-runner.md`). | `build.yml` |
 
 ## The object model (`engine/core`)
 
@@ -588,7 +591,7 @@ not look at CanQuery or CanTouch, so queries and drawing stay independent.
 
 Later milestones add folders here as they land: play mode (M3, on top of
 `engine/script`; physics is already in `engine/physics`) and the Luau side
-of plugins (M5). Each gets its own folder under `engine/` and a row in the
-tables above. Solid modelling (M4) is in `engine/geometry` and
+of plugins (M5). Each gets its own folder under `engine/`, a block in `modules.txt`, a
+`README.md` and a line in the module map above. Solid modelling (M4) is in `engine/geometry` and
 `engine/modeling`; the Model tab buttons that call it are still to be
 added in `editor/actions.cpp`.

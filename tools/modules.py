@@ -200,16 +200,13 @@ def check_file(path, owner, uses, allowed_libraries, modules, libraries, problem
 def check():
     modules, libraries = read_rules()
     problems = unlisted_code_folders(modules)
-    # Warnings are printed but do not fail the check. A missing README is a
-    # warning until every module has one (the per-module split adds them);
-    # then it moves to problems.
-    warnings = []
+    warnings = []  # printed, but do not fail the check
     checked = 0
     for module in modules.values():
         if not os.path.isdir(os.path.join(ROOT, module.folder)):
             continue  # listed ahead of time; its code has not landed yet
         if not os.path.isfile(os.path.join(ROOT, module.folder, "README.md")):
-            warnings.append(f"warning: {module.folder}: has no README.md saying what the module does and how to change it.")
+            problems.append(f"{module.folder}: has no README.md saying what the module does and how to change it.")
         for path in cpp_files_under(module.folder):
             if module_of(path, modules) != module.folder:
                 continue  # belongs to a more specific module, checked there

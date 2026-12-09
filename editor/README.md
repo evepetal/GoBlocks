@@ -14,7 +14,7 @@ find its `actions.cpp` call.
 
 ## Rules
 
-- May use every engine module, plus SDL3, Dear ImGui, NanoSVG and Luau
+- May use every engine module, plus SDL3, Dear ImGui and NanoSVG
   (`modules.txt`). No engine module may include anything from here.
 - Looks: colours and spacing live in `style.hpp/.cpp`; icons are Lucide,
   mapped in `assets/icons/icons.map`.
