@@ -36,6 +36,13 @@ FetchContent_Declare(nanosvg
 
 FetchContent_MakeAvailable(SDL3 imgui nanosvg)
 
+# Luau 0.749's Bytecode library reads FFlag::DebugLuauUserDefinedClasses,
+# which is defined in Luau.Ast, but does not link Ast. Normally nothing pulls
+# BytecodeBuilder in, but a static link can still extract it (in a Debug
+# build it carries copies of std::string members other libraries need), and
+# then the flag is missing. Declaring the dependency fixes the link order.
+target_link_libraries(Luau.Bytecode PUBLIC Luau.Ast)
+
 add_library(imgui STATIC
     ${imgui_SOURCE_DIR}/imgui.cpp
     ${imgui_SOURCE_DIR}/imgui_draw.cpp

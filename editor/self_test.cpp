@@ -85,6 +85,55 @@ int Editor::run_self_test() {
     undo();
     check(extra && extra->parent() == ws, "undo camera delete");
 
+    // Solid modelling: two overlapping parts become one union, which
+    // separates back into two parts; each is one undo step.
+    {
+        const int before = count_parts(ws);
+        insert_part(1);
+        Instance* a = selection_.front();
+        insert_part(1);
+        Instance* b = selection_.front();
+        CFrame at;
+        at.pos = Vector3{1, 4, 0};
+        b->set("CFrame", at);
+        checkpoint("Move");
+        selection_ = {a, b};
+        combine_selection(false);
+        frame();
+        check(selection_.size() == 1 && selection_[0]->is_a("UnionOperation") && selection_[0]->parent() == ws,
+              "union two parts");
+        check(count_parts(ws) == before + 1, "union replaces its parts");
+        separate_selection();
+        frame();
+        check(selection_.size() == 2 && count_parts(ws) == before + 2, "separate the union");
+        undo();
+        check(count_parts(ws) == before + 1, "undo separate");
+        undo();
+        check(count_parts(ws) == before + 2 && a->parent() == ws && b->parent() == ws, "undo union");
+        // A part inside another selected part goes with its ancestor; undo
+        // must bring both back, still nested.
+        b->set_parent(a);
+        checkpoint("Move");
+        selection_ = {a, b};
+        negate_selection();
+        check(selection_.size() == 1, "negate skips a part inside another selected part");
+        undo();
+        check(a->parent() == ws && b->parent() == a, "undo negate keeps the nested part");
+        insert_part(1);
+        Instance* c = selection_.front();
+        selection_ = {a, b, c};
+        combine_selection(false);
+        undo();
+        check(a->parent() == ws && b->parent() == a && c->parent() == ws, "undo union keeps the nested part");
+        b->set_parent(ws);
+        checkpoint("Move");
+        selection_ = {a};
+        negate_selection();
+        check(selection_.size() == 1 && selection_[0]->is_a("NegateOperation"), "negate a part");
+        undo();
+        check(a->parent() == ws, "undo negate");
+    }
+
     insert_gui("TextLabel");
     frame();
     check(service("StarterGui")->find_first_child("ScreenGui") != nullptr, "insert GUI");

@@ -221,10 +221,10 @@ void Editor::draw_ribbon() {
             if (ribbon_button("home.scale", "Scale", tool_ == Tool::Scale)) tool_ = Tool::Scale;
             if (ribbon_button("home.rotate", "Rotate", tool_ == Tool::Rotate)) tool_ = Tool::Rotate;
             divider();
-            if (ribbon_button("model.union", "Union", false, has_sel)) later("Union", "M4");
-            if (ribbon_button("model.intersect", "Intersect", false, has_sel)) later("Intersect", "M4");
-            if (ribbon_button("model.negate", "Negate", false, has_sel)) later("Negate", "M4");
-            if (ribbon_button("model.separate", "Separate", false, has_sel)) later("Separate", "M4");
+            if (ribbon_button("model.union", "Union", false, has_sel)) combine_selection(false);
+            if (ribbon_button("model.intersect", "Intersect", false, has_sel)) combine_selection(true);
+            if (ribbon_button("model.negate", "Negate", false, has_sel)) negate_selection();
+            if (ribbon_button("model.separate", "Separate", false, has_sel)) separate_selection();
             divider();
             if (ribbon_button("model.pivot", "Pivot")) later("Pivot editing", "M2");
             if (ribbon_button("model.align", "Align", false, has_sel)) later("The align tool", "M2");

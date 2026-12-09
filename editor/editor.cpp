@@ -128,14 +128,19 @@ void Editor::frame() {
     if (!io.WantTextInput && !tools_.dragging()) {
         if (ImGui::IsKeyPressed(ImGuiKey_Delete)) delete_selection();
         if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_K)) log_.clear();
-        if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_N)) build_place();
+        if (io.KeyCtrl && !io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_N)) build_place();
         if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_O)) open_dialog();
         if (io.KeyCtrl && !io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_S)) save();
         if (io.KeyCtrl && io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_S)) save_dialog();
         if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Q)) running_ = false;
         if (io.KeyCtrl && !io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_Z)) undo();
         if (io.KeyCtrl && (ImGui::IsKeyPressed(ImGuiKey_Y) || (io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_Z)))) redo();
-        if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_G)) group_selection();
+        if (io.KeyCtrl && !io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_G)) group_selection();
+        // Studio's solid modelling shortcuts.
+        if (io.KeyCtrl && io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_G)) combine_selection(false);
+        if (io.KeyCtrl && io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_I)) combine_selection(true);
+        if (io.KeyCtrl && io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_N)) negate_selection();
+        if (io.KeyCtrl && io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_U)) separate_selection();
         if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_1)) tool_ = Tool::Select;
         if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_2)) tool_ = Tool::Move;
         if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_3)) tool_ = Tool::Scale;

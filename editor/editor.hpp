@@ -96,6 +96,10 @@ private:
     void insert_part(int shape);
     void insert_gui(const char* class_name);
     void delete_selection();
+    // Solid modelling on the selection, one undo step each (modeling.cpp).
+    void combine_selection(bool intersect);  // Union, or Intersect when true
+    void negate_selection();
+    void separate_selection();
     void group_selection();
     void toggle_on_selection(const char* prop);
     void set_on_selection(const char* prop, const Value& v);
