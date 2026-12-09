@@ -465,6 +465,7 @@ Jolt is linked privately; no header outside this folder includes it.
 | `files.cpp` | File > New, Open, Save and Save As, and `goblocks FILE`. Uses the system file dialogs; reading and writing is `engine/formats`. A place replaces the open one (with a fresh undo history), a model is inserted as one undo step, and a Roblox import report goes to Output. `.gbp` saves fall back to `.gbpx` until binary lands in M4. |
 | `modeling.cpp` | Model tab Union, Intersect, Negate and Separate (Ctrl+Shift+G, I, N, U). `engine/modeling` builds the new instances; this file swaps them in for the selection as one undo step each. |
 | `plugins.cpp` | The plugin host with its Luau runner (each plugin in its own VM, print and errors to Output, stepped every frame), the Selection service shared with plugins (kept in step with `selection_` once per frame; empty to plugins during Play), plugin toolbars on the Plugins tab (Click handlers run after drawing) and the Manage Plugins window. |
+| `plugin_input.cpp` | The active plugin's mouse and keys in the viewport (picking through its TargetFilter, Up events to the plugin that got the Down), and how plugin tools and the editor's own tools take turns. |
 | `toolbar.cpp` | Menu bar, ribbon tabs and buttons, command bar, status bar. |
 | `explorer.cpp` | Explorer panel: the instance tree, search, drag to reparent. |
 | `properties.cpp` | Properties panel: one widget per value type, grouped by category. |

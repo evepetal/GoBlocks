@@ -96,9 +96,13 @@ void Editor::viewport_input(float width, float height, float origin_x, float ori
         return camera_.ray(nx, ny, aspect);
     };
 
-    // The transform tools see the pointer first: while one is over a
-    // handle or dragging, the press is theirs, not the camera's or a click.
-    const bool used = run_tools(width, height, origin_x, origin_y, hovered).captured;
+    // An active plugin tool sees the pointer first (plugin_input.cpp) and
+    // replaces the editor's handles. Otherwise the transform tools do:
+    // while one is over a handle or dragging, the press is theirs, not the
+    // camera's or a click.
+    const bool plugin_exclusive = plugin_mouse_input(width, height, origin_x, origin_y, hovered);
+    const bool plugin_tool = plugins_ && plugins_->active_plugin();
+    const bool used = plugin_exclusive || (!plugin_tool && run_tools(width, height, origin_x, origin_y, hovered).captured);
 
     // Drags belong to the view only if they start there, and keep going if
     // the pointer leaves it mid-drag.

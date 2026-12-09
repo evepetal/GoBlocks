@@ -7,6 +7,7 @@
 #include <imgui.h>
 #include <imgui_internal.h>  // FindWindowByName
 
+#include <cfloat>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -212,6 +213,69 @@ int Editor::run_self_test() {
         stop_play();
         frame();
         check(!playing() && selection_.empty() && selection_service_->empty(), "selection syncs again after Stop");
+
+        // A plugin tool: its button activates it with the mouse to itself,
+        // which replaces the editor's tool; a click in the view reaches the
+        // plugin with the part under the pointer and selects nothing.
+        const std::filesystem::path tool_file = plugins_->plugins_dir() / "self_test_tool.lua";
+        std::ofstream(tool_file) << "local mouse = plugin:GetMouse()\n"
+                                    "local tb = plugin:CreateToolbar('Mouse')\n"
+                                    "local b = tb:CreateButton('Tool', '', '')\n"
+                                    "b.Click:Connect(function() plugin:Activate(true) end)\n"
+                                    "mouse.Button1Down:Connect(function()\n"
+                                    "    print('plugin down ' .. (mouse.Target and mouse.Target.Name or 'nothing'))\n"
+                                    "end)\n"
+                                    "mouse.Button1Up:Connect(function() print('plugin up') end)\n";
+        plugins_->rescan();
+        ImGuiWindow* view = ImGui::FindWindowByName(kViewport);
+        const ImVec2 centre((view->InnerRect.Min.x + view->InnerRect.Max.x) / 2,
+                            (view->InnerRect.Min.y + view->InnerRect.Max.y) / 2);
+        const render::Ray ahead = camera_.ray(0, 0, view->InnerRect.GetWidth() / view->InnerRect.GetHeight());
+        insert_part(1);
+        Instance* target = selection_.front();
+        target->set("Name", std::string("PluginTarget"));
+        target->set("Size", Vector3{4, 4, 4});
+        CFrame where;
+        const render::Vec3 p = ahead.origin + ahead.direction * 20;
+        where.pos = {p.x, p.y, p.z};
+        target->set("CFrame", where);
+        selection_.clear();
+        frame();
+        pick_tool(Tool::Move);
+        for (const auto& e : plugins_->plugins())
+            if (e->plugin && e->id == "self_test_tool.lua")
+                for (const auto& tb : e->plugin->toolbars()) test_click_ = tb->buttons().front().get();
+        frame();
+        check(plugins_->active_plugin() && !tool_on(Tool::Move), "a plugin tool replaces the editor's tool");
+        ImGuiIO& io = ImGui::GetIO();
+        io.AddMousePosEvent(centre.x, centre.y);
+        frame();
+        io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+        frame();
+        io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+        frame();
+        auto logged = [&](const char* text) {
+            for (const LogLine& l : log_)
+                if (l.text.find(text) != std::string::npos) return true;
+            return false;
+        };
+        check(logged("plugin down PluginTarget"), "a plugin's mouse sees the part under the pointer");
+        check(logged("plugin up"), "a plugin's mouse gets the button release");
+        check(selection_.empty(), "a click taken by a plugin selects nothing");
+        start_play();
+        frame();
+        io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+        frame();
+        io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+        frame();
+        check(logged("plugin down nothing"), "a plugin's mouse has no Target during Play");
+        stop_play();
+        frame();
+        pick_tool(Tool::Select);
+        check(!plugins_->active_plugin() && tool_on(Tool::Select), "picking Select deactivates the plugin");
+        io.AddMousePosEvent(-FLT_MAX, -FLT_MAX);
+        std::filesystem::remove(tool_file);
+        plugins_->rescan();
         std::filesystem::remove(file);
         plugins_->rescan();  // forget it now, not at some later rescan
     }

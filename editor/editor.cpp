@@ -149,10 +149,10 @@ void Editor::frame() {
         if (io.KeyCtrl && io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_I)) combine_selection(true);
         if (io.KeyCtrl && io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_N)) negate_selection();
         if (io.KeyCtrl && io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_U)) separate_selection();
-        if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_1)) tool_ = Tool::Select;
-        if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_2)) tool_ = Tool::Move;
-        if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_3)) tool_ = Tool::Scale;
-        if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_4)) tool_ = Tool::Rotate;
+        if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_1)) pick_tool(Tool::Select);
+        if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_2)) pick_tool(Tool::Move);
+        if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_3)) pick_tool(Tool::Scale);
+        if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_4)) pick_tool(Tool::Rotate);
         if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_L, false)) tool_local_ = !tool_local_;
         // F5 plays (or resumes when paused), Shift+F5 stops, as in Studio.
         if (ImGui::IsKeyPressed(ImGuiKey_F5, false)) {

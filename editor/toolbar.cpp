@@ -155,11 +155,11 @@ void Editor::draw_ribbon() {
     const bool has_sel = !selection_.empty();
     switch (ribbon_tab_) {
         case 0: {  // Home
-            if (ribbon_button("home.select", "Select", tool_ == Tool::Select)) tool_ = Tool::Select;
-            if (ribbon_button("home.move", "Move", tool_ == Tool::Move)) tool_ = Tool::Move;
-            if (ribbon_button("home.scale", "Scale", tool_ == Tool::Scale)) tool_ = Tool::Scale;
-            if (ribbon_button("home.rotate", "Rotate", tool_ == Tool::Rotate)) tool_ = Tool::Rotate;
-            if (ribbon_button("home.transform", "Transform", tool_ == Tool::Transform)) tool_ = Tool::Transform;
+            if (ribbon_button("home.select", "Select", tool_on(Tool::Select))) pick_tool(Tool::Select);
+            if (ribbon_button("home.move", "Move", tool_on(Tool::Move))) pick_tool(Tool::Move);
+            if (ribbon_button("home.scale", "Scale", tool_on(Tool::Scale))) pick_tool(Tool::Scale);
+            if (ribbon_button("home.rotate", "Rotate", tool_on(Tool::Rotate))) pick_tool(Tool::Rotate);
+            if (ribbon_button("home.transform", "Transform", tool_on(Tool::Transform))) pick_tool(Tool::Transform);
             // Snap settings, stacked like the reference layout.
             ImGui::BeginGroup();
             ImGui::PushItemWidth(80);
@@ -214,10 +214,10 @@ void Editor::draw_ribbon() {
             break;
         }
         case 1:  // Model
-            if (ribbon_button("home.select", "Select", tool_ == Tool::Select)) tool_ = Tool::Select;
-            if (ribbon_button("home.move", "Move", tool_ == Tool::Move)) tool_ = Tool::Move;
-            if (ribbon_button("home.scale", "Scale", tool_ == Tool::Scale)) tool_ = Tool::Scale;
-            if (ribbon_button("home.rotate", "Rotate", tool_ == Tool::Rotate)) tool_ = Tool::Rotate;
+            if (ribbon_button("home.select", "Select", tool_on(Tool::Select))) pick_tool(Tool::Select);
+            if (ribbon_button("home.move", "Move", tool_on(Tool::Move))) pick_tool(Tool::Move);
+            if (ribbon_button("home.scale", "Scale", tool_on(Tool::Scale))) pick_tool(Tool::Scale);
+            if (ribbon_button("home.rotate", "Rotate", tool_on(Tool::Rotate))) pick_tool(Tool::Rotate);
             divider();
             if (ribbon_button("model.union", "Union", false, has_sel)) combine_selection(false);
             if (ribbon_button("model.intersect", "Intersect", false, has_sel)) combine_selection(true);

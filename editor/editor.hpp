@@ -110,6 +110,15 @@ private:
     void detach_plugins_from_place();
     void sync_selection(bool frame_start);
     void draw_plugin_toolbars();
+    // The editor's tools and an active plugin take turns: picking a tool
+    // deactivates the plugin, and a plugin activating drops the tool's
+    // handles. tool_on() is what the ribbon highlights.
+    void pick_tool(Tool tool);
+    bool tool_on(Tool tool) const;
+    // Gives the viewport's mouse and keys to the active plugin, if any.
+    // Returns true when the plugin holds the mouse exclusively, so the
+    // editor's tools and click-to-select leave this frame's input alone.
+    bool plugin_mouse_input(float width, float height, float origin_x, float origin_y, bool hovered);
     void draw_plugin_manager();
 
     // Actions (actions.cpp).
@@ -183,6 +192,11 @@ private:
     // The headless test clicks a plugin button through this, so the click
     // goes through draw_plugin_toolbars like a real one.
     const PluginToolbarButton* test_click_ = nullptr;
+    // The plugin that got each button's Down, so its Up goes to the same
+    // plugin even if another one activated in between. Index 0 is the left
+    // button, 1 the right.
+    Plugin* mouse_down_plugin_[2] = {nullptr, nullptr};
+    float last_mouse_x_ = -1, last_mouse_y_ = -1;
 
     // ---- Play mode (play.cpp) ----
     // While playing, game_ is a throwaway copy of the place and edit_game_

@@ -11,7 +11,8 @@
 // During Play, plugins stay attached to the edit place and see an empty
 // selection: what the editor selects then lives in the throwaway play copy,
 // which plugins must never hold, and a plugin's Selection:Set is ignored
-// until Stop. Syncing resumes from an empty selection after Stop.
+// until Stop. Syncing resumes from an empty selection after Stop. For the
+// same reason a plugin's mouse has no Target during Play (plugin_input.cpp).
 #include "editor.hpp"
 
 #include <imgui.h>
@@ -37,6 +38,11 @@ void Editor::start_plugins() {
     });
     plugins_ = std::make_unique<PluginHost>(base / "plugins", base / "plugin-state");
     plugins_->set_runner(plugin_runner_.get());
+    // A plugin activating takes over from the editor's tool: drop any drag
+    // in progress. Its handles stop drawing while the plugin is active.
+    plugins_->active_changed().connect([this](Plugin* now) {
+        if (now) tools_.cancel();
+    });
     plugins_->output().connect([this](const std::string& text, PluginHost::MessageKind kind) {
         log(kind == PluginHost::MessageKind::Error     ? LogLine::Error
             : kind == PluginHost::MessageKind::Warning ? LogLine::Warning
