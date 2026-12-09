@@ -79,6 +79,12 @@ module engine/modeling
   public solid_modeling.hpp operation_data.hpp
   tests solid_modeling
 
+module engine/characters
+  about Character rigs: the Blocky and Jointed presets and Jointed mesh deformation.
+  uses engine/core engine/geometry
+  public rig_presets.hpp body_skin.hpp
+  tests characters
+
 module engine/formats
   about Reading and writing place and model files.
   uses engine/core engine/modeling

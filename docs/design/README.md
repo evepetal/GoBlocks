@@ -35,4 +35,7 @@ write a new note and set the old one's status to `Replaced by NNNN`.
 
 | Note | Status |
 | --- | --- |
-| (none yet) | |
+| [0001: RenderFidelity detail levels](0001-render-fidelity.md) | Done |
+| [0002: Lazy union rebuild](0002-lazy-union-rebuild.md) | Done |
+| [0003: Physics sleep](0003-physics-sleep.md) | Done |
+| [0005: Blocky and Jointed rig presets](0005-rig-presets.md) | Done |

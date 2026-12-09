@@ -120,6 +120,9 @@ foreach(target goblocks_geometry goblocks_modeling)
     goblocks_warnings(${target})
 endforeach()
 
+# Character rigs (Blocky and Jointed). See engine/characters/CMakeLists.txt.
+add_subdirectory(engine/characters)
+
 # Reading and writing place and model files (native formats, Roblox import).
 add_library(goblocks_formats STATIC
     engine/formats/xml.cpp
@@ -285,6 +288,10 @@ if(GOBLOCKS_BUILD_TESTS)
     target_link_libraries(test_solid_modeling PRIVATE goblocks_modeling)
     goblocks_warnings(test_solid_modeling)
     add_test(NAME solid_modeling COMMAND test_solid_modeling)
+    add_executable(test_characters tests/test_characters.cpp)
+    target_link_libraries(test_characters PRIVATE goblocks_characters)
+    goblocks_warnings(test_characters)
+    add_test(NAME characters COMMAND test_characters)
 
     foreach(t camera scene render_scene)
         add_executable(test_${t} tests/test_${t}.cpp)

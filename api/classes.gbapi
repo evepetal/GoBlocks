@@ -296,6 +296,19 @@ class JointInstance : Instance abstract
 
 class Weld : JointInstance
 
+# A joint that can turn (old style). Character rigs use Motor6D below.
+class Motor : JointInstance
+  @Data
+  CurrentAngle float = 0
+  DesiredAngle float = 0
+  MaxVelocity float = 0
+
+# The joint of character rigs. Animations write Transform, an extra offset
+# applied between C0 and C1; it is runtime state, so it is not saved.
+class Motor6D : Motor
+  @Data
+  Transform CFrame = identity !nosave
+
 class WeldConstraint : Instance
   @Behavior
   Enabled bool = true

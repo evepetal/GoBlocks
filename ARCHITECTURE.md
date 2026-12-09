@@ -25,7 +25,8 @@ layers, and each layer only uses the layers below it:
   ├── engine/render      draws the place on the GPU (only renderer.* touches the GPU)
   ├── engine/physics     Jolt physics, only during Play and only on unanchored parts
   ├── engine/modeling    Union, Intersect, Negate, Separate on parts
-  │        │  render, physics and modeling all use geometry
+  ├── engine/characters  Blocky and Jointed rigs; Jointed bodies bend at joints
+  │        │  render, physics, modeling and characters all use geometry
   ├── engine/geometry    shapes as triangle meshes, and booleans on solids
   │
  engine/core         the object model: values, classes, instances, signals
@@ -593,6 +594,25 @@ when one of its properties changes; `collect_parts` (read everything now)
 remains for tests and one-off reads. The grid is for drawing only and does
 not look at CanQuery or CanTouch, so queries and drawing stay independent.
 
+## Character rigs (`engine/characters`)
+
+`build_rig(RigPreset::Blocky or Jointed)` returns a detached Model named
+`Rig`: body parts, `Motor6D` joints, accessory and rig attachments and a
+`Humanoid`, standing on y = 0 and facing -Z. The bodies are original;
+only the names and the joint hierarchy match Roblox rigs, so scripts
+written for R6 and R15 find what they look for (`Humanoid.RigType` reports
+R6 for Blocky and R15 for Jointed; the editor never shows those names).
+The rigs are tables in `rig_presets.cpp`; each joint is given as a pivot
+and C0/C1 are worked out from it.
+
+Jointed bodies bend smoothly at their joints (mesh deformation). Each
+Jointed body part keeps a `BodySkin` in its engine-data slot: its own
+mesh, with vertices near a joint weighted between the two parts of that
+joint. `deform(skin, part, rig)` returns the mesh bent to the parts'
+current CFrames (linear blend skinning with the parts as bones). The
+renderer does not call it yet, and files do not store skins yet. Design:
+`docs/design/0005-rig-presets.md`.
+
 ## Where to make common changes
 
 | I want to… | Change |
@@ -620,6 +640,7 @@ not look at CanQuery or CanTouch, so queries and drawing stay independent.
 | Time a piece of work in the Profiler panel | `GOBLOCKS_PROFILE_ZONE("Name");` at the top of the scope (`engine/profile/profiler.hpp`, and `engine/profile` in the module's `uses` line) |
 | Show plugin toolbars or actions differently | the editor's ribbon code, reading `PluginHost::plugins()`; nothing in `engine/plugins` |
 | Support a new plugin file type | register a `ModelLoader` for its extension with `PluginHost::set_model_loader` |
+| Change a character body's sizes, colours or joints | the tables at the top of `engine/characters/rig_presets.cpp` |
 | Change how parts collide or weigh | `engine/physics/part_shapes.cpp` (shapes) or `materials.cpp` (densities, friction) |
 | Add a third-party library | `cmake/Dependencies.cmake` (pinned tag or commit; engine libraries get their own file, like `cmake/Jolt.cmake`) and its licence in `THIRD_PARTY_NOTICES.md` |
 
