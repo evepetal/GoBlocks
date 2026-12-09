@@ -85,6 +85,7 @@ void Instance::set_parent(Instance* new_parent) {
     // Hold the old parent too: a ChildRemoved handler may release it.
     std::shared_ptr<Instance> old_parent = parent_ ? parent_->shared_from_this() : nullptr;
     std::shared_ptr<Instance> keep_new_parent = new_parent ? new_parent->shared_from_this() : nullptr;
+    std::vector<std::shared_ptr<Instance>> old_ancestors = listening_ancestors(parent_, false);
     if (old_parent) {
         auto& sib = old_parent->children_;
         sib.erase(std::remove(sib.begin(), sib.end(), self), sib.end());
@@ -97,9 +98,33 @@ void Instance::set_parent(Instance* new_parent) {
     // A ChildRemoved handler may have moved this instance again; that
     // nested set_parent already fired the events for where it ended up.
     if (parent_ != new_parent) return;
+    announce_subtree(old_ancestors, false);
+    if (parent_ != new_parent) return;
     if (new_parent) new_parent->child_added_.fire(this);
     if (parent_ != new_parent) return;
+    announce_subtree(listening_ancestors(parent_, true), true);
+    if (parent_ != new_parent) return;
     fire_property_changed("Parent");
+}
+
+std::vector<std::shared_ptr<Instance>> Instance::listening_ancestors(Instance* from, bool added) {
+    // Only ancestors with handlers, held so a handler can't free them. Most
+    // have none, which keeps moves in deep trees cheap.
+    std::vector<std::shared_ptr<Instance>> out;
+    for (Instance* a = from; a; a = a->parent_)
+        if ((added ? a->descendant_added_ : a->descendant_removing_).connection_count() > 0)
+            out.push_back(a->shared_from_this());
+    return out;
+}
+
+void Instance::announce_subtree(const std::vector<std::shared_ptr<Instance>>& ancestors, bool added) {
+    if (ancestors.empty()) return;
+    // The subtree in tree order, held so handlers can't free it mid-walk.
+    std::vector<std::shared_ptr<Instance>> subtree{shared_from_this()};
+    for (size_t i = 0; i < subtree.size(); ++i)
+        for (const auto& c : subtree[i]->children_) subtree.push_back(c);
+    for (const auto& d : subtree)
+        for (const auto& a : ancestors) (added ? a->descendant_added_ : a->descendant_removing_).fire(d.get());
 }
 
 int Instance::subtree_height() const {
@@ -186,6 +211,8 @@ void Instance::set(std::string_view prop, Value value, Access access) {
     normalize(p, value);
     Value& slot = values_[p.name];
     bool changed = !values_equal(slot, value);  // no change, no event
+    std::string old_tags;
+    if (changed && p.name == std::string_view("Tags")) if (auto* t = std::get_if<std::string>(&slot)) old_tags = *t;
     if (changed) slot = std::move(value);
     // The link runs even when this value is unchanged: writing a part's
     // current BrickColor again still resets a custom Color to that entry.
@@ -205,6 +232,7 @@ void Instance::set(std::string_view prop, Value value, Access access) {
         return;
     }
     if (changed) fire_property_changed(p.name);
+    if (changed && p.name == std::string_view("Tags")) announce_tag_changes(old_tags);
     if (linked) fire_property_changed(linked);
     for (const char* name : pose)
         if (name) fire_property_changed(name);

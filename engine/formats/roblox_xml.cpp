@@ -53,6 +53,12 @@ const Alias kAliases[] = {
     {"Lighting", "TimeOfDay", "ClockTime", Transform::TimeOfDayToClockTime},
 };
 
+// Old joint classes that GoBlocks does not have. Each holds Part0, Part1, C0
+// and C1 like a Weld and is rigid in practice, so the importer makes a Weld
+// (keeping the Name) and the parts stay together in Play. Glue's face
+// properties have no Weld equivalent and are kept raw.
+const char* const kOldWeldClasses[] = {"Snap", "Glue", "ManualWeld", "ManualGlue"};
+
 // ---------------------------------------------------------------- value conversion
 
 std::optional<double> number_child(const XmlNode& n, std::string_view name) {
@@ -295,6 +301,9 @@ public:
         // Pass 2: properties.
         for (auto& [inst, item] : pending_) apply_properties(*inst, *item);
         report().instance_count = static_cast<int>(pending_.size());
+        for (const auto& [cls, n] : converted_)
+            report().notes.push_back("Turned " + std::to_string(n) + " old " + cls + " joint" + (n == 1 ? "" : "s") +
+                                     " into Weld" + (n == 1 ? "" : "s") + ".");
         warn_duplicate_services(result_);
         return std::move(result_);
     }
@@ -336,6 +345,12 @@ private:
         const Reflection& r = Reflection::get();
         const api::ClassInfo* info = r.find_class(class_name);
         std::shared_ptr<Instance> inst;
+        for (const char* old : kOldWeldClasses)
+            if (class_name == old) {
+                ++converted_[class_name];
+                class_name = "Weld";
+                info = r.find_class(class_name);
+            }
         if (info && !(info->flags & api::Abstract) && class_name != "UnsupportedInstance") {
             inst = Instance::create(class_name, Access::Engine);
         } else {
@@ -389,6 +404,8 @@ private:
             // one by one, since the class itself is already in the report.
             if (name == "AttributesSerialize" && e.name == "BinaryString") {
                 if (read_attributes(inst, e)) continue;
+            } else if (name == "Tags" && e.name == "BinaryString") {
+                if (read_tags(inst, e)) continue;
             } else if (apply_roblox_property(inst, e, refs)) {
                 continue;
             } else if (!unsupported_class) {
@@ -414,6 +431,26 @@ private:
         return p && !(p->flags & api::NoSave);
     }
 
+    // Roblox files keep tags as one Base64 blob, separated by zero bytes.
+    bool read_tags(Instance& inst, const XmlNode& e) {
+        auto bytes = base64_decode(e.text);
+        if (!bytes) return false;
+        std::string tag;
+        try {
+            for (size_t i = 0; i <= bytes->size(); ++i) {
+                if (i == bytes->size() || (*bytes)[i] == 0) {
+                    if (!tag.empty()) inst.add_tag(tag);
+                    tag.clear();
+                } else {
+                    tag += char((*bytes)[i]);
+                }
+            }
+        } catch (const PropertyError&) {
+            return false;  // a tag with a line break: kept raw instead
+        }
+        return true;
+    }
+
     // Instance attributes arrive as one Base64 blob. All of them are taken
     // or none: a half-read blob kept raw would bring the rest back twice.
     bool read_attributes(Instance& inst, const XmlNode& e) {
@@ -437,6 +474,7 @@ private:
     }
 
     LoadResult result_;
+    std::map<std::string, int> converted_;  // old joint class -> count turned into Welds
     std::unordered_map<std::string, std::string> shared_;
     std::unordered_map<std::string, Instance*> referents_;
     std::unordered_set<InstanceId, InstanceIdHash> used_ids_;

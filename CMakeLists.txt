@@ -36,6 +36,7 @@ add_library(goblocks_core STATIC
     engine/core/instance.cpp
     engine/core/instance_id.cpp
     engine/core/attributes.cpp
+    engine/core/tags.cpp
     engine/core/brickcolor.cpp
     engine/core/lighting.cpp
     engine/core/clone.cpp)
@@ -95,6 +96,7 @@ add_library(goblocks_script STATIC
     engine/script/lighting_api.cpp
     engine/script/remotes.cpp
     engine/script/run_service.cpp
+    engine/script/collection_service.cpp
     ${GOBLOCKS_SCRIPT_TYPE_SOURCES})
 target_link_libraries(goblocks_script PUBLIC goblocks_core goblocks_codec goblocks_datastore Luau.VM Luau.Compiler PRIVATE goblocks_profile)
 target_compile_definitions(goblocks_script PRIVATE GOBLOCKS_VERSION="${PROJECT_VERSION}")
@@ -272,14 +274,15 @@ endif()
 # the GPU drawing code. See engine/render/CMakeLists.txt.
 add_subdirectory(engine/render)
 add_subdirectory(editor/tools)
+add_subdirectory(editor/settings)
 
 if(GOBLOCKS_BUILD_EDITOR)
     add_library(goblocks_editor STATIC
         editor/editor.cpp editor/editor_main.cpp editor/actions.cpp editor/toolbar.cpp editor/style.cpp editor/icons.cpp
         editor/explorer.cpp editor/properties.cpp editor/toolbox.cpp editor/avatar.cpp editor/output.cpp editor/profiler.cpp editor/viewport.cpp
         editor/transform_tools.cpp editor/tools/overlay_imgui.cpp
-        editor/self_test.cpp editor/files.cpp editor/modeling.cpp editor/play.cpp editor/play_input.cpp editor/plugins.cpp editor/plugin_input.cpp)
-    target_link_libraries(goblocks_editor PUBLIC goblocks_core goblocks_profile goblocks_history goblocks_formats goblocks_modeling goblocks_plugins goblocks_plugins_luau goblocks_renderer goblocks_tools goblocks_script imgui nanosvg Luau.VM Luau.Compiler goblocks_physics goblocks_replication goblocks_characters goblocks_input)
+        editor/settings_dialog.cpp editor/self_test.cpp editor/files.cpp editor/modeling.cpp editor/play.cpp editor/play_input.cpp editor/plugins.cpp editor/plugin_input.cpp)
+    target_link_libraries(goblocks_editor PUBLIC goblocks_core goblocks_profile goblocks_history goblocks_formats goblocks_modeling goblocks_plugins goblocks_plugins_luau goblocks_renderer goblocks_tools goblocks_settings goblocks_script imgui nanosvg Luau.VM Luau.Compiler goblocks_physics goblocks_replication goblocks_characters goblocks_input)
     target_compile_definitions(goblocks_editor PRIVATE
         GOBLOCKS_VERSION="${PROJECT_VERSION}" GOBLOCKS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
     if(NOT MSVC)
@@ -369,6 +372,10 @@ if(GOBLOCKS_BUILD_TESTS)
     target_link_libraries(test_tools PRIVATE goblocks_tools)
     goblocks_warnings(test_tools)
     add_test(NAME tools COMMAND test_tools)
+    add_executable(test_settings tests/test_settings.cpp)
+    target_link_libraries(test_settings PRIVATE goblocks_settings)
+    goblocks_warnings(test_settings)
+    add_test(NAME settings COMMAND test_settings)
     add_executable(test_signals tests/test_signals.cpp)
     target_link_libraries(test_signals PRIVATE goblocks_core)
     goblocks_warnings(test_signals)

@@ -88,12 +88,16 @@ void Editor::draw_viewport() {
         ImGui::SetCursorScreenPos(ImVec2(origin.x + size.x - 34, origin.y + 6));
         if (icon_button("view_settings", "panel.settings", "View", kText)) ImGui::OpenPopup("ViewSettings");
         if (ImGui::BeginPopup("ViewSettings")) {
-            ImGui::Checkbox("Show stud grid", &show_grid_);
+            // These edit the same settings the Settings window shows.
+            bool grid = settings_.boolean("view.grid");
+            if (ImGui::Checkbox("Show stud grid", &grid)) settings_.set("view.grid", grid);
+            float speed = float(settings_.number("camera.speed")), fov = float(settings_.number("camera.fov"));
             ImGui::SetNextItemWidth(160);
-            ImGui::SliderFloat("Camera speed", &camera_.move_speed, 4, 256, "%.0f studs/s",
-                               ImGuiSliderFlags_Logarithmic);
+            if (ImGui::SliderFloat("Camera speed", &speed, 4, 256, "%.0f studs/s", ImGuiSliderFlags_Logarithmic))
+                settings_.set("camera.speed", speed);
             ImGui::SetNextItemWidth(160);
-            ImGui::SliderFloat("Field of view", &camera_.fov_y_degrees, 20, 120, "%.0f deg");
+            if (ImGui::SliderFloat("Field of view", &fov, 20, 120, "%.0f deg")) settings_.set("camera.fov", fov);
+            if (ImGui::MenuItem("More settings...", "Alt+S")) show_settings_ = true;
             ImGui::EndPopup();
         }
     } else {
@@ -131,6 +135,11 @@ void Editor::viewport_input(float width, float height, float origin_x, float ori
     if (!ImGui::IsMouseDown(ImGuiMouseButton_Middle)) panning_ = false;
     if (looking_ || panning_) ImGui::SetWindowFocus();
 
+    // Settings reach the camera here, so a change takes effect next frame.
+    camera_.move_speed = float(settings_.number("camera.speed"));
+    camera_.fov_y_degrees = float(settings_.number("camera.fov"));
+    camera_.look_speed = 0.005f * float(settings_.number("camera.look"));
+
     render::CameraInput in;
     in.dt = io.DeltaTime;
     in.viewport_height = height;
@@ -149,7 +158,7 @@ void Editor::viewport_input(float width, float height, float origin_x, float ori
                               gui::scroll_at(gui_, {io.MousePos.x - origin_x, io.MousePos.y - origin_y}, io.MouseWheel);
     if (hovered && !gui_scrolled && !tools_.dragging() && io.MouseWheel != 0) {
         in.zoom = io.MouseWheel;
-        in.zoom_direction = pointer_ray().direction;
+        if (settings_.boolean("camera.zoom_to_cursor")) in.zoom_direction = pointer_ray().direction;
     }
     // Keys move the camera while the view has focus, but never while typing
     // or holding Ctrl (Ctrl+S and friends are editor shortcuts).
@@ -275,7 +284,7 @@ void Editor::render_viewport(SDL_GPUCommandBuffer* cmd) {
     scene_.cull(camera_.projection(aspect) * camera_.view(), &visible_);
     frame.parts = &visible_;
     frame.grid = render::find_grid_plane(*ws);
-    frame.show_grid = show_grid_;
+    frame.show_grid = settings_.boolean("view.grid");
     frame.lighting = render::read_lighting(service("Lighting"));
     // Sun shadows: the parts the sun's view can see may cast, including
     // ones outside the camera's view (a tower behind the camera still

@@ -158,7 +158,7 @@ module editor
   uses engine/core engine/history engine/geometry engine/modeling engine/formats engine/script engine/physics engine/render engine/plugins engine/profile engine/datastore engine/gui engine/replication engine/characters engine/input
   libraries sdl3 imgui nanosvg
   public editor_main.hpp
-  tests tools editor_headless
+  tests tools settings editor_headless
 
 module app
   about The goblocks executable: picks the editor or a command-line job.

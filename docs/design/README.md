@@ -45,3 +45,4 @@ write a new note and set the old one's status to `Replaced by NNNN`.
 | [0014: GUI layouts and size constraints](0014-gui-layouts.md) | Accepted |
 | [0016: Player input](0016-player-input.md) | Done |
 | [0017: Lighting, sky, atmosphere and post effects](0017-lighting-sky-post-effects.md) | Accepted |
+| [0019: The wider script services](0019-wider-services.md) | Accepted |

@@ -67,6 +67,8 @@ bool Editor::init() {
         layout_path_ = (config_dir() / "layout.ini").string();
         first_layout_ = !std::filesystem::exists(layout_path_);
         io.IniFilename = layout_path_.c_str();
+        settings_path_ = config_dir() / "settings.ini";
+        settings_.load(settings_path_);
     }
     apply_theme(scale);
 
@@ -158,6 +160,7 @@ void Editor::frame() {
         if (io.KeyCtrl && !io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_S)) save();
         if (io.KeyCtrl && io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_S)) save_dialog();
         if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Q)) leave_place(Leave::Quit);
+        if (io.KeyAlt && !io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_S, false)) show_settings_ = true;
         if (io.KeyCtrl && !io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_Z)) undo();
         if (io.KeyCtrl && (ImGui::IsKeyPressed(ImGuiKey_Y) || (io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_Z)))) redo();
         if (io.KeyCtrl && !io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_G)) group_selection();
@@ -208,6 +211,7 @@ void Editor::frame() {
     if (show_demo_) ImGui::ShowDemoWindow(&show_demo_);
     draw_unsaved_prompt();
     draw_plugin_manager();
+    draw_settings();
     draw_avatar_settings();
     if (show_about_) {
         ImGui::OpenPopup("About GoBlocks");

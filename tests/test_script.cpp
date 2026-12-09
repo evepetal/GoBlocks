@@ -941,6 +941,39 @@ static void test_run_service() {
     }
 }
 
+// CollectionService finds tagged instances and reports them entering and
+// leaving the place; Instance has the same tag methods.
+static void test_collection_service() {
+    Log log;
+    auto game = make_full_place();
+    ScriptVM vm(game, log.sink());
+    CHECK(vm.run_source(R"(
+        local cs = game:GetService("CollectionService")
+        local seen = {}
+        cs:GetInstanceAddedSignal("Lava"):Connect(function(i) table.insert(seen, "+" .. i.Name) end)
+        cs:GetInstanceRemovedSignal("Lava"):Connect(function(i) table.insert(seen, "-" .. i.Name) end)
+        _G.seen = seen
+
+        local a = Instance.new("Part") a.Name = "A"
+        a:AddTag("Lava")            -- not in the place yet: no event
+        a.Parent = workspace        -- +A
+        local b = Instance.new("Part") b.Name = "B" b.Parent = workspace
+        cs:AddTag(b, "Lava")        -- +B
+        cs:AddTag(b, "Ice")
+        print(#cs:GetTagged("Lava"), cs:HasTag(b, "Ice"), b:HasTag("Lava"), table.concat(cs:GetAllTags(), ","))
+        print(table.concat(b:GetTags(), ","), table.concat(cs:GetTags(a), ","))
+        b:RemoveTag("Lava")         -- -B
+        a.Parent = nil              -- -A
+        print(#cs:GetTagged("Lava"), workspace.DescendantAdded ~= nil)
+    )"));
+    vm.step(0);
+    CHECK(vm.run_source("print(table.concat(_G.seen, ','))"));
+    CHECK(count_prints(log, "2 true true Ice,Lava") == 1);
+    CHECK(count_prints(log, "Lava,Ice Lava") == 1);
+    CHECK(count_prints(log, "0 true") == 1);
+    CHECK(log.last_print() == "+A,+B,-B,-A");
+}
+
 static bool run_file(const std::filesystem::path& path) {
     std::ifstream in(path);
     std::stringstream ss;
@@ -994,6 +1027,7 @@ int main(int argc, char** argv) {
     test_remote_events();
     test_remote_functions();
     test_run_service();
+    test_collection_service();
 
     if (argc > 1) {
         std::vector<std::filesystem::path> files;
