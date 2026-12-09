@@ -46,6 +46,7 @@ void Editor::build_place() {
 }
 
 void Editor::checkpoint(const std::string& step) {
+    if (!history_->pending().empty()) set_dirty(true);
     history_->set_waypoint(step);
     pending_step_ = "Edit";
 }
@@ -54,14 +55,20 @@ void Editor::undo() {
     if (playing()) return;  // the undo list belongs to the edit place, not the play copy
     checkpoint(pending_step_);  // a half-finished edit becomes its own step first
     const std::string name = history_->can_undo().value_or("");
-    if (history_->undo()) log(LogLine::Info, "Undid " + (name.empty() ? std::string("Edit") : name) + ".");
+    if (history_->undo()) {
+        log(LogLine::Info, "Undid " + (name.empty() ? std::string("Edit") : name) + ".");
+        set_dirty(true);
+    }
     prune_selection();
 }
 
 void Editor::redo() {
     if (playing()) return;
     const std::string name = history_->can_redo().value_or("");
-    if (history_->redo()) log(LogLine::Info, "Redid " + (name.empty() ? std::string("Edit") : name) + ".");
+    if (history_->redo()) {
+        log(LogLine::Info, "Redid " + (name.empty() ? std::string("Edit") : name) + ".");
+        set_dirty(true);
+    }
     prune_selection();
 }
 

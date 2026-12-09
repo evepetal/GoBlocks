@@ -30,15 +30,12 @@ bool Editor::icon_button(const char* id, const char* action, const char* fallbac
 void Editor::draw_menu_bar() {
     if (!ImGui::BeginMainMenuBar()) return;
     if (ImGui::BeginMenu("File")) {
-        if (ImGui::MenuItem("New Place", "Ctrl+N")) {
-            build_place();
-            log(LogLine::Info, "New place created.");
-        }
-        if (ImGui::MenuItem("Open...", "Ctrl+O")) open_dialog();
+        if (ImGui::MenuItem("New Place", "Ctrl+N")) leave_place(Leave::NewPlace);
+        if (ImGui::MenuItem("Open...", "Ctrl+O")) leave_place(Leave::OpenDialog);
         if (ImGui::MenuItem("Save", "Ctrl+S")) save();
         if (ImGui::MenuItem("Save As...", "Ctrl+Shift+S")) save_dialog();
         ImGui::Separator();
-        if (ImGui::MenuItem("Quit", "Ctrl+Q")) running_ = false;
+        if (ImGui::MenuItem("Quit", "Ctrl+Q")) leave_place(Leave::Quit);
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("Edit")) {

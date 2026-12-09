@@ -108,7 +108,7 @@ void Editor::frame() {
         ImGui_ImplSDL3_ProcessEvent(&e);
         if (e.type == SDL_EVENT_QUIT ||
             (e.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED && e.window.windowID == SDL_GetWindowID(window_)))
-            running_ = false;
+            leave_place(Leave::Quit);
     }
     if (SDL_GetWindowFlags(window_) & SDL_WINDOW_MINIMIZED) {
         SDL_Delay(10);
@@ -128,11 +128,11 @@ void Editor::frame() {
     if (!io.WantTextInput && !tools_.dragging()) {
         if (ImGui::IsKeyPressed(ImGuiKey_Delete)) delete_selection();
         if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_K)) log_.clear();
-        if (io.KeyCtrl && !io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_N)) build_place();
-        if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_O)) open_dialog();
+        if (io.KeyCtrl && !io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_N)) leave_place(Leave::NewPlace);
+        if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_O)) leave_place(Leave::OpenDialog);
         if (io.KeyCtrl && !io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_S)) save();
         if (io.KeyCtrl && io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_S)) save_dialog();
-        if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Q)) running_ = false;
+        if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Q)) leave_place(Leave::Quit);
         if (io.KeyCtrl && !io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_Z)) undo();
         if (io.KeyCtrl && (ImGui::IsKeyPressed(ImGuiKey_Y) || (io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_Z)))) redo();
         if (io.KeyCtrl && !io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_G)) group_selection();
@@ -165,6 +165,7 @@ void Editor::frame() {
     if (show_properties_) draw_properties();
     if (show_output_) draw_output();
     if (show_demo_) ImGui::ShowDemoWindow(&show_demo_);
+    draw_unsaved_prompt();
     if (show_about_) {
         ImGui::OpenPopup("About GoBlocks");
         show_about_ = false;
@@ -181,6 +182,7 @@ void Editor::frame() {
 
     // Property edits are written while the user drags or types; once no
     // widget is held any more, they become one undo step.
+    if (!history_->pending().empty()) set_dirty(true);  // edits from any source, tools included
     if (!ImGui::IsAnyItemActive() && !history_->pending().empty()) checkpoint(pending_step_);
 
     ImGui::Render();

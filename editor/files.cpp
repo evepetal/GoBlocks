@@ -4,6 +4,9 @@
 #include "editor.hpp"
 
 #include <SDL3/SDL.h>
+#include <imgui.h>
+
+#include <exception>
 
 #include <mutex>
 
@@ -17,15 +20,16 @@ namespace {
 // the next frame picks them up on the main thread.
 struct DialogAnswer {
     bool save;
-    std::string path;
+    std::string path;  // empty when the dialog was cancelled or failed
 };
 std::mutex g_answers_mutex;
 std::vector<DialogAnswer> g_answers;
 
 void on_dialog(void* save, const char* const* files, int /*filter*/) {
-    if (!files || !files[0]) return;  // cancelled, or the dialog failed
+    // A cancel is an answer too: a Save started from the unsaved-changes
+    // prompt must stop waiting for it.
     std::lock_guard lock(g_answers_mutex);
-    g_answers.push_back({save != nullptr, files[0]});
+    g_answers.push_back({save != nullptr, files && files[0] ? files[0] : ""});
 }
 
 const SDL_DialogFileFilter kOpenFilters[] = {
@@ -63,13 +67,80 @@ void Editor::set_place(std::shared_ptr<Instance> place, std::filesystem::path pa
     // Watch the place only now: loading or building it is not undoable.
     history_ = std::make_unique<History>(game_);
     history_->write_failed().connect([this](const std::string& why) { log(LogLine::Warning, "Undo: " + why); });
+    dirty_ = false;
     update_title();
 }
 
 void Editor::update_title() {
     if (!window_) return;
     const std::string name = place_path_.empty() ? game_->name() : place_path_.filename().string();
-    SDL_SetWindowTitle(window_, (name + " - GoBlocks").c_str());
+    SDL_SetWindowTitle(window_, ((dirty_ ? "*" : "") + name + " - GoBlocks").c_str());
+}
+
+void Editor::set_dirty(bool dirty) {
+    if (dirty_ == dirty) return;
+    dirty_ = dirty;
+    update_title();
+}
+
+void Editor::leave_place(Leave action, std::filesystem::path path) {
+    leaving_ = action;
+    leaving_path_ = std::move(path);
+    leave_after_save_ = false;
+    if (!dirty_) finish_leaving();
+    // Otherwise draw_unsaved_prompt() asks this frame.
+}
+
+void Editor::finish_leaving() {
+    const Leave action = leaving_;
+    leaving_ = Leave::None;
+    leave_after_save_ = false;
+    switch (action) {
+        case Leave::None: break;
+        case Leave::NewPlace:
+            build_place();
+            log(LogLine::Info, "New place created.");
+            break;
+        case Leave::OpenDialog: open_dialog(); break;
+        case Leave::OpenPath: open_path(leaving_path_); break;
+        case Leave::Quit: running_ = false; break;
+    }
+}
+
+void Editor::draw_unsaved_prompt() {
+    constexpr const char* kTitle = "Unsaved changes";
+    if (leaving_ != Leave::None && !leave_after_save_ && !ImGui::IsPopupOpen(kTitle)) ImGui::OpenPopup(kTitle);
+    if (!ImGui::BeginPopupModal(kTitle, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
+    if (leaving_ == Leave::None) {  // answered elsewhere (or the save it waited on failed)
+        ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+        return;
+    }
+    const std::string name = place_path_.empty() ? game_->name() : place_path_.filename().string();
+    ImGui::Text("Save changes to %s first?", name.c_str());
+    ImGui::Spacing();
+    if (ImGui::Button("Save")) {
+        ImGui::CloseCurrentPopup();
+        if (place_path_.empty()) {
+            leave_after_save_ = true;  // poll_dialogs() finishes leaving once it saves
+            save_dialog();
+        } else if (save_place(place_path_)) {
+            finish_leaving();
+        } else {
+            leaving_ = Leave::None;  // the save failed; stay, the error is in Output
+        }
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Don't Save")) {
+        ImGui::CloseCurrentPopup();
+        finish_leaving();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+        ImGui::CloseCurrentPopup();
+        leaving_ = Leave::None;
+    }
+    ImGui::EndPopup();
 }
 
 void Editor::open_dialog() {
@@ -95,9 +166,22 @@ void Editor::poll_dialogs() {
         std::lock_guard lock(g_answers_mutex);
         answers.swap(g_answers);
     }
-    for (const DialogAnswer& a : answers) {
-        if (a.save) save_place(a.path);
-        else open_path(a.path);
+    for (const DialogAnswer& a : answers) handle_dialog_answer(a.save, a.path);
+}
+
+void Editor::handle_dialog_answer(bool save, const std::string& path) {
+    if (path.empty()) {  // cancelled: stay in the place, forget any New/Open/Quit waiting on a save
+        if (save && leave_after_save_) {
+            leaving_ = Leave::None;
+            leave_after_save_ = false;
+        }
+        return;
+    }
+    if (!save) open_path(path);
+    else if (save_place(path) && leave_after_save_) finish_leaving();
+    else if (leave_after_save_) {  // the save failed: stay, the error is in Output
+        leaving_ = Leave::None;
+        leave_after_save_ = false;
     }
 }
 
@@ -107,6 +191,9 @@ bool Editor::open_path(const std::filesystem::path& path) {
         result = formats::open_file(path);
     } catch (const formats::FormatError& e) {
         log(LogLine::Error, "Could not open " + path.filename().string() + ": " + e.message);
+        return false;
+    } catch (const std::exception& e) {  // anything unexpected: report it, keep the open place
+        log(LogLine::Error, "Could not open " + path.filename().string() + ": " + e.what());
         return false;
     }
     const auto type = formats::file_type(path);
@@ -121,6 +208,10 @@ bool Editor::open_path(const std::filesystem::path& path) {
     } else {
         // A model goes into the open place as one undoable insert.
         Instance* ws = service("Workspace");
+        if (!ws) {
+            log(LogLine::Error, "Could not insert " + path.filename().string() + ": this place has no Workspace.");
+            return false;
+        }
         selection_.clear();
         for (const auto& root : result.roots) {
             root->set_parent(ws);
@@ -147,8 +238,14 @@ bool Editor::open_path(const std::filesystem::path& path) {
 }
 
 bool Editor::save_place(std::filesystem::path path) {
-    // A name without an extension gets the default, binary .gbp.
-    if (path.extension().empty()) path.replace_extension(".gbp");
+    // A place saves as binary .gbp (the default) or XML .gbpx. A name with
+    // no extension, or another one (a model's .gbmx, say, which would
+    // write the place as something it is not), gets .gbp.
+    const std::string ext = path.extension().string();
+    if (ext != ".gbp" && ext != ".gbpx") {
+        if (!ext.empty()) log(LogLine::Info, "A place saves as .gbp or .gbpx, not " + ext + "; saving as .gbp.");
+        path.replace_extension(".gbp");
+    }
     std::vector<std::string> warnings;
     try {
         // While playing, game_ is the throwaway copy; save the real place.
@@ -157,9 +254,13 @@ bool Editor::save_place(std::filesystem::path path) {
     } catch (const formats::FormatError& e) {
         log(LogLine::Error, "Could not save " + path.filename().string() + ": " + e.message);
         return false;
+    } catch (const std::exception& e) {
+        log(LogLine::Error, "Could not save " + path.filename().string() + ": " + e.what());
+        return false;
     }
     for (const std::string& w : warnings) log(LogLine::Warning, w);
     place_path_ = path;
+    dirty_ = false;
     update_title();
     log(LogLine::Info, "Saved " + path.string() + ".");
     return true;

@@ -67,7 +67,15 @@ private:
     void open_dialog();
     void save_dialog();
     void poll_dialogs();  // handles answers from the system file dialogs
+    void handle_dialog_answer(bool save, const std::string& path);  // empty path: cancelled
     void update_title();
+    // Leaving the place (New, Open, Quit) asks first when it has unsaved
+    // changes; the prompt is drawn by draw_unsaved_prompt().
+    enum class Leave { None, NewPlace, OpenDialog, OpenPath, Quit };
+    void leave_place(Leave action, std::filesystem::path path = {});
+    void finish_leaving();
+    void draw_unsaved_prompt();
+    void set_dirty(bool dirty);
     void default_layout(unsigned dockspace);
 
     // Panels and bars (toolbar.cpp and one file per panel).
@@ -135,6 +143,10 @@ private:
 
     std::shared_ptr<Instance> game_;
     std::filesystem::path place_path_;  // where Save writes; empty until saved or opened
+    bool dirty_ = false;                 // changed since opened or saved (conservative: undo back still counts)
+    Leave leaving_ = Leave::None;        // waiting on the unsaved-changes prompt
+    std::filesystem::path leaving_path_;
+    bool leave_after_save_ = false;      // a Save As started from the prompt
     // Undo and redo for game_. Recreated with each new place. Actions call
     // checkpoint() after they change the place; property edits are closed
     // into a step when the user lets go of the widget (see frame()).

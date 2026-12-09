@@ -146,7 +146,25 @@ int Editor::run_self_test() {
     check(save_place(dir / "place.gbp"), "save as binary .gbp");
     check(fs::exists(dir / "place.gbp") && place_path_ == dir / "place.gbp", "saved as place.gbp");
     check(save_place(dir / "place.gbpx"), "save as XML .gbpx");
+    check(!dirty_, "saving clears the changed flag");
     const int saved_parts = count_parts(service("Workspace"));
+    insert_part(1);
+    check(dirty_, "an edit sets the changed flag");
+    leave_place(Leave::NewPlace);
+    frame();  // the prompt opens instead of throwing the edit away
+    check(leaving_ == Leave::NewPlace && service("Workspace") && count_parts(service("Workspace")) == saved_parts + 1,
+          "New Place waits for the unsaved-changes prompt");
+    leaving_ = Leave::None;  // as Cancel does
+    frame();
+    check(!ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel), "the prompt closes when cancelled");
+    // Save from the prompt on a never-saved place, then cancel the dialog:
+    // the editor stays, and a later save does not quit.
+    leaving_ = Leave::Quit;
+    leave_after_save_ = true;
+    handle_dialog_answer(true, "");
+    check(leaving_ == Leave::None && !leave_after_save_ && running_, "cancelling Save forgets the pending quit");
+    check(save_place(dir / "wrong.gbmx") && place_path_ == dir / "wrong.gbp", "a place never saves as a model");
+    undo();  // back to the state saved as place.gbp
     build_place();
     check(place_path_.empty(), "new place has no file");
     check(open_path(dir / "place.gbp"), "open saved place");
