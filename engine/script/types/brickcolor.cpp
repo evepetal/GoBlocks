@@ -65,6 +65,8 @@ int c_new(lua_State* L) {
 }
 int c_palette(lua_State* L) {
     auto i = int32_t(luaL_checkinteger(L, 1));
+    // Colours outside the palette are stored with index -1; never match them.
+    if (i < 0 || i > 127) luaL_error(L, "BrickColor.palette: index %d is outside 0 to 127", i);
     for (const BrickColorInfo& e : brick_colors())
         if (e.palette == i) {
             push_brickcolor(L, {e.number});

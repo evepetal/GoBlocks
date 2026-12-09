@@ -9,12 +9,15 @@
 #pragma once
 
 #include <functional>
+#include <map>
 #include <memory>
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <vector>
 
 #include "engine/core/instance.hpp"
+#include "bindings.hpp"
 #include "scheduler.hpp"
 
 struct lua_State;
@@ -33,7 +36,9 @@ struct VMLimits {
     // a per-place cap on that is future work.
     size_t memory_bytes = size_t(1) << 30;
     // How long one resume may run before it is stopped with a timeout error,
-    // so an endless loop cannot freeze the editor.
+    // so an endless loop cannot freeze the editor. A script that catches the
+    // error gets one more second to run its handlers (kTimeoutGrace), so the
+    // most a resume can run is timeout_seconds + 1.
     double timeout_seconds = 10.0;
 };
 
@@ -77,6 +82,28 @@ public:
     lua_State* load(lua_State* L, std::string_view source, std::string_view chunk_name,
                     Instance* script);
 
+    // Handlers connected by scripts check this token before calling into the
+    // VM; it expires when the VM is destroyed (instances outlive it).
+    std::weak_ptr<int> alive_token() const { return alive_; }
+    // Remembers a connection made by a script so the VM can disconnect it
+    // when it is destroyed.
+    void track(Connection c);
+
+    // Events added with add_class_event, by class name then event name.
+    std::map<std::string, std::map<std::string, EventPusher, std::less<>>, std::less<>>& class_events() {
+        return class_events_;
+    }
+
+    // A pointer the embedder can attach to this VM (the plugin host stores
+    // its Plugin here) and read back from any binding through from(L).
+    void set_context(void* context) { context_ = context; }
+    void* context() const { return context_; }
+
+    // How many event handlers are running inside one another (signals.cpp
+    // limits it).
+    int event_depth() const { return event_depth_; }
+    void set_event_depth(int d) { event_depth_ = d; }
+
     // Seconds the time limit allows per resume (0 turns it off, for tests).
     void set_timeout(double seconds) { limits_.timeout_seconds = seconds; }
 
@@ -90,6 +117,11 @@ private:
     static void interrupt(lua_State* L, int gc);
     void install_globals();
 
+    std::shared_ptr<int> alive_ = std::make_shared<int>(0);
+    std::map<std::string, std::map<std::string, EventPusher, std::less<>>, std::less<>> class_events_;
+    void* context_ = nullptr;
+    int event_depth_ = 0;
+    std::vector<Connection> connections_;
     std::shared_ptr<Instance> game_;
     OutputSink sink_;
     VMLimits limits_;

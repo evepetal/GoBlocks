@@ -18,6 +18,7 @@
 #include <lualib.h>
 
 #include "../engine/script/script_vm.hpp"
+#include "../engine/script/signals.hpp"
 
 using namespace goblocks;
 using namespace goblocks::script;
@@ -212,6 +213,53 @@ static void test_gc_during_nested_resume() {
     CHECK(alive == 2);
 }
 
+static void test_vm_gone_before_instances() {
+    // Instances outlive the VM (play stops, the place stays open). Firing a
+    // signal a script connected to must then do nothing, not crash.
+    auto game = make_place();
+    {
+        Log log;
+        ScriptVM vm(game, log.sink());
+        CHECK(vm.run_source("workspace.ChildAdded:Connect(function() print('fired') end)"));
+    }
+    Instance::create("Folder")->set_parent(game->find_first_child("Workspace"));
+}
+
+static void test_extension_hooks() {
+    // How other modules (the plugin host) add events, methods and context.
+    struct Button { Signal<> click; Signal<const std::string&, int> said; };
+    auto button = std::make_shared<Button>();
+    Log log;
+    int context = 7;
+    ScriptVM vm(make_place(), log.sink());
+    vm.set_context(&context);
+    lua_State* L = vm.state();
+    static const luaL_Reg methods[] = {
+        {"Ping", [](lua_State* L) -> int {
+             lua_pushinteger(L, *static_cast<int*>(ScriptVM::from(L).context()));
+             return 1;
+         }},
+        {nullptr, nullptr}};
+    add_class_methods(L, "Folder", methods);
+    add_class_event(L, "Folder", "Click", [button](lua_State* L, const std::shared_ptr<Instance>&) {
+        push_signal(L, "Click", button->click, button);
+    });
+    add_class_event(L, "Folder", "Said", [button](lua_State* L, const std::shared_ptr<Instance>&) {
+        push_signal(L, "Said", button->said, button);
+    });
+    CHECK(vm.run_source(R"(
+        local f = Instance.new("Folder")
+        assert(f:Ping() == 7)
+        f.Click:Connect(function() print("clicked") end)
+        f.Said:Connect(function(text, n) print(text .. n) end)
+        assert(not pcall(function() return Instance.new("Part").Click end))
+    )"));
+    button->click.fire();
+    button->said.fire("hi", 3);
+    CHECK(log.contains(OutputKind::Print, "clicked"));
+    CHECK(log.contains(OutputKind::Print, "hi3"));
+}
+
 static void test_script_instance() {
     Log log;
     auto game = make_place();
@@ -267,6 +315,8 @@ int main(int argc, char** argv) {
     test_every_property();
     test_scheduler_order();
     test_gc_during_nested_resume();
+    test_vm_gone_before_instances();
+    test_extension_hooks();
     test_script_instance();
 
     if (argc > 1) {

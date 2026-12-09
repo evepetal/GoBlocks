@@ -84,8 +84,8 @@ void push_list(lua_State* L, const std::vector<Instance*>& list) {
 
 // Removes an instance and everything under it from the tree. Children go
 // first so each one leaves the tree while its parent is still known.
-// TODO(signals): disconnect the instance's connections and lock Parent once
-// the signal work lands, as Destroy does in the reference engine.
+// TODO: lock Parent and disconnect the instance's connections, as Destroy
+// does in the reference engine; both need support in engine/core.
 void destroy(Instance& inst) {
     auto children = inst.children();  // copy: the list changes as we go
     for (auto& c : children) destroy(*c);
@@ -215,6 +215,42 @@ int m_clone(lua_State* L) {
     return 1;
 }
 
+// ---- attributes and change signals
+
+int m_get_attribute(lua_State* L) {
+    auto self = check_shared(L, 1);
+    const char* name = luaL_checkstring(L, 2);
+    Value v = guarded(L, [&] { return self->get_attribute(name); });
+    push_value(L, v);
+    return 1;
+}
+int m_set_attribute(lua_State* L) {
+    auto self = check_shared(L, 1);
+    const char* name = luaL_checkstring(L, 2);
+    Value v = to_value(L, 3);
+    if (std::holds_alternative<Nil>(v) && !lua_isnoneornil(L, 3))
+        luaL_error(L, "%s is not a supported attribute type", luaL_typename(L, 3));
+    guarded(L, [&] { self->set_attribute(name, std::move(v)); });
+    return 0;
+}
+int m_get_attributes(lua_State* L) {
+    auto self = check_shared(L, 1);
+    lua_createtable(L, 0, int(self->attributes().size()));
+    for (const auto& [name, value] : self->attributes()) {
+        push_value(L, value);
+        lua_setfield(L, -2, name.c_str());
+    }
+    return 1;
+}
+int m_get_property_changed_signal(lua_State* L) {
+    push_property_signal(L, check_shared(L, 1), luaL_checkstring(L, 2));
+    return 1;
+}
+int m_get_attribute_changed_signal(lua_State* L) {
+    push_attribute_signal(L, check_shared(L, 1), luaL_checkstring(L, 2));
+    return 1;
+}
+
 // ---- DataModel methods
 
 int m_get_service(lua_State* L) {
@@ -257,6 +293,10 @@ const luaL_Reg kInstanceMethods[] = {
     {"Destroy", m_destroy}, {"destroy", m_destroy}, {"Remove", m_destroy}, {"remove", m_destroy},
     {"ClearAllChildren", m_clear_all_children},
     {"Clone", m_clone}, {"clone", m_clone},
+    {"GetAttribute", m_get_attribute}, {"SetAttribute", m_set_attribute},
+    {"GetAttributes", m_get_attributes},
+    {"GetPropertyChangedSignal", m_get_property_changed_signal},
+    {"GetAttributeChangedSignal", m_get_attribute_changed_signal},
     {nullptr, nullptr}};
 
 const luaL_Reg kDataModelMethods[] = {
@@ -320,6 +360,7 @@ int index(lua_State* L) {
         return 1;
     }
     if (push_class_method(L, *self, key)) return 1;
+    if (push_instance_event(L, self, key)) return 1;
     if (Instance* child = self->find_first_child(key)) {
         push_instance(L, child);
         return 1;
@@ -404,6 +445,12 @@ Instance* to_instance(lua_State* L, int idx) {
 }
 
 Instance& check_instance(lua_State* L, int idx) { return *check_shared(L, idx); }
+
+void add_class_methods(lua_State* L, const char* class_name, const luaL_Reg* methods) {
+    lua_getfield(L, LUA_REGISTRYINDEX, kMethods);
+    add_methods(L, class_name, methods);
+    lua_pop(L, 1);
+}
 
 void register_instance_api(lua_State* L) {
     static const luaL_Reg meta[] = {{"__index", index}, {"__newindex", newindex}, {"__tostring", tostring}, {nullptr, nullptr}};

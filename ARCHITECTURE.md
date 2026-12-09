@@ -162,6 +162,7 @@ edit mode. Library: `goblocks_script` (links `goblocks_core`, `Luau.VM`,
 | `instance_api.cpp` | Instances in Luau: property get/set through Reflection, the Instance and DataModel methods, `Instance.new`, `Clone`, `Destroy`. |
 | `values.cpp` | Property `Value` ↔ Luau value, with the coercions scripts expect (enum by item, number or name; nil for an empty reference). |
 | `enums.cpp` | The `Enum` global, built from the enum database. |
+| `signals.hpp/.cpp` | Events: `RBXScriptSignal` and `RBXScriptConnection` over any `goblocks::Signal` (`push_signal`). Instance events: Changed, ChildAdded, ChildRemoved, AttributeChanged, Get*ChangedSignal. |
 | `globals.cpp` | `print`, `warn`, `typeof`, clocks, the `task` library, `require`, `game`/`workspace`. |
 | `luau_util.hpp/.cpp` | Typed userdata helpers, `define_type` (a data type's metatable), `guarded` (engine exceptions → Luau errors). |
 | `tags.hpp` | One userdata tag per engine type. |
@@ -183,6 +184,11 @@ How it fits together:
 - **Identity.** Each instance and enum item is one Luau value for its whole
   life (registry caches), so `==` and table keys work. A script holding an
   instance keeps it alive.
+- **Events.** A script's handler runs in a new thread, like `task.spawn`,
+  so one that waits or errors cannot affect the code that fired the event.
+  Handlers check a token that expires with the VM, and the VM disconnects
+  everything it connected when it is destroyed, because instances outlive
+  play mode.
 - **Errors.** Engine code throws `PropertyError`; bindings run it inside
   `guarded`, which turns it into a Luau error. Uncaught script errors go to
   the output sink with a stack trace and never reach C++.
@@ -492,6 +498,7 @@ re-read what changed.
 | Change colours or spacing | `editor/style.hpp` and `style.cpp` |
 | Add a script data type | a `types/<name>.cpp` with `register_<name>`, a tag in `engine/script/tags.hpp`, a call in `types/register.cpp`, the file in `CMakeLists.txt`, and a test in `tests/luau/` |
 | Add an Instance method | a function and a table entry in `engine/script/instance_api.cpp` (`kInstanceMethods`, or a new table registered under its class name) |
+| Give scripts an event from another module | `push_signal(L, "Name", signal, owner)` from `engine/script/signals.hpp`; for an event on a class, `add_class_event` (methods: `add_class_methods`) from `bindings.hpp` |
 | Add a script global | `engine/script/globals.cpp`, and its line in `api/globals.gbapi` |
 | Change how a part shape looks | `engine/geometry/primitives.cpp` (and the rules in `primitives.hpp`, which the renderer follows) |
 | Change what a union inherits or where it sits | `engine/modeling/solid_modeling.cpp` (`kCarriedOver`, `make_operation`) |

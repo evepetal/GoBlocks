@@ -66,6 +66,7 @@ add_library(goblocks_script STATIC
     engine/script/enums.cpp
     engine/script/instance_api.cpp
     engine/script/globals.cpp
+    engine/script/signals.cpp
     engine/script/types/register.cpp
     engine/script/types/math.cpp
     engine/script/types/vector3.cpp

@@ -3,11 +3,15 @@
 // register_* function lives in the file named after it.
 #pragma once
 
+#include <functional>
 #include <memory>
+#include <string>
+#include <string_view>
 
 #include "engine/core/instance.hpp"
 
 struct lua_State;
+struct luaL_Reg;
 
 namespace goblocks::script {
 
@@ -16,6 +20,7 @@ void register_types(lua_State* L);         // types/*.cpp: Vector3, CFrame, Colo
 void register_enums(lua_State* L);         // enums.cpp: the Enum global
 void register_instance_api(lua_State* L);  // instance_api.cpp: Instance and its methods
 void register_globals(lua_State* L);       // globals.cpp: print, task, require...
+void register_signals(lua_State* L);       // signals.cpp: RBXScriptSignal and Connection
 // Instance methods written in Luau (WaitForChild). Needs task and warn, so
 // register_globals calls it last.
 void register_luau_methods(lua_State* L);
@@ -38,6 +43,26 @@ Value to_value(lua_State* L, int idx);
 void push_instance(lua_State* L, Instance* inst);  // nil for nullptr
 Instance* to_instance(lua_State* L, int idx);      // nullptr if not an Instance
 Instance& check_instance(lua_State* L, int idx);   // raises an argument error
+
+// ---- events ----
+// Pushes the event `key` of inst (Changed, ChildAdded...) and returns true,
+// or returns false and pushes nothing when inst has no such event.
+bool push_instance_event(lua_State* L, const std::shared_ptr<Instance>& inst, std::string_view key);
+// GetPropertyChangedSignal / GetAttributeChangedSignal.
+void push_property_signal(lua_State* L, const std::shared_ptr<Instance>& inst, std::string_view prop);
+void push_attribute_signal(lua_State* L, const std::shared_ptr<Instance>& inst, std::string_view name);
+
+// ---- extending Instance from other modules (plugins, services) ----
+
+// Adds methods scripts can call on instances of `class_name` and its
+// subclasses (looked up after properties, before children). Call before
+// the VM runs scripts.
+void add_class_methods(lua_State* L, const char* class_name, const luaL_Reg* methods);
+
+// Adds an event scripts reach as inst.<event_name> on `class_name` and its
+// subclasses. `push` must push an RBXScriptSignal (see signals.hpp).
+using EventPusher = std::function<void(lua_State*, const std::shared_ptr<Instance>&)>;
+void add_class_event(lua_State* L, std::string class_name, std::string event_name, EventPusher push);
 
 // ---- enums ----
 void push_enum_item(lua_State* L, const char* enum_name, int32_t value);

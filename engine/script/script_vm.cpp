@@ -58,7 +58,17 @@ ScriptVM::ScriptVM(std::shared_ptr<Instance> game, OutputSink sink, VMLimits lim
 }
 
 ScriptVM::~ScriptVM() {
+    alive_.reset();  // handlers still on instances see this first
+    for (Connection& c : connections_) c.disconnect();
     if (L_) lua_close(L_);
+}
+
+void ScriptVM::track(Connection c) {
+    // Drop the ones already disconnected so a script that connects and
+    // disconnects in a loop does not grow this list.
+    if (connections_.size() >= 64 && connections_.size() % 64 == 0)
+        std::erase_if(connections_, [](const Connection& k) { return !k.connected(); });
+    connections_.push_back(std::move(c));
 }
 
 ScriptVM& ScriptVM::from(lua_State* L) {
@@ -118,6 +128,7 @@ void ScriptVM::install_globals() {
     register_types(L_);
     register_enums(L_);
     register_instance_api(L_);
+    register_signals(L_);
     register_globals(L_);
 }
 

@@ -31,6 +31,8 @@ enum Tag : int {
     kTagRegion3,
     kTagVector3int16,
     kTagVector2int16,
+    kTagSignal,      // RBXScriptSignal: an event of one instance
+    kTagConnection,  // RBXScriptConnection: one connected handler
     kTagCount
 };
 
