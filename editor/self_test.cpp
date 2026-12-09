@@ -1,0 +1,97 @@
+// Headless editor check run by CTest and CI (goblocks --editor-test).
+// Run with SDL_VIDEO_DRIVER=offscreen and a software Vulkan driver
+// (lavapipe) so it needs no display. It drives the real Editor: the same
+// init, frame loop and actions a person uses, then checks what was drawn.
+#include "editor.hpp"
+
+#include <imgui.h>
+#include <imgui_internal.h>  // FindWindowByName
+
+#include <cstdio>
+#include <cstdlib>
+#include <string>
+
+#include "style.hpp"
+
+namespace goblocks::editor {
+namespace {
+
+int count_parts(Instance* root) {
+    int n = root->is_a("BasePart");
+    for (const auto& c : root->children()) n += count_parts(c.get());
+    return n;
+}
+
+}  // namespace
+
+int Editor::run_self_test() {
+    int failures = 0;
+    auto check = [&](bool ok, const std::string& what) {
+        std::printf("%s %s\n", ok ? "ok  " : "FAIL", what.c_str());
+        failures += !ok;
+    };
+
+    test_mode_ = true;
+    if (!init()) {
+        const bool required = std::getenv("GOBLOCKS_REQUIRE_GPU") != nullptr;
+        std::printf("%s: the editor could not start%s\n", required ? "FAIL" : "skip",
+                    no_gpu_ ? " (no usable GPU)" : "");
+        return no_gpu_ && !required ? 77 : 1;
+    }
+    for (int i = 0; i < 3; ++i) frame();  // the dock layout settles over the first frames
+
+    // Every panel exists, is visible and has a real size.
+    for (const char* name : {kExplorer, "###Properties", kToolbox, kOutput, kViewport}) {
+        ImGuiWindow* w = ImGui::FindWindowByName(name);
+        check(w && w->WasActive && !w->Hidden && w->Size.x > 50 && w->Size.y > 50,
+              std::string("panel drawn: ") + name);
+    }
+    ImDrawData* draw = ImGui::GetDrawData();
+    check(draw && draw->TotalVtxCount > 1000, "frame produced geometry");
+    check(icons_.get("home.part") != ImTextureID{}, "ribbon icons loaded");
+
+    // The main actions, through the same calls the ribbon makes.
+    Instance* ws = service("Workspace");
+    const int parts = count_parts(ws);
+    insert_part(1);
+    frame();
+    check(count_parts(ws) == parts + 1, "insert part");
+    undo();
+    frame();
+    check(count_parts(ws) == parts, "undo insert");
+    redo();
+    frame();
+    check(count_parts(ws) == parts + 1, "redo insert");
+    check(selection_.size() <= 1, "selection pruned after undo and redo");
+
+    select(ws->find_first_child("SpawnLocation"), false);
+    frame();  // draws the Properties rows for a real part
+    delete_selection();
+    check(!ws->find_first_child("SpawnLocation"), "delete");
+    undo();
+    check(ws->find_first_child("SpawnLocation") != nullptr, "undo delete");
+
+    Instance* current = ws->find_first_child("Camera");
+    check(current && is_current_camera(current), "starter place has a current camera");
+    select(current, false);
+    delete_selection();
+    check(current->parent() == ws, "current camera is not deletable");
+    Instance* extra = insert("Camera", ws);
+    delete_selection();  // insert() selected it
+    check(extra && extra->parent() == nullptr, "other cameras can be deleted");
+    undo();
+    check(extra && extra->parent() == ws, "undo camera delete");
+
+    insert_gui("TextLabel");
+    frame();
+    check(service("StarterGui")->find_first_child("ScreenGui") != nullptr, "insert GUI");
+
+    for (const LogLine& l : log_)
+        if (l.level == LogLine::Error) check(false, "no errors in Output: " + l.text);
+
+    shutdown();
+    std::printf("%s: %d failure%s\n", failures ? "FAILED" : "passed", failures, failures == 1 ? "" : "s");
+    return failures ? 1 : 0;
+}
+
+}  // namespace goblocks::editor

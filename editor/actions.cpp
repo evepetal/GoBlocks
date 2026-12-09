@@ -21,7 +21,7 @@ void Editor::build_place() {
         return inst.get();
     };
     Instance* ws = add("Workspace", game_.get());
-    add("Camera", ws);
+    ws->set("CurrentCamera", InstanceRef(add("Camera", ws)), Access::Engine);
     Instance* base = add("Part", ws);
     base->set("Name", std::string("Baseplate"));
     base->set("Size", Vector3{512, 16, 512});
@@ -74,6 +74,11 @@ void Editor::prune_selection() {
         return i != nullptr;
     };
     std::erase_if(selection_, [&](Instance* i) { return !in_place(i); });
+}
+
+bool Editor::is_current_camera(Instance* inst) const {
+    Instance* ws = service("Workspace");
+    return ws && std::get<InstanceRef>(ws->get("CurrentCamera", Access::Engine)).get() == inst;
 }
 
 Instance* Editor::service(const char* name) const { return game_->find_first_child(name); }
@@ -135,13 +140,13 @@ void Editor::insert_gui(const char* class_name) {
         parent = sg->find_first_child("ScreenGui");
         if (!parent) parent = add_instance("ScreenGui", sg, false);
     }
-    if (Instance* g = add_instance(class_name, parent, true)) {
-        if (g->is_a("GuiObject")) {
-            g->set("Size", UDim2{{0, 200}, {0, 50}});
-            g->set("Position", UDim2{{0.5f, -100}, {0.5f, -25}});
-        }
+    Instance* g = add_instance(class_name, parent, true);
+    if (g && g->is_a("GuiObject")) {
+        g->set("Size", UDim2{{0, 200}, {0, 50}});
+        g->set("Position", UDim2{{0.5f, -100}, {0.5f, -25}});
     }
-    checkpoint(std::string("Insert ") + class_name);
+    // If only the ScreenGui was made, name the step after what exists.
+    checkpoint(std::string("Insert ") + (g ? class_name : "ScreenGui"));
 }
 
 void Editor::delete_selection() {
@@ -155,6 +160,8 @@ void Editor::delete_selection() {
     std::vector<Instance*> doomed;
     for (Instance* s : selection_)
         if (s == game_.get() || s->parent() == game_.get()) log(LogLine::Warning, s->name() + " cannot be deleted.");
+        else if (is_current_camera(s))  // the viewport looks through it
+            log(LogLine::Warning, s->name() + " is the current camera and cannot be deleted.");
         else if (!ancestor_selected(s)) doomed.push_back(s);  // services stay
     selection_.clear();
     for (Instance* d : doomed) d->set_parent(nullptr);  // history keeps it for undo

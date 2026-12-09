@@ -97,7 +97,8 @@ if(GOBLOCKS_BUILD_EDITOR)
     add_library(goblocks_editor STATIC
         editor/editor.cpp editor/actions.cpp editor/toolbar.cpp editor/style.cpp editor/icons.cpp
         editor/explorer.cpp editor/properties.cpp editor/toolbox.cpp editor/output.cpp editor/viewport.cpp
-        editor/transform_tools.cpp editor/tools/overlay_imgui.cpp)
+        editor/transform_tools.cpp editor/tools/overlay_imgui.cpp
+        editor/self_test.cpp)
     target_link_libraries(goblocks_editor PUBLIC goblocks_core goblocks_history goblocks_renderer goblocks_tools imgui nanosvg Luau.VM Luau.Compiler)
     target_compile_definitions(goblocks_editor PRIVATE
         GOBLOCKS_VERSION="${PROJECT_VERSION}" GOBLOCKS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
@@ -174,5 +175,15 @@ if(GOBLOCKS_BUILD_TESTS)
     goblocks_warnings(test_history)
     add_test(NAME history COMMAND test_history)
     add_test(NAME self_test COMMAND goblocks --self-test)
+    if(GOBLOCKS_BUILD_EDITOR)
+        # Opens the real editor offscreen. Skips (77) where there is no GPU,
+        # such as the Flatpak build sandbox; CI sets GOBLOCKS_REQUIRE_GPU and
+        # installs lavapipe so it always runs there.
+        add_test(NAME editor_headless COMMAND goblocks --editor-test)
+        set_tests_properties(editor_headless PROPERTIES
+            ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen"
+            SKIP_RETURN_CODE 77
+            TIMEOUT 120)
+    endif()
     add_test(NAME icons COMMAND Python3::Interpreter -I ${CMAKE_SOURCE_DIR}/tools/fetch_icons.py --check)
 endif()

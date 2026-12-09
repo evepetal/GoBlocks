@@ -42,6 +42,12 @@ public:
     // Runs the editor until the window closes. Returns the process exit code.
     int run();
 
+    // Headless check for CI (self_test.cpp): opens the editor, draws a few
+    // frames, exercises the main actions and checks that every panel drew.
+    // Returns 0 on success, 1 on failure, 77 (CTest's "skipped") when the
+    // machine has no usable GPU and GOBLOCKS_REQUIRE_GPU is not set.
+    int run_self_test();
+
 private:
     bool init();
     void shutdown();
@@ -82,6 +88,7 @@ private:
     void toggle_on_selection(const char* prop);
     void set_on_selection(const char* prop, const Value& v);
     Instance* service(const char* name) const;
+    bool is_current_camera(Instance* inst) const;  // Workspace.CurrentCamera
     bool is_selected(Instance* inst) const;
     void select(Instance* inst, bool additive);
     void checkpoint(const std::string& step);  // closes an undo step
@@ -103,6 +110,8 @@ private:
     bool looking_ = false, panning_ = false;  // a right / middle drag started in the view
     std::string layout_path_;
     bool running_ = true;
+    bool test_mode_ = false;  // no saved layout, no vsync wait
+    bool no_gpu_ = false;     // init() failed for want of a GPU
     bool first_layout_ = false;
     Uint64 start_ticks_ = 0;
 

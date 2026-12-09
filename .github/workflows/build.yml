@@ -44,6 +44,11 @@ jobs:
       - name: Build
         run: cmake --build build
       - name: Test
+        # The headless editor test must run here, not skip: CI is where the
+        # reviewer's check of editor and graphics changes comes from.
+        env:
+          GOBLOCKS_REQUIRE_GPU: '1'
+          VK_ICD_FILENAMES: /usr/share/vulkan/icd.d/lvp_icd.json
         run: ctest --test-dir build --output-on-failure
 
   # The Flatpak is slow to build, so it only runs where it is published:

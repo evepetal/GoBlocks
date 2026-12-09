@@ -184,6 +184,7 @@ and so on. The editor owns one `History` per open place.
 | `output.cpp` | Output panel: the log with filters. |
 | `viewport.cpp` | The Viewport panel: shows the renderer's texture, turns mouse and keys into camera moves, clicks into selection, and records the 3D pass each frame. |
 | `transform_tools.cpp` | Connects `editor/tools` to the editor: fills a `ToolFrame` from Dear ImGui input, applies a requested selection, draws the overlay. Called first in `viewport_input`, so a tool that takes the mouse blocks camera drags and clicks. |
+| `self_test.cpp` | `goblocks --editor-test`: opens the real editor offscreen, draws frames, runs the main actions and checks every panel drew. CTest runs it as `editor_headless`; CI runs it on software Vulkan (lavapipe) and fails if it cannot start. |
 | `style.hpp/.cpp` | Colours, theme and shared UI helpers. Change the look here. |
 | `icons.hpp/.cpp` | Loads `icons.map`, rasterises Lucide SVGs with NanoSVG and uploads them as GPU textures. |
 | `paths.hpp` | Where bundled data (`share/goblocks` or the source tree's `assets/`) and user settings (the layout file) live. |

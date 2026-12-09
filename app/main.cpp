@@ -20,7 +20,7 @@
 using namespace goblocks;
 
 static void usage() {
-    std::puts("Usage: goblocks [--help | --version | --classes | --class NAME | --globals | --self-test]\n"
+    std::puts("Usage: goblocks [--help | --version | --classes | --class NAME | --globals | --self-test | --editor-test]\n"
               "       goblocks --check FILE           open a place or model and report what it holds\n"
               "       goblocks --convert FILE OUTPUT  open any supported file, save it as .gbpx or .gbmx");
 }
@@ -126,6 +126,9 @@ int main(int argc, char** argv) {
         if (a == "--self-test") return self_test();
         if (a == "--check" && argc > 2) return check_file(argv[2]);
         if (a == "--convert" && argc > 3) return convert_file(argv[2], argv[3]);
+#ifdef GOBLOCKS_HAS_EDITOR
+        if (a == "--editor-test") return goblocks::editor::Editor().run_self_test();
+#endif
     } catch (const formats::FormatError& e) {
         std::fprintf(stderr, "error: %s\n", e.message.c_str());
         return 1;

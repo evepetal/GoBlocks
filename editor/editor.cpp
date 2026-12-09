@@ -43,10 +43,11 @@ bool Editor::init() {
                                   false, nullptr);
     if (!device_ || !SDL_ClaimWindowForGPUDevice(device_, window_)) {
         SDL_Log("GoBlocks: no usable GPU (Vulkan, Metal or D3D12): %s", SDL_GetError());
+        no_gpu_ = true;
         return false;
     }
     SDL_SetGPUSwapchainParameters(device_, window_, SDL_GPU_SWAPCHAINCOMPOSITION_SDR,
-                                  SDL_GPU_PRESENTMODE_VSYNC);
+                                  test_mode_ ? SDL_GPU_PRESENTMODE_IMMEDIATE : SDL_GPU_PRESENTMODE_VSYNC);
     SDL_SetWindowPosition(window_, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
     SDL_ShowWindow(window_);
 
@@ -54,9 +55,14 @@ bool Editor::init() {
     ImGui::CreateContext();
     ImGuiIO& io = ImGui::GetIO();
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard | ImGuiConfigFlags_DockingEnable;
-    layout_path_ = (config_dir() / "layout.ini").string();
-    first_layout_ = !std::filesystem::exists(layout_path_);
-    io.IniFilename = layout_path_.c_str();
+    if (test_mode_) {
+        io.IniFilename = nullptr;  // always the default layout, never touch the user's
+        first_layout_ = true;
+    } else {
+        layout_path_ = (config_dir() / "layout.ini").string();
+        first_layout_ = !std::filesystem::exists(layout_path_);
+        io.IniFilename = layout_path_.c_str();
+    }
     apply_theme(scale);
 
     ImGui_ImplSDL3_InitForSDLGPU(window_);
