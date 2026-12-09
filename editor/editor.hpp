@@ -159,7 +159,14 @@ private:
     void combine_selection(bool intersect);  // Union, or Intersect when true
     void negate_selection();
     void separate_selection();
-    void group_selection();
+    void group_selection(const char* container = "Model");  // "Folder" for Group as Folder
+    // Clipboard shortcuts (clipboard.cpp), one undo step each.
+    void copy_selection();
+    void cut_selection();
+    void paste(bool into_selection);  // under Workspace, or under the selected object
+    void duplicate_selection();
+    void ungroup_selection();
+    void select_all();
     void toggle_on_selection(const char* prop);
     void set_on_selection(const char* prop, const Value& v);
     Instance* service(const char* name) const;
@@ -217,6 +224,7 @@ private:
     std::unique_ptr<History> history_;
     std::string pending_step_ = "Edit";  // name for edits not yet in a step
     std::vector<Instance*> selection_;
+    std::vector<std::shared_ptr<Instance>> clipboard_;  // copies made by Copy and Cut (clipboard.cpp)
     // The Selection service plugins see, kept in step with selection_ by
     // sync_selection(). Recreated with each place.
     std::unique_ptr<Selection> selection_service_;

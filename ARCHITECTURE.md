@@ -31,7 +31,7 @@ layers, and each layer only uses the layers below it:
   ├── engine/replication Play's client world, kept in step with the server world
   ├── engine/history     undo and redo
   ├── engine/formats     open and save place and model files
-  ├── engine/render      draws the place on the GPU (only renderer.* touches the GPU)
+  ├── engine/render      draws the place on the GPU (only renderer.* and post_effects.* touch the GPU)
   │        │  uses gui (the interface it draws over the 3D view)
   ├── engine/gui         lays out ScreenGuis (frames, scrolling frames) into rectangles
   ├── engine/physics     Jolt physics, only during Play and only on unanchored parts
@@ -262,6 +262,13 @@ How it fits together:
   `step` (PostSimulation/Heartbeat, then waiting threads), replication and
   remotes, then the client's `pre_simulation` and `step`. IsClient and
   IsServer follow the runner's side; edit mode counts as the server.
+- **Touches and collision groups.** `touch_events.cpp` gives BasePart
+  Touched and TouchEnded; Play hands it the server physics world's touch
+  signals (`set_touch_events`), and every other VM gets events that never
+  fire. `collision_groups_api.cpp` puts the group methods on Workspace and
+  PhysicsService; they edit Workspace's hidden `CollisionGroups` text
+  (`engine/core/collision_groups.hpp`), which physics watches. See
+  `docs/design/0018-touched-and-collision-groups.md`.
 - **Data stores.** `datastore_api.cpp` gives `DataStoreService` and
   `DataStore` their methods. Values go through `pack.hpp` and
   `codec::to_json` into `engine/datastore`'s `LocalStore`: one JSON file
@@ -522,6 +529,18 @@ Jolt is linked privately; no header outside this folder includes it.
   one body, so each part's shape carries a small `Surface` record. A shape
   filter drops contacts with non-colliding parts, and friction and
   elasticity combine per touching pair (weighted average).
+- **Touches and collision groups.** Each `Surface` also carries CanTouch,
+  the part's collision group id and the part. `ContactRules` decides per
+  pair whether to collide (both CanCollide, groups collide) and whether
+  to report a touch (both CanTouch, and groups collide if
+  TouchesUseCollisionGroups). A contact that only touches becomes a Jolt
+  sensor contact. `TouchListener` counts contacts per pair of parts on
+  Jolt's threads; after each frame `fire_touches` compares with the last
+  frame and fires `touched` and `touch_ended` (so a rebuilt body fires
+  nothing). Changing CanTouch, CollisionGroup or the group table rebuilds
+  bodies. Bodies of more than one part turn off Jolt's manifold
+  reduction, which would merge contacts of different parts into one
+  named after a single part.
 - **Edit and run modes.** Edit mode keeps bodies and the derived
   properties (Mass, CenterOfMass, CurrentPhysicalProperties, AssemblyMass,
   AssemblyCenterOfMass, AssemblyRootPart, joint Active) current but never
@@ -588,6 +607,7 @@ Jolt is linked privately; no header outside this folder includes it.
 | `actions.cpp` | Every change to the place: new place, select, insert, delete, group, set a property on the selection, undo and redo. Panels call these; they do not change instances themselves. Each action ends with `checkpoint("Step name")`, which closes an undo step in the place's `History`. Property edits from the Properties panel close into a step when the user lets go of the widget. |
 | `files.cpp` | File > New, Open, Save and Save As, and `goblocks FILE`. Uses the system file dialogs; reading and writing is `engine/formats`. A place replaces the open one (with a fresh undo history), a model is inserted as one undo step, and a Roblox import report goes to Output. `.gbp` saves fall back to `.gbpx` until binary lands in M4. |
 | `modeling.cpp` | Model tab Union, Intersect, Negate and Separate (Ctrl+Shift+G, I, N, U). `engine/modeling` builds the new instances; this file swaps them in for the selection as one undo step each. |
+| `clipboard.cpp` | Copy, Cut, Paste (Ctrl+Shift+V pastes into the selection), Duplicate, Ungroup and Select All. The clipboard is a list of clones held by the editor. |
 | `plugins.cpp` | The plugin host with its Luau runner (each plugin in its own VM, print and errors to Output, stepped every frame), the Selection service shared with plugins (kept in step with `selection_` once per frame; empty to plugins during Play), plugin toolbars on the Plugins tab (Click handlers run after drawing) and the Manage Plugins window. |
 | `plugin_input.cpp` | The active plugin's mouse and keys in the viewport (picking through its TargetFilter, Up events to the plugin that got the Down), and how plugin tools and the editor's own tools take turns. |
 | `toolbar.cpp` | Menu bar, ribbon tabs and buttons, command bar (runs Luau on the open place, or on the world shown during Play), status bar. |
@@ -666,8 +686,9 @@ drive them with a scripted pointer (`tests/test_tools.cpp`).
 | `materials.hpp/.cpp` | One row per `Enum.Material`: which procedural pattern, its scale, contrast, roughness, highlight and glow. |
 | `camera.hpp/.cpp` | The Studio-style editor camera: WASD/QE, right-drag look, middle-drag pan, wheel zoom to the pointer, F focus, `,` `.` orbit. |
 | `render_math.hpp` | The few vector and matrix helpers the above need. |
-| `renderer.hpp/.cpp` | SDL GPU code: pipelines, the five shape meshes (from `engine/geometry`'s `make_part_mesh` at size 1, scaled per part in the shader), one instanced draw per shape, one instanced draw per union mesh (copies of a union share one mesh, uploaded once and kept while it is used), skinned parts (Jointed bodies) through their own pipelines, one instanced draw per skin, with each frame's bone moves in a storage buffer (design note 0007), transparent parts back to front, the interface (`engine/gui`) last in one instanced draw, a depth-only shadow pass before the main pass, 4x MSAA when available. |
-| `shaders/` | GLSL: `part.*` (patterns, lighting and shadow lookup), `shadow.*` (depth only, for the shadow map), `skinned.vert` and `skinned_shadow.vert` (the same, with each vertex first bent by its bones in `skin.glsl`), `gui.*` (the interface's rectangles, clipped per rectangle), `sky.*` (the sky dome with sun, moon and stars), `grid.*`, and `common.glsl` (noise, the sky model and the air: fog and Atmosphere). Compiled to SPIR-V headers by `cmake/Shaders.cmake`. |
+| `renderer.hpp/.cpp` | SDL GPU code: pipelines, the five shape meshes (from `engine/geometry`'s `make_part_mesh` at size 1, scaled per part in the shader), one instanced draw per shape, one instanced draw per union mesh (copies of a union share one mesh, uploaded once and kept while it is used), skinned parts (Jointed bodies) through their own pipelines, one instanced draw per skin, with each frame's bone moves in a storage buffer (design note 0007), transparent parts back to front into a half-float scene image (distance in alpha), a depth-only shadow pass before the main pass, 4x MSAA when available; then the post effects into the 8-bit picture and the interface (`engine/gui`) over it. |
+| `post_effects.hpp/.cpp` | The post-effect passes (design note 0017): bloom and blur through chains of half-size images, depth of field, sun rays, then ColorCorrection after bloom. Public only because `renderer.hpp` holds it. |
+| `shaders/` | GLSL: `part.*` (patterns, lighting and shadow lookup), `shadow.*` (depth only, for the shadow map), `skinned.vert` and `skinned_shadow.vert` (the same, with each vertex first bent by its bones in `skin.glsl`), `gui.*` (the interface's rectangles, clipped per rectangle), `sky.*` (the sky dome with sun, moon and stars), `post_down.frag`, `post_up.frag`, `sun_rays.frag` and `composite.frag` (the post effects, run by `post_effects.cpp`), `grid.*`, and `common.glsl` (noise, the sky model and the air: fog and Atmosphere). Compiled to SPIR-V headers by `cmake/Shaders.cmake`. |
 
 Conventions: studs, Y up, right-handed; cameras look down their own -Z.
 The camera's depth is reversed (near plane at 1, far plane at 0), which
