@@ -1,59 +1,137 @@
 # GoBlocks
 
-An offline 3D game engine and editor for building worlds from parts,
-scripted in Luau. Early development: this repo currently holds the engine's
-class and property database and the C++ property system built from it.
+GoBlocks is a 3D game engine and editor written in C++ from scratch. It is
+modelled on Roblox Studio. The aim is that you build places out of parts in
+the editor, script them in Luau, and extend the editor with plugins that use
+the same API names as Roblox plugins. GoBlocks runs offline and has no
+accounts, marketplace or cloud storage.
 
-## Install
+GoBlocks is in early development and the editor does not exist yet. What
+the repository has today:
 
-Download `GoBlocks.flatpak` from the
-[latest release](https://github.com/evepetal/GoBlocks/releases) (or the
-`nightly` pre-release for the newest build from `main`), then:
+- a database of the engine's classes, properties, enums and script globals,
+  kept in `api/*.gbapi`
+- a generator, `tools/gen_api.py`, that checks the database and turns it into
+  C++ tables
+- the core object model (`Instance`) and a reflection layer built on those
+  tables
+- a `goblocks` command that prints what the database contains
+- a Flatpak build that CI publishes on every push to `main`
 
+Luau scripting, the 3D viewport, the editor window and plugin loading are
+planned and not yet written.
+
+## Install the Flatpak
+
+Every push to `main` replaces the build on the
+[nightly release](https://github.com/evepetal/GoBlocks/releases/tag/nightly).
+Tags such as `v0.1.0` get their own release on the
+[releases page](https://github.com/evepetal/GoBlocks/releases).
+
+The app runs on the `org.freedesktop.Platform` 25.08 runtime, which Flatpak
+fetches from Flathub. If you have not added Flathub before:
+
+    flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+
+Download and install the nightly build:
+
+    curl -LO https://github.com/evepetal/GoBlocks/releases/download/nightly/GoBlocks.flatpak
     flatpak install --user GoBlocks.flatpak
+
+Check that it works:
+
     flatpak run io.github.evepetal.GoBlocks --version
 
-## Layout
+To move to a newer nightly, download the file again and add `--reinstall` to
+the install command. To remove GoBlocks:
+
+    flatpak uninstall --user io.github.evepetal.GoBlocks
+
+Until the editor lands, the app is a command-line tool:
+
+    goblocks --version        print the version
+    goblocks --classes        list every class
+    goblocks --class Part     show a class's properties and their defaults
+    goblocks --globals        list script globals and libraries
+    goblocks --self-test      create one of every creatable class
+
+Under Flatpak, put `flatpak run io.github.evepetal.GoBlocks` in place of
+`goblocks`.
+
+## Build from source
+
+You need CMake 3.24 or newer, a C++20 compiler, Ninja and
+Python 3. On Debian or Ubuntu:
+
+    sudo apt install cmake ninja-build g++ python3
+
+Configure, build and run the tests:
+
+    cmake -S . -B build -G Ninja
+    cmake --build build
+    ctest --test-dir build --output-on-failure
+
+The binary is `build/goblocks`:
+
+    ./build/goblocks --class Part
+
+The build runs `tools/gen_api.py` whenever a file in `api/` changes. If the
+database has a mistake, the generator lists every problem it found and the
+build stops.
+
+To skip the tests, configure with `-DGOBLOCKS_BUILD_TESTS=OFF`. CI builds a
+Debug configuration with AddressSanitizer, UndefinedBehaviorSanitizer and
+`-Werror`. To build the same way locally:
+
+    cmake -S . -B build-ci -G Ninja -DCMAKE_BUILD_TYPE=Debug \
+        -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -Werror"
+    cmake --build build-ci
+    ctest --test-dir build-ci --output-on-failure
+
+### Build the Flatpak locally
+
+This needs `flatpak-builder`. The manifest builds in Release mode and runs the
+tests as part of the build.
+
+    flatpak-builder --user --install --install-deps-from=flathub --force-clean \
+        build-flatpak packaging/flatpak/io.github.evepetal.GoBlocks.yml
+    flatpak run io.github.evepetal.GoBlocks --version
+
+## Repository layout
 
     api/classes.gbapi     classes, properties, types, defaults, categories
     api/enums.gbapi       enums ("verify" = check numbers before binary files)
     api/globals.gbapi     script globals, libraries and data types
     api/excluded.gbapi    online-only classes and members that are left out
     tools/gen_api.py      checks the database and writes the C++ tables
+    tools/fetch_icons.py  vendors and checks the Lucide editor icons
     engine/core/          Value, Reflection, Instance
     app/                  the goblocks executable
     tests/                tests run by CTest
     assets/icons/         editor icon map and vendored Lucide icons
     packaging/            desktop file, icon, metainfo, Flatpak manifest
+    .github/workflows/    CI: build, test, Flatpak, releases
 
-## Build from source
+## Adding a property
 
-Needs CMake 3.24+, a C++20 compiler, Ninja and Python 3.
-
-    cmake -S . -B build -G Ninja
-    cmake --build build
-    ctest --test-dir build --output-on-failure
-    ./build/goblocks --class Part
-
-Build the Flatpak locally:
-
-    flatpak-builder --user --install --force-clean build-flatpak \
-        packaging/flatpak/io.github.evepetal.GoBlocks.yml
+Add one line under the right class and `@Category` in `api/classes.gbapi`,
+then rebuild. The generator rejects the line if it is malformed or names
+something on the exclusion list.
 
 ## Editor icons
 
 Editor icons come from [Lucide](https://lucide.dev/icons/). To add or change
 one, edit `assets/icons/icons.map`, then run
-`python3 tools/fetch_icons.py <lucide checkout>`; CTest checks every mapped
-icon is vendored.
-
-## Adding a property
-
-Add one line under the right class and `@Category` in `api/classes.gbapi`,
-then rebuild. The generator stops the build with a list of problems if the
-line is wrong or names something on the exclusion list.
+`python3 tools/fetch_icons.py <lucide checkout>`. CTest fails if a mapped icon
+is missing from `assets/icons/lucide/`.
 
 ## Licence
 
-Copyright (c) 2026 evepetal. All rights reserved. See `LICENSE`.
-Third-party components keep their own licences; see `THIRD_PARTY_NOTICES.md`.
+Copyright (c) 2026 evepetal. All rights reserved. GoBlocks is not open
+source, and you may not use, copy, modify or distribute it without written
+permission. See `LICENSE`.
+
+Third-party components keep their own licences. They are listed in
+`THIRD_PARTY_NOTICES.md` and installed with every build.
+
+GoBlocks is not affiliated with or endorsed by Roblox Corporation.
