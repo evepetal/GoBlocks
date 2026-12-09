@@ -101,6 +101,22 @@ quads to the renderer. Scripts' `Emit` and `Clear` reach it through
 - Sphere, Cylinder and Disc shapes and the Drag formula are our reading of
   the Creator Hub, not checked against Studio.
 
+## Textured materials (MaterialVariant)
+
+`scene.cpp` gives a part the maps of the MaterialVariant it uses (found by
+`engine/core/material_variants.hpp`, shared with scripts) as a
+`SurfaceMaps` of content ids. The renderer loads each image once into one
+512 x 512 layer of a texture array (`textures.hpp`) and puts the layer
+numbers in the part's instance record, so textured parts still draw in
+instanced batches. `part.frag` tiles the maps in studs on the face the
+normal points at most. `RenderScene` re-reads every part when anything in
+MaterialService changes. Rules and what is left out (Organic tiling,
+emissive maps, CustomPhysicalProperties): design note
+`docs/design/0035-material-variants-and-surface-appearance.md`.
+
+- Up to 128 distinct maps; more draw untextured.
+- The metalness response is tuned by eye, not compared with Studio.
+
 ## Known costs
 
 - A union's mesh is rebuilt and uploaded again whenever its Size changes, so

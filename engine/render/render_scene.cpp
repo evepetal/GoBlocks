@@ -93,6 +93,16 @@ void SpatialGrid::clear() {
 
 // ---- RenderScene ----
 
+namespace {
+
+bool has_variant_below(const Instance& root) {
+    for (const auto& c : root.children())
+        if (c->is_a("MaterialVariant") || has_variant_below(*c)) return true;
+    return false;
+}
+
+}  // namespace
+
 void RenderScene::attach(Instance* workspace) {
     if (workspace && workspace_.lock().get() == workspace) return;
     detach();
@@ -100,11 +110,44 @@ void RenderScene::attach(Instance* workspace) {
     workspace_ = workspace->shared_from_this();
     hook_children(*workspace, workspace_connections_);
     watch_subtree(*workspace);
+    if (Instance* game = workspace->parent()) {
+        // Variants come and go anywhere in the place (a Folder of them
+        // dropped into MaterialService, the service made by a script).
+        auto touches = [this, game](Instance* i) {
+            if (i && (i->is_a("MaterialService") || i->is_a("MaterialVariant") || has_variant_below(*i))) {
+                watch_materials(*game);
+                materials_dirty_ = true;
+            }
+        };
+        workspace_connections_.push_back(game->descendant_added().connect(touches));
+        workspace_connections_.push_back(game->descendant_removing().connect(touches));
+        watch_materials(*game);
+    }
+}
+
+// Follows Changed on MaterialService and every MaterialVariant under it,
+// dropping the old connections first.
+void RenderScene::watch_materials(const Instance& game) {
+    for (Connection& c : material_connections_) c.disconnect();
+    material_connections_.clear();
+    std::vector<const Instance*> stack;
+    for (const auto& c : game.children())
+        if (c->is_a("MaterialService")) stack.push_back(c.get());
+    while (!stack.empty()) {
+        Instance& node = const_cast<Instance&>(*stack.back());  // connecting does not change it
+        stack.pop_back();
+        if (node.is_a("MaterialService") || node.is_a("MaterialVariant"))
+            material_connections_.push_back(node.changed().connect([this](const std::string&) { materials_dirty_ = true; }));
+        for (const auto& c : node.children()) stack.push_back(c.get());
+    }
 }
 
 void RenderScene::detach() {
     for (Connection& c : workspace_connections_) c.disconnect();
     workspace_connections_.clear();
+    for (Connection& c : material_connections_) c.disconnect();
+    material_connections_.clear();
+    materials_dirty_ = false;
     for (Entry& e : entries_)
         for (Connection& c : e.connections) c.disconnect();
     entries_.clear();
@@ -213,6 +256,10 @@ void RenderScene::forget_subtree(const Instance& root) {
 void RenderScene::update() {
     // The Workspace itself was freed (a place was closed): let go of it all.
     if (workspace_.expired() && !ids_.empty()) detach();
+    if (materials_dirty_) {
+        for (const auto& [node, id] : ids_) dirty_.insert(id);
+        materials_dirty_ = false;
+    }
     for (uint32_t id : dirty_) refresh(id);
     dirty_.clear();
     // Unions are re-checked every frame: their geometry can be replaced

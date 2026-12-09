@@ -839,6 +839,93 @@ class Sound : Instance
   RollOffMinDistance float = 10
   RollOffMaxDistance float = 10000
 
+# ---------------------------------------------------------------- materials
+
+# Textured materials (design note 0035). A part uses a MaterialVariant by
+# naming it in BasePart.MaterialVariant, or MaterialService names one per
+# base material as the place-wide override (<Material>Name). The maps are
+# local image files, like Decal.Texture. Defaults from the Studio probe.
+class MaterialService : Instance service nocreate
+  @Behavior
+  # Stored for place files; GoBlocks has one set of material looks.
+  Use2022Materials bool = true
+  @Overrides
+  AsphaltName string = ""
+  BasaltName string = ""
+  BrickName string = ""
+  CardboardName string = ""
+  CarpetName string = ""
+  CeramicTilesName string = ""
+  ClayRoofTilesName string = ""
+  CobblestoneName string = ""
+  ConcreteName string = ""
+  CorrodedMetalName string = ""
+  CrackedLavaName string = ""
+  DiamondPlateName string = ""
+  FabricName string = ""
+  FoilName string = ""
+  GlacierName string = ""
+  GraniteName string = ""
+  GrassName string = ""
+  GroundName string = ""
+  IceName string = ""
+  LeafyGrassName string = ""
+  LeatherName string = ""
+  LimestoneName string = ""
+  MarbleName string = ""
+  MetalName string = ""
+  MudName string = ""
+  PavementName string = ""
+  PebbleName string = ""
+  PlasterName string = ""
+  PlasticName string = ""
+  RockName string = ""
+  RoofShinglesName string = ""
+  RubberName string = ""
+  SaltName string = ""
+  SandName string = ""
+  SandstoneName string = ""
+  SlateName string = ""
+  SmoothPlasticName string = ""
+  SnowName string = ""
+  WoodName string = ""
+  WoodPlanksName string = ""
+
+class MaterialVariant : Instance
+  @Appearance
+  BaseMaterial Enum.Material = Plastic
+  ColorMap Content = ""
+  NormalMap Content = ""
+  RoughnessMap Content = ""
+  MetalnessMap Content = ""
+  # Studs one copy of the maps covers; the renderer treats values below 10
+  # as 10, the probe's minimum.
+  StudsPerTile float = 10
+  # Organic draws as Regular for now.
+  MaterialPattern Enum.MaterialPattern = Regular
+  AlphaMode Enum.AlphaMode = Opaque
+  # Stored, not drawn yet.
+  EmissiveStrength float = 1
+  EmissiveTint Color3 = 255,255,255
+  @Physics
+  # Stored; physics does not read it yet.
+  CustomPhysicalProperties PhysicalProperties = nil
+
+# A MeshPart's own maps, laid on the mesh's UVs. Drawn from pull request
+# two of design note 0035.
+class SurfaceAppearance : Instance
+  @Appearance
+  ColorMap Content = ""
+  NormalMap Content = ""
+  RoughnessMap Content = ""
+  MetalnessMap Content = ""
+  Color Color3 = 255,255,255
+  AlphaMode Enum.AlphaMode = Overlay
+  ResampleMode Enum.ResamplerMode = Default
+  # Stored, not drawn yet.
+  EmissiveStrength float = 1
+  EmissiveTint Color3 = 255,255,255
+
 # ---------------------------------------------------------------- GUI
 
 class StarterGui : Instance service nocreate

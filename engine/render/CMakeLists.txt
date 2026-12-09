@@ -20,7 +20,7 @@ endif()
 
 if(GOBLOCKS_BUILD_EDITOR)
     include(${PROJECT_SOURCE_DIR}/cmake/Shaders.cmake)
-    add_library(goblocks_renderer STATIC renderer.cpp post_effects.cpp)
+    add_library(goblocks_renderer STATIC renderer.cpp post_effects.cpp textures.cpp)
     target_link_libraries(goblocks_renderer PUBLIC goblocks_render SDL3::SDL3-static)
     goblocks_compile_shaders(goblocks_renderer ${CMAKE_CURRENT_BINARY_DIR}
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/sky.vert

@@ -128,6 +128,7 @@ private:
     void watch_subtree(const Instance& root);
     void forget_subtree(const Instance& root);
     void mark_dirty(const Instance* node);  // re-read a tracked instance at the next update
+    void watch_materials(const Instance& game);
     void refresh(uint32_t id);
     void rebuild_lists();
 
@@ -148,6 +149,11 @@ private:
     std::unordered_set<uint32_t> emitters_;
     std::vector<EmitterDraw> emitter_draws_;
     bool lists_dirty_ = true;
+    // MaterialService and its MaterialVariants (design note 0035), outside
+    // the Workspace: a change to any of them re-reads every part, since
+    // such edits are rare and any part may use the variant.
+    std::vector<Connection> material_connections_;
+    bool materials_dirty_ = false;
     std::optional<Vec3> detail_origin_;
     MeshCache meshes_;
     SpatialGrid grid_;

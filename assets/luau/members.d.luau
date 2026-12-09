@@ -443,6 +443,12 @@ declare extern type Lighting with
     function GetMoonPhase(self): number
 end
 
+declare extern type MaterialService with
+    function GetMaterialVariant(self, material: EnumMaterial, name: string): MaterialVariant?
+    function GetBaseMaterialOverride(self, material: EnumMaterial): string
+    function SetBaseMaterialOverride(self, material: EnumMaterial, name: string): ()
+end
+
 declare extern type RunService with
     PreRender: RBXScriptSignal
     RenderStepped: RBXScriptSignal

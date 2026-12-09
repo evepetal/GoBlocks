@@ -29,6 +29,7 @@
 #include "engine/gui/text.hpp"
 #include "scene.hpp"
 #include "shadows.hpp"
+#include "textures.hpp"
 
 namespace goblocks::render {
 
@@ -191,6 +192,9 @@ private:
     // One RGBA texture per interface image, by ImageCache id. Images never
     // change, so each is uploaded once and kept while the renderer lives.
     std::map<uint32_t, SDL_GPUTexture*> gui_images_;
+
+    // MaterialVariant maps, one texture array for every part (textures.hpp).
+    SurfaceTextures surface_textures_;
 
     // This frame's particle quads (ParticleQuad).
     SDL_GPUBuffer* particle_instances_ = nullptr;

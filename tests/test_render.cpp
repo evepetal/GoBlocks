@@ -241,6 +241,32 @@ int main() {
     // makes open ground brighter toward +X and +Z.)
     CHECK(unshaded.r > shade.r + 30);
 
+    // A MaterialVariant's colour map (design note 0035), tinted by Color:
+    // a white block named to a variant with a green map draws green.
+    {
+        const std::string map = (std::filesystem::temp_directory_path() / "goblocks_render_variant.ppm").string();
+        if (FILE* f = std::fopen(map.c_str(), "wb")) {
+            std::fprintf(f, "P6\n2 2\n255\n");
+            for (int i = 0; i < 4; ++i) std::fwrite("\x20\xe0\x20", 1, 3, f);
+            std::fclose(f);
+        }
+        auto service = Instance::create("MaterialService", Access::Engine);
+        service->set_parent(game.get());
+        auto variant = Instance::create("MaterialVariant", Access::Engine);
+        variant->set("Name", std::string("Moss"));
+        variant->set("ColorMap", map);
+        variant->set_parent(service.get());
+        red->set("Color", Color3{1, 1, 1});
+        red->set("MaterialVariant", std::string("Moss"));
+        rgba = draw(*ws);
+        const Pixel moss = at({-10, 4, 0});
+        std::fprintf(stderr, "variant %d %d %d\n", moss.r, moss.g, moss.b);
+        CHECK(moss.g > 100 && moss.g > 2 * moss.r && moss.g > 2 * moss.b);
+        red->set("MaterialVariant", std::string(""));
+        red->set("Color", Color3{0.9f, 0.1f, 0.1f});
+        service->set_parent(nullptr);
+    }
+
     // Lighting's fog: with FogEnd short of the baseplate spot, it takes
     // FogColor; an Atmosphere replaces the fog, so adding one clears it.
     lighting->set("FogEnd", 20.0);

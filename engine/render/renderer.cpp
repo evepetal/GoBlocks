@@ -2,6 +2,7 @@
 #include "renderer.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -81,14 +82,18 @@ struct PartInstance {
     float color[4];                   // sRGB, a = opacity
     float material[4];                // pattern, scale, contrast, roughness
     float extra[4];                   // specular, emissive, reflectance, first bone (skinned parts)
+    float maps[4];                    // SurfaceTextures layers: colour, normal, roughness, metalness; -1 none
+    float surface[4];                 // studs per tile of the maps, unused x3
 };
-static_assert(sizeof(PartInstance) == 7 * 16, "part.vert expects seven vec4 attributes");
+static_assert(sizeof(PartInstance) == 9 * 16, "part.vert expects nine vec4 attributes");
 static_assert(sizeof(ParticleQuad) == 4 * 16, "particle.vert expects four vec4 attributes");
 
 // first_bone: where a skinned part's bone moves start in this frame's bone
 // buffer (in bones, not bytes); 0 for every other part. A float holds it
 // exactly up to 2^24 bones, far more than a frame uploads.
-PartInstance make_instance(const PartDraw& d, uint32_t first_bone = 0) {
+// layers: where the part's maps are in the SurfaceTextures array, -1 for
+// none (all -1 for a part without a MaterialVariant).
+PartInstance make_instance(const PartDraw& d, const std::array<float, 4>& layers, uint32_t first_bone = 0) {
     const MaterialLook& m = material_look(d.material);
     const auto& r = d.rotation;
     PartInstance p{};
@@ -108,6 +113,8 @@ PartInstance make_instance(const PartDraw& d, uint32_t first_bone = 0) {
     std::memcpy(p.material, mat, sizeof mat);
     const float extra[4] = {m.specular, m.emissive, d.reflectance, float(first_bone)};
     std::memcpy(p.extra, extra, sizeof extra);
+    std::memcpy(p.maps, layers.data(), sizeof p.maps);
+    p.surface[0] = d.surface ? d.surface->studs_per_tile : 1;
     return p;
 }
 
@@ -276,7 +283,7 @@ bool Renderer::init(SDL_GPUDevice* device, std::string* error) {
     SDL_GPUShader* sky_vs = shader(bytes(kSkyVert), sizeof kSkyVert, SDL_GPU_SHADERSTAGE_VERTEX, 0, 0, error);
     SDL_GPUShader* sky_fs = shader(bytes(kSkyFrag), sizeof kSkyFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 0, error);
     SDL_GPUShader* part_vs = shader(bytes(kPartVert), sizeof kPartVert, SDL_GPU_SHADERSTAGE_VERTEX, 1, 0, error);
-    SDL_GPUShader* part_fs = shader(bytes(kPartFrag), sizeof kPartFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 1, error);
+    SDL_GPUShader* part_fs = shader(bytes(kPartFrag), sizeof kPartFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 2, error);
     SDL_GPUShader* grid_vs = shader(bytes(kGridVert), sizeof kGridVert, SDL_GPU_SHADERSTAGE_VERTEX, 1, 0, error);
     SDL_GPUShader* grid_fs = shader(bytes(kGridFrag), sizeof kGridFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 0, error);
     SDL_GPUShader* shadow_vs = shader(bytes(kShadowVert), sizeof kShadowVert, SDL_GPU_SHADERSTAGE_VERTEX, 1, 0, error);
@@ -350,16 +357,20 @@ bool Renderer::init(SDL_GPUDevice* device, std::string* error) {
         buffers[1].slot = 1;
         buffers[1].pitch = sizeof(PartInstance);
         buffers[1].input_rate = SDL_GPU_VERTEXINPUTRATE_INSTANCE;
-        SDL_GPUVertexAttribute attrs[10]{};
+        SDL_GPUVertexAttribute attrs[12]{};
         attrs[0] = {0, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, 0};
         attrs[1] = {1, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, sizeof(Vec3)};
         for (Uint32 i = 0; i < 7; ++i) attrs[2 + i] = {2 + i, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, i * 16};
         attrs[9] = {9, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, 2 * sizeof(Vec3)};
+        // The surface maps' two vec4s come after the bones and weights'
+        // locations (10, 11), which the skinned pipelines use.
+        attrs[10] = {12, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, Uint32(offsetof(PartInstance, maps))};
+        attrs[11] = {13, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, Uint32(offsetof(PartInstance, surface))};
         SDL_GPUGraphicsPipelineCreateInfo part = base_info(part_vs, part_fs, &opaque_target);
         part.vertex_input_state.vertex_buffer_descriptions = buffers;
         part.vertex_input_state.num_vertex_buffers = 2;
         part.vertex_input_state.vertex_attributes = attrs;
-        part.vertex_input_state.num_vertex_attributes = 10;
+        part.vertex_input_state.num_vertex_attributes = 12;
         part.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_BACK;
         // The camera's depth is reversed (near is 1, far is 0; see
         // perspective() in render_math.hpp), so the nearer surface is the
@@ -415,15 +426,17 @@ bool Renderer::init(SDL_GPUDevice* device, std::string* error) {
         // three pipelines as above, with the skinning vertex shaders.
         SDL_GPUVertexBufferDescription skin_buffers[2] = {buffers[0], buffers[1]};
         skin_buffers[0].pitch = sizeof(SkinVertex);
-        SDL_GPUVertexAttribute skin_attrs[12]{};
+        SDL_GPUVertexAttribute skin_attrs[14]{};
         for (int i = 0; i < 10; ++i) skin_attrs[i] = attrs[i];
+        skin_attrs[12] = attrs[10];
+        skin_attrs[13] = attrs[11];
         skin_attrs[10] = {10, 0, SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4, Uint32(offsetof(SkinVertex, bones))};
         skin_attrs[11] = {11, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, Uint32(offsetof(SkinVertex, weights))};
         SDL_GPUGraphicsPipelineCreateInfo skin = part;
         skin.vertex_shader = skin_vs;
         skin.vertex_input_state.vertex_buffer_descriptions = skin_buffers;
         skin.vertex_input_state.vertex_attributes = skin_attrs;
-        skin.vertex_input_state.num_vertex_attributes = 12;
+        skin.vertex_input_state.num_vertex_attributes = 14;
         skin_pipeline_ = SDL_CreateGPUGraphicsPipeline(device, &skin);
         SDL_GPUGraphicsPipelineCreateInfo skin_blend = skin;
         skin_blend.target_info.color_target_descriptions = &blend_target;
@@ -531,7 +544,8 @@ bool Renderer::init(SDL_GPUDevice* device, std::string* error) {
     gs.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_NEAREST;
     gs.address_mode_u = gs.address_mode_v = gs.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
     glyph_sampler_ = SDL_CreateGPUSampler(device, &gs);
-    if (!shadow_sampler_ || !glyph_atlas_ || !glyph_sampler_ || !ensure_shadow_map()) {
+    if (!shadow_sampler_ || !glyph_atlas_ || !glyph_sampler_ || !ensure_shadow_map() ||
+        !surface_textures_.init(device)) {
         if (error) *error = std::string("could not create the shadow map: ") + SDL_GetError();
         release();
         return false;
@@ -714,6 +728,7 @@ void Renderer::release() {
     for (auto& [id, t] : gui_images_) SDL_ReleaseGPUTexture(device_, t);
     gui_images_.clear();
     glyph_version_ = 0;
+    surface_textures_.release();
     for (SDL_GPUBuffer** b :
          {&mesh_vertices_, &mesh_indices_, &instances_, &bones_, &gui_instances_, &particle_instances_})
         if (*b) SDL_ReleaseGPUBuffer(device_, *b), *b = nullptr;
@@ -988,8 +1003,14 @@ SDL_GPUTexture* Renderer::render(SDL_GPUCommandBuffer* cmd, int width, int heigh
         size_t i = 0, bone = 0;
         // A skinned part's record points at the bone moves copied for it.
         auto record = [&](const PartDraw* d) {
-            if (!d->skin) return make_instance(*d);
-            const PartInstance p = make_instance(*d, uint32_t(bone));
+            std::array<float, 4> layers{-1, -1, -1, -1};
+            if (d->surface) {
+                const SurfaceMaps& m = *d->surface;
+                layers = {float(surface_textures_.layer(m.color)), float(surface_textures_.layer(m.normal)),
+                          float(surface_textures_.layer(m.roughness)), float(surface_textures_.layer(m.metalness))};
+            }
+            if (!d->skin) return make_instance(*d, layers);
+            const PartInstance p = make_instance(*d, layers, uint32_t(bone));
             std::copy(d->bone_moves.begin(), d->bone_moves.end(), bone_dst + bone);
             bone += d->bone_moves.size();
             return p;
@@ -1014,6 +1035,7 @@ SDL_GPUTexture* Renderer::render(SDL_GPUCommandBuffer* cmd, int width, int heigh
             }
         SDL_EndGPUCopyPass(copy);
     }
+    surface_textures_.upload(cmd);  // maps the records above named for the first time
     release_unused_meshes();
 
     // The interfaces' quads, uploaded before the passes begin: the world
@@ -1194,19 +1216,21 @@ SDL_GPUTexture* Renderer::render(SDL_GPUCommandBuffer* cmd, int width, int heigh
                            frame.shadow.view_projection,
                            {shadows ? 1.0f : 0.0f, frame.shadow.texel, 1 / frame.shadow.depth_range, kShadowDistance},
                            sky_look};
-    const SDL_GPUTextureSamplerBinding shadow_binding{shadow_map_, shadow_sampler_};
+    // part.frag's samplers: the shadow map, then the surface maps' array.
+    const SDL_GPUTextureSamplerBinding part_samplers[2] = {{shadow_map_, shadow_sampler_},
+                                                           {surface_textures_.array(), surface_textures_.sampler()}};
     SDL_PushGPUVertexUniformData(cmd, 0, &view_projection, sizeof view_projection);
     SDL_PushGPUFragmentUniformData(cmd, 0, &lu, sizeof lu);
     if (!opaque.empty()) {
         SDL_BindGPUGraphicsPipeline(pass, part_pipeline_);
-        SDL_BindGPUFragmentSamplers(pass, 0, &shadow_binding, 1);
+        SDL_BindGPUFragmentSamplers(pass, 0, part_samplers, 2);
         SDL_BindGPUVertexBuffers(pass, 0, vbufs, 2);
         SDL_BindGPUIndexBuffer(pass, &ibuf, SDL_GPU_INDEXELEMENTSIZE_32BIT);
         draw_batched(pass, opaque, 0);
     }
     if (!skinned.empty()) {
         SDL_BindGPUGraphicsPipeline(pass, skin_pipeline_);
-        SDL_BindGPUFragmentSamplers(pass, 0, &shadow_binding, 1);
+        SDL_BindGPUFragmentSamplers(pass, 0, part_samplers, 2);
         SDL_BindGPUVertexStorageBuffers(pass, 0, &bones_, 1);
         draw_skinned(pass, skinned, skinned_first);
     }
@@ -1237,7 +1261,7 @@ SDL_GPUTexture* Renderer::render(SDL_GPUCommandBuffer* cmd, int width, int heigh
             const int kind = d.skin ? 1 : 0;
             if (kind != bound) {
                 SDL_BindGPUGraphicsPipeline(pass, kind ? skin_blend_pipeline_ : part_blend_pipeline_);
-                SDL_BindGPUFragmentSamplers(pass, 0, &shadow_binding, 1);
+                SDL_BindGPUFragmentSamplers(pass, 0, part_samplers, 2);
                 if (kind) SDL_BindGPUVertexStorageBuffers(pass, 0, &bones_, 1);
                 bound = kind;
             }

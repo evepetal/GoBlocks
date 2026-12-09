@@ -25,6 +25,7 @@ void register_datastore_api(lua_State* L); // datastore_api.cpp: DataStoreServic
 void register_remote_api(lua_State* L);    // remotes.cpp: RemoteEvent methods and events
 void register_sound_api(lua_State* L);     // sound_api.cpp: Sound methods and events
 void register_lighting_api(lua_State* L);  // lighting_api.cpp: the clock, sun and moon
+void register_material_api(lua_State* L);  // material_api.cpp: MaterialService variants and overrides
 void register_humanoid_api(lua_State* L);  // humanoid_api.cpp: Humanoid states and Player characters
 void register_run_service(lua_State* L);   // run_service.cpp: RunService methods and events
 void register_touch_events(lua_State* L);  // touch_events.cpp: BasePart.Touched, TouchEnded (never firing)

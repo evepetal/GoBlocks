@@ -407,6 +407,57 @@ void test_skinned_parts_follow_their_bones() {
     CHECK(draw_of(visible, upper) != nullptr);
 }
 
+// MaterialVariants (design note 0035): a part picks one by name or through
+// MaterialService's override for its material, and edits to the variant
+// or the service re-read the parts.
+void test_material_variants() {
+    auto game = Instance::create("DataModel", Access::Engine);
+    Instance* ws = add("Workspace", game.get());
+    Instance* service = add("MaterialService", game.get());
+    Instance* brick = add("Part", ws, {0, 0, -20});
+    brick->set("Material", EnumValue{"Material", 848});  // Brick
+    Instance* plain = add("Part", ws, {10, 0, -20});
+
+    RenderScene scene;
+    scene.attach(ws);
+    scene.update();
+    auto draw_of = [&](const Instance* p) {
+        for (const auto& d : scene.parts().opaque)
+            if (d.source == p) return d;
+        return PartDraw{};
+    };
+    CHECK(!draw_of(brick).surface);  // no variants yet
+
+    Instance* v = add("MaterialVariant", service);
+    v->set("Name", std::string("Old"));
+    v->set("BaseMaterial", EnumValue{"Material", 848});
+    v->set("ColorMap", std::string("bricks.png"));
+    brick->set("MaterialVariant", std::string("Old"));
+    scene.update();
+    CHECK(draw_of(brick).surface && draw_of(brick).surface->color == "bricks.png");
+    CHECK(draw_of(brick).surface->studs_per_tile == 10);
+    CHECK(!draw_of(plain).surface);  // Plastic: the variant's base material differs
+
+    v->set("StudsPerTile", 4.0);  // below the minimum, drawn as 10
+    v->set("ColorMap", std::string("other.png"));
+    scene.update();
+    CHECK(draw_of(brick).surface->color == "other.png" && draw_of(brick).surface->studs_per_tile == 10);
+
+    // The place-wide override, for Plastic parts that name no variant.
+    Instance* folder = add("Folder", service);
+    Instance* p = add("MaterialVariant", folder);
+    p->set("Name", std::string("Shiny"));
+    p->set("RoughnessMap", std::string("rough.png"));
+    scene.update();
+    CHECK(!draw_of(plain).surface);
+    service->set("PlasticName", std::string("Shiny"));
+    scene.update();
+    CHECK(draw_of(plain).surface && draw_of(plain).surface->roughness == "rough.png");
+    folder->set_parent(nullptr);  // removing the variant goes back to the plain look
+    scene.update();
+    CHECK(!draw_of(plain).surface);
+}
+
 int main() {
     test_skinned_parts_follow_their_bones();
     test_detail_table();
@@ -415,6 +466,7 @@ int main() {
     test_frustum();
     test_grid();
     test_follows_the_tree();
+    test_material_variants();
     test_cull_matches_brute_force();
     if (failures) std::fprintf(stderr, "%d failure(s)\n", failures);
     return failures ? 1 : 0;

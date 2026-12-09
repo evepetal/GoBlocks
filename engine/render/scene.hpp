@@ -10,6 +10,7 @@
 #include <array>
 #include <map>
 #include <memory>
+#include <string>
 #include <vector>
 
 #include "camera.hpp"
@@ -42,6 +43,13 @@ Vec3 part_render_size(PartShape shape, Vec3 size);
 // way the skinning shader (shaders/skin.glsl) reads it.
 using BoneMove = std::array<float, 12>;
 
+// Image maps a part is drawn with (design note 0035), from the
+// MaterialVariant it uses. Content ids only: the renderer loads the images.
+struct SurfaceMaps {
+    std::string color, normal, roughness, metalness;  // "" for a map not given
+    float studs_per_tile = 10;                        // one copy of the maps covers this many studs
+};
+
 // A flat picture drawn on a part's top face.
 enum class TopMark : int { None = 0, Spawn = 1 };
 
@@ -57,6 +65,9 @@ struct PartDraw {
     int32_t material = 256;  // Enum.Material value
     TopMark mark = TopMark::None;
     bool cast_shadow = true;  // CastShadow
+    // Its MaterialVariant's maps; null for a part drawn with the procedural
+    // pattern of its Material alone.
+    std::shared_ptr<const SurfaceMaps> surface;
     // Unions, intersections and negations have a mesh of their own, in the
     // part's frame in studs with per-vertex colours. Null for the five
     // plain shapes, which share one mesh each. size stays the part's box
