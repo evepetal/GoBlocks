@@ -29,6 +29,11 @@ Instance::Instance(const api::ClassInfo& c) : class_(&c) {
     values_["Name"] = std::string(c.name);
 }
 
+PreservedData& Instance::preserved_data() {
+    if (!preserved_) preserved_ = std::make_unique<PreservedData>();
+    return *preserved_;
+}
+
 Instance::~Instance() {
     // Taking the children out before they die means each one's destructor
     // finds an empty list, so freeing a subtree never recurses.

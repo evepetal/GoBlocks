@@ -14,12 +14,14 @@ engine/core   Value · Reflection · Instance  <──────────�
      │            properties come from the generated tables
      ├──────> engine/history   History: undo and redo, fed by the
      │                         object model's change signals
-     ▼
+     ├──────> engine/formats   open and save place and model files
+     ▼                         (native .gbpx/.gbmx, Roblox XML import)
 editor/       Editor (SDL3 window + GPU, Dear ImGui panels)
      │            shows and edits one place: a DataModel tree
      ▼
 app/main.cpp  goblocks executable: no arguments opens the editor,
-              flags print what the API database contains
+              flags print what the API database contains or
+              check and convert files
 ```
 
 Dependencies point one way only: `editor` uses `engine`, `engine` never
@@ -33,8 +35,10 @@ player, command-line tools).
 | --- | --- | --- |
 | `api/` | The class database: every class, property, enum and script global, in a small text format. The single source of truth for what exists. | `classes.gbapi` |
 | `tools/` | Build-time scripts. `gen_api.py` checks the database and writes the C++ tables; `fetch_icons.py` vendors and checks icons. | `gen_api.py` docstring |
-| `engine/core/` | The object model. `value.*` (property value types and comparing them), `signal.hpp` (event handlers), `reflection.*` (look up classes, properties, enums, globals), `error.hpp` (`Error`, the std::runtime_error base of every engine error), `instance.*` (the tree of objects), `attributes.cpp` (custom data on instances), `brickcolor.*` (the named colour palette and nearest-colour lookup). | `instance.hpp` |
+| `engine/core/` | The object model. `value.*` (property value types and comparing them), `signal.hpp` (event handlers), `reflection.*` (look up classes, properties, enums, globals), `error.hpp` (`Error`, the std::runtime_error base of every engine error), `instance.*` (the tree of objects), `attributes.cpp` (custom data on instances), `brickcolor.*` (the named colour palette and nearest-colour lookup), `instance_id.*` (stable IDs), `preserved.hpp` (file data kept for saving back). | `instance.hpp` |
 | `engine/history/` | Undo and redo for one place (`History`): records property, attribute and parent changes, groups them into steps with waypoints or recordings. | `history.hpp` |
+| `engine/formats/` | Place and model files: the native XML format, Roblox XML import and the import report. Specified in `docs/file-format.md`. | `files.hpp` |
+| `docs/` | Specifications: `file-format.md` (every format GoBlocks reads or writes). | |
 | `editor/` | The editor window. One `Editor` class whose methods are split by job, one file each (below). | `editor.hpp` |
 | `app/` | `main.cpp`, the `goblocks` executable. | |
 | `tests/` | Tests run by CTest. | |
@@ -82,8 +86,36 @@ player, command-line tools).
   PhysicalProperties are refused. Attributes live apart from properties and
   are not in `modified_properties()`; place files save them separately.
 
+- **Identity and kept data**: every instance has a permanent random
+  `InstanceId` (`id()`), which files use for references. `preserved()`
+  holds what a file contained that GoBlocks cannot use yet (an unknown
+  class name, unknown properties), so saving writes it back. Only
+  `engine/formats` reads or writes these.
+
 To add a property or class, edit `api/classes.gbapi` and rebuild; no C++
 change is needed for it to appear in the Properties panel.
+
+## Files (`engine/formats`)
+
+The full format is in `docs/file-format.md`. The module sits on top of the
+object model and nothing in `engine/core` depends on it.
+
+| File | Job |
+| --- | --- |
+| `files.hpp/.cpp` | The entry point: `open_file` and `save_file` pick the format from the extension. Saves go through a temporary file and a rename. Roblox extensions can be opened, never saved. |
+| `document.hpp` | `LoadResult` (what opening gives back: kind, roots, warnings) and `ImportReport`. |
+| `native_xml.*` | Writes and reads `.gbpx` / `.gbmx`: header, version and feature checks, IDs, references, attributes, kept values. |
+| `value_text.*` | The text form of each value type in native XML. Change an encoding here and in the spec together. |
+| `roblox_xml.*` | Imports `.rbxlx` / `.rbxmx`: the property-name table (`kAliases`), value conversion, the import report. `apply_roblox_property` is also used when a native file holds values kept from an import. |
+| `roblox_attributes.*` | Decodes the attribute blob in Roblox files. |
+| `xml.*` | A small XML reader and writer (no third-party library), with exact control over layout. |
+| `base64.*` | Base64 for bytes inside XML. |
+
+How unknown data survives: an unknown class becomes an
+`UnsupportedInstance` (a GoBlocks-only class in `classes.gbapi`) that
+remembers the original name; an unknown property or a value that does not
+fit becomes a `RawProperty` on the instance. Writers put both back exactly
+as they were read.
 
 ## Undo and redo (`engine/history`)
 
@@ -156,6 +188,9 @@ actions to change it.
 | I want to… | Change |
 | --- | --- |
 | Add a class, property or enum | `api/*.gbapi`, then rebuild |
+| Read a Roblox property saved under another name | a row in `kAliases` in `engine/formats/roblox_xml.cpp` |
+| Change how a value is written in files | `engine/formats/value_text.cpp` and `docs/file-format.md`; bump the format version only if old readers would misread it |
+| Add optional data to native files | a new feature name in `kKnownFeatures` (`native_xml.cpp`) and the spec |
 | Add a ribbon button | `toolbar.cpp` (`draw_ribbon`) and an icon line in `assets/icons/icons.map` |
 | Add a panel | a new `editor/<panel>.cpp`, a `draw_<panel>` method in `editor.hpp`, a call in `Editor::frame`, a dock slot in `default_layout`, and the file in `CMakeLists.txt` |
 | Change colours or spacing | `editor/style.hpp` and `style.cpp` |
@@ -175,8 +210,7 @@ actions to change it.
 
 ## Coming next
 
-Later milestones add folders here as they land: a renderer (M1), saving and
-loading places (M2), Luau scripting and play mode (M3), solid modelling
-(M4) and plugins (M5), which will expose `engine/history` as
-ChangeHistoryService. Each gets its own folder under `engine/` and a row
+Later milestones add folders here as they land: a renderer (M1), Luau
+scripting and play mode (M3), solid modelling (M4) and plugins (M5), which
+will expose `engine/history` as ChangeHistoryService. Each gets its own folder under `engine/` and a row
 in the tables above.

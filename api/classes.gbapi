@@ -33,6 +33,11 @@ class Instance abstract
 
 class Folder : Instance
 
+# GoBlocks only. Stands in for an instance whose class a file names but
+# GoBlocks does not implement yet (or leaves out, for online services). It
+# keeps the original class name and properties and writes them back on save.
+class UnsupportedInstance : Instance nocreate
+
 # The root of every place: scripts reach it as `game`.
 class DataModel : Instance service nocreate
   @Data

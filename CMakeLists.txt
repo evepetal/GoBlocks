@@ -32,6 +32,7 @@ add_library(goblocks_core STATIC
     engine/core/value.cpp
     engine/core/reflection.cpp
     engine/core/instance.cpp
+    engine/core/instance_id.cpp
     engine/core/attributes.cpp
     engine/core/brickcolor.cpp)
 add_dependencies(goblocks_core goblocks_api)
@@ -49,6 +50,24 @@ function(goblocks_warnings target)
 endfunction()
 goblocks_warnings(goblocks_core)
 
+# Reading and writing place and model files (native formats, Roblox import).
+add_library(goblocks_formats STATIC
+    engine/formats/xml.cpp
+    engine/formats/base64.cpp
+    engine/formats/value_text.cpp
+    engine/formats/native_xml.cpp
+    engine/formats/roblox_xml.cpp
+    engine/formats/roblox_attributes.cpp
+    engine/formats/files.cpp
+    engine/formats/document.cpp)
+target_link_libraries(goblocks_formats PUBLIC goblocks_core)
+if(MSVC)
+    target_compile_options(goblocks_formats PRIVATE /W4)
+else()
+    target_compile_options(goblocks_formats PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+goblocks_warnings(goblocks_formats)
+
 # Undo and redo. Its own library so the object model stays usable without
 # it, and so the editor and the plugin layer depend on one clear module.
 add_library(goblocks_history STATIC engine/history/history.cpp)
@@ -61,7 +80,7 @@ endif()
 goblocks_warnings(goblocks_history)
 
 add_executable(goblocks app/main.cpp)
-target_link_libraries(goblocks PRIVATE goblocks_core)
+target_link_libraries(goblocks PRIVATE goblocks_core goblocks_formats)
 target_compile_definitions(goblocks PRIVATE GOBLOCKS_VERSION="${PROJECT_VERSION}")
 goblocks_warnings(goblocks)
 
@@ -111,6 +130,12 @@ if(GOBLOCKS_BUILD_TESTS)
     target_link_libraries(test_signals PRIVATE goblocks_core)
     goblocks_warnings(test_signals)
     add_test(NAME signals COMMAND test_signals)
+    add_executable(test_formats tests/test_formats.cpp)
+    target_link_libraries(test_formats PRIVATE goblocks_formats)
+    target_compile_definitions(test_formats PRIVATE GOBLOCKS_TEST_DATA="${CMAKE_SOURCE_DIR}/tests/data")
+    goblocks_warnings(test_formats)
+    add_test(NAME formats COMMAND test_formats)
+
     add_executable(test_history tests/test_history.cpp)
     target_link_libraries(test_history PRIVATE goblocks_history)
     goblocks_warnings(test_history)

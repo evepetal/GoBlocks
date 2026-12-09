@@ -4,8 +4,11 @@
 #include <cstring>
 #include <iterator>
 #include <string_view>
+#include <vector>
 
 #include "engine/core/instance.hpp"
+#include "engine/formats/files.hpp"
+#include "engine/formats/format_error.hpp"
 #ifdef GOBLOCKS_HAS_EDITOR
 #include "editor/editor.hpp"
 #endif
@@ -17,7 +20,9 @@
 using namespace goblocks;
 
 static void usage() {
-    std::puts("Usage: goblocks [--help | --version | --classes | --class NAME | --globals | --self-test]");
+    std::puts("Usage: goblocks [--help | --version | --classes | --class NAME | --globals | --self-test]\n"
+              "       goblocks --check FILE           open a place or model and report what it holds\n"
+              "       goblocks --convert FILE OUTPUT  open any supported file, save it as .gbpx or .gbmx");
 }
 
 static int list_classes() {
@@ -69,6 +74,39 @@ static int self_test() {
     return 0;
 }
 
+static int count_instances(const Instance& inst) {
+    int n = 1;
+    for (const auto& c : inst.children()) n += count_instances(*c);
+    return n;
+}
+
+static void print_load(const formats::LoadResult& r) {
+    int n = 0;
+    for (const auto& root : r.roots) n += count_instances(*root);
+    std::printf("%s with %d instance%s\n", r.kind == formats::FileKind::Place ? "Place" : "Model", n, n == 1 ? "" : "s");
+    for (const auto& w : r.warnings) std::printf("warning: %s\n", w.c_str());
+    if (r.import_report) std::fputs(r.import_report->to_text().c_str(), stdout);
+}
+
+// --check and --convert: the file formats without the editor, for scripts
+// and for checking a Roblox file before opening it.
+static int check_file(const char* path) {
+    print_load(formats::open_file(path));
+    return 0;
+}
+
+static int convert_file(const char* in, const char* out) {
+    formats::LoadResult r = formats::open_file(in);
+    print_load(r);
+    std::vector<Instance*> roots;
+    for (const auto& root : r.roots) roots.push_back(root.get());
+    std::vector<std::string> warnings;
+    formats::save_file(out, roots, &warnings);
+    for (const auto& w : warnings) std::printf("warning: %s\n", w.c_str());
+    std::printf("Saved %s\n", out);
+    return 0;
+}
+
 int main(int argc, char** argv) {
     if (argc < 2) {
 #ifdef GOBLOCKS_HAS_EDITOR
@@ -86,6 +124,11 @@ int main(int argc, char** argv) {
         if (a == "--class" && argc > 2) return show_class(argv[2]);
         if (a == "--globals") return list_globals();
         if (a == "--self-test") return self_test();
+        if (a == "--check" && argc > 2) return check_file(argv[2]);
+        if (a == "--convert" && argc > 3) return convert_file(argv[2], argv[3]);
+    } catch (const formats::FormatError& e) {
+        std::fprintf(stderr, "error: %s\n", e.message.c_str());
+        return 1;
     } catch (const PropertyError& e) {
         std::fprintf(stderr, "error: %s\n", e.message.c_str());
         return 1;

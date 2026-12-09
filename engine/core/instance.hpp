@@ -9,6 +9,8 @@
 #include <unordered_map>
 #include <vector>
 
+#include "instance_id.hpp"
+#include "preserved.hpp"
 #include "reflection.hpp"
 #include "signal.hpp"
 
@@ -58,6 +60,16 @@ public:
     // place file needs to store.
     std::vector<const api::PropInfo*> modified_properties() const;
 
+    // ---- Identity and preserved file data (used by engine/formats) ----
+    // Every instance gets a random permanent ID when it is created. File
+    // loaders call set_id to restore the saved one; nothing else should.
+    InstanceId id() const { return id_; }
+    void set_id(InstanceId id) { id_ = id; }
+    // Unknown classes and properties read from a file, kept so a save writes
+    // them back. Null for almost every instance, so most stay small.
+    const PreservedData* preserved() const { return preserved_.get(); }
+    PreservedData& preserved_data();
+
     // ---- Change signals (Instance.Changed, GetPropertyChangedSignal) ----
     // Both fire after the new value is stored, and only when it differs
     // from the old one. Changed passes the property name.
@@ -106,6 +118,8 @@ private:
     std::vector<std::shared_ptr<Instance>> children_;
     std::unordered_map<std::string_view, Value> values_;  // keys point into the static tables
     std::map<std::string, Value, std::less<>> attributes_;
+    InstanceId id_ = InstanceId::generate();
+    std::unique_ptr<PreservedData> preserved_;
 
     Signal<const std::string&> changed_;
     Signal<const std::string&> attribute_changed_;

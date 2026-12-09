@@ -1,0 +1,101 @@
+<!-- Hand-written test place for the Roblox XML importer. Made for GoBlocks'
+     tests from the community format notes; not exported from Studio. -->
+<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" version="4">
+	<Meta name="ExplicitAutoJoints">true</Meta>
+	<External>null</External>
+	<External>nil</External>
+	<Item class="Workspace" referent="RBX00000000000000000000000000000001">
+		<Properties>
+			<string name="Name">Workspace</string>
+			<float name="Gravity">100</float>
+			<Ref name="CurrentCamera">RBXcam</Ref>
+		</Properties>
+		<Item class="Camera" referent="RBXcam">
+			<Properties>
+				<string name="Name">Camera</string>
+				<float name="FieldOfView">80</float>
+			</Properties>
+		</Item>
+		<Item class="Model" referent="RBX0000000000000000000000000000000A">
+			<Properties>
+				<string name="Name">Tower</string>
+				<Ref name="PrimaryPart">RBX0000000000000000000000000000000B</Ref>
+				<OptionalCoordinateFrame name="WorldPivotData">
+					<CFrame><X>1</X><Y>2</Y><Z>3</Z><R00>1</R00><R01>0</R01><R02>0</R02><R10>0</R10><R11>1</R11><R12>0</R12><R20>0</R20><R21>0</R21><R22>1</R22></CFrame>
+				</OptionalCoordinateFrame>
+			</Properties>
+			<Item class="Part" referent="RBX0000000000000000000000000000000B">
+				<Properties>
+					<string name="Name">Base</string>
+					<bool name="Anchored">true</bool>
+					<CoordinateFrame name="CFrame">
+						<X>0</X><Y>5.5</Y><Z>-2</Z>
+						<R00>0</R00><R01>0</R01><R02>1</R02>
+						<R10>0</R10><R11>1</R11><R12>0</R12>
+						<R20>-1</R20><R21>0</R21><R22>0</R22>
+					</CoordinateFrame>
+					<Vector3 name="size"><X>8</X><Y>1</Y><Z>8</Z></Vector3>
+					<Color3uint8 name="Color3uint8">4278223103</Color3uint8>
+					<token name="shape">2</token>
+					<token name="Material">288</token>
+					<float name="Transparency">0.25</float>
+					<PhysicalProperties name="CustomPhysicalProperties">
+						<CustomPhysics>true</CustomPhysics>
+						<Density>2</Density><Friction>0.4</Friction><Elasticity>0.1</Elasticity>
+						<FrictionWeight>1</FrictionWeight><ElasticityWeight>3</ElasticityWeight>
+					</PhysicalProperties>
+					<token name="TopSurfaceInput">0</token>
+					<BinaryString name="AttributesSerialize">AwAAAAUAAABTcGVlZAYAAAAAAIAwQAUAAABMYWJlbAIIAAAAaGkgdGhlcmUEAAAAVGludA8AAIA/AAAAPwAAAAA=</BinaryString>
+					<BinaryString name="Tags">SGVsbG8AV29ybGQ=</BinaryString>
+				</Properties>
+				<Item class="Decal" referent="RBX0000000000000000000000000000000C">
+					<Properties>
+						<Content name="TextureContent"><uri>textures/brick.png</uri></Content>
+						<token name="Face">1</token>
+					</Properties>
+				</Item>
+			</Item>
+			<Item class="Part" referent="RBX0000000000000000000000000000000D">
+				<Properties>
+					<string name="Name">Odd</string>
+					<token name="Material">9999</token>
+					<BinaryString name="AttributesSerialize">AQAAAAUAAABDdXJ2ZRcAAAAA</BinaryString>
+				</Properties>
+			</Item>
+		</Item>
+		<Item class="MeshPart" referent="RBX0000000000000000000000000000000E">
+			<Properties>
+				<string name="Name">Statue</string>
+				<Content name="MeshContent"><uri>meshes/statue.obj</uri></Content>
+				<SharedString name="PhysicalConfigData">k1</SharedString>
+				<Vector3 name="size"><X>2</X><Y>6</Y><Z>2</Z></Vector3>
+			</Properties>
+			<Item class="Script" referent="RBX0000000000000000000000000000000F">
+				<Properties>
+					<string name="Name">Spin</string>
+					<bool name="Disabled">true</bool>
+					<ProtectedString name="Source"><![CDATA[local part = script.Parent
+if 1 < 2 and "a" ~= "b" then
+	print("spin & <go>")
+end
+]]></ProtectedString>
+					<Ref name="Target">RBX0000000000000000000000000000000B</Ref>
+				</Properties>
+			</Item>
+		</Item>
+	</Item>
+	<Item class="Lighting" referent="RBX00000000000000000000000000000002">
+		<Properties>
+			<string name="TimeOfDay">06:30:00</string>
+			<Color3 name="Ambient"><R>0.5</R><G>0.25</G><B>1</B></Color3>
+		</Properties>
+	</Item>
+	<Item class="MarketplaceService" referent="RBX00000000000000000000000000000003">
+		<Properties>
+			<bool name="Unused">false</bool>
+		</Properties>
+	</Item>
+	<SharedStrings>
+		<SharedString md5="k1">bWVzaCBieXRlcyAAAQ==</SharedString>
+	</SharedStrings>
+</roblox>
