@@ -54,7 +54,7 @@ library stb       stb_truetype.h stb_image.h
 
 module engine/core
   about The object model: values, reflection, instances, signals, attributes.
-  public value.hpp instance.hpp reflection.hpp api_types.hpp signal.hpp error.hpp brickcolor.hpp instance_id.hpp preserved.hpp
+  public value.hpp instance.hpp reflection.hpp api_types.hpp signal.hpp error.hpp brickcolor.hpp instance_id.hpp preserved.hpp lighting.hpp
   tests properties signals contract_files contract_undo contract_shapes
 
 module engine/codec
@@ -126,11 +126,11 @@ module engine/script
   tests script
 
 module engine/input
-  about Player input in Play: UserInputService, ContextActionService and InputObject.
+  about Player input in Play: UserInputService, ContextActionService, InputObject and the Input Action System.
   uses engine/core engine/script
   libraries luau
   public input.hpp
-  tests input
+  tests input input_actions
 
 module engine/backpack
   about Tools: equipping, the Tool events and activating a held tool.
@@ -165,7 +165,7 @@ module editor
   uses engine/core engine/history engine/geometry engine/modeling engine/formats engine/script engine/physics engine/render engine/plugins engine/profile engine/datastore engine/gui engine/replication engine/characters engine/input engine/backpack
   libraries sdl3 imgui nanosvg
   public editor_main.hpp
-  tests tools editor_headless
+  tests tools settings editor_headless
 
 module app
   about The goblocks executable: picks the editor or a command-line job.

@@ -80,7 +80,7 @@ public:
         slots_.clear();
     }
 
-    // Live handlers. Used by tests; nothing in the engine needs it yet.
+    // Live handlers. Instance uses it to skip work nobody listens to.
     std::size_t connection_count() const {
         std::size_t n = 0;
         for (const auto& s : slots_) n += s->connected;

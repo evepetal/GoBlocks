@@ -12,6 +12,7 @@
 //                   scene to the renderer (engine/render)
 //   style.hpp/.cpp  colours, theme and shared UI helpers
 //   icons.hpp/.cpp  Lucide icons rasterised into GPU textures
+//   settings_dialog.cpp  the Settings window (the store is in settings/)
 //   paths.hpp       where bundled data and user settings live
 #pragma once
 
@@ -39,6 +40,7 @@
 #include "engine/replication/replicator.hpp"
 #include "engine/script/script_runner.hpp"
 #include "icons.hpp"
+#include "settings/settings.hpp"
 #include "tools/tool_controller.hpp"
 
 namespace goblocks::editor {
@@ -103,6 +105,7 @@ private:
     void refresh_models();
     void draw_output();
     void draw_profiler();  // profiler.cpp
+    void draw_settings();  // settings_dialog.cpp; also saves changed settings
     void draw_viewport();
     void viewport_input(float width, float height, float origin_x, float origin_y);
     // While playing with a character to follow: moves the camera behind it
@@ -183,7 +186,15 @@ private:
     gui::GuiDrawList gui_;                  // this frame's on-screen interface
     gui::TextEngine gui_text_;              // its font and glyph atlas, kept between frames
     gui::ImageCache gui_images_;            // its images, loaded once each
-    bool show_grid_ = true;
+    // Preferences (settings/, settings_dialog.cpp). The viewport reads the
+    // camera and grid values from here each frame; the file is
+    // config_dir()/settings.ini, or empty in tests.
+    Settings settings_;
+    std::filesystem::path settings_path_;
+    unsigned settings_saved_ = 0;  // settings_.changes() when last written
+    bool show_settings_ = false;
+    int settings_page_ = 0;
+    char settings_search_[128] = "";
     bool looking_ = false, panning_ = false;  // a right / middle drag started in the view
     std::string layout_path_;
     bool running_ = true;
