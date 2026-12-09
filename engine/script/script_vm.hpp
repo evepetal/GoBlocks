@@ -135,6 +135,16 @@ public:
     void begin_resume();
     void end_resume();
 
+    // debug.profilebegin and debug.profileend: script zones in the frame
+    // profiler (engine/profile). The VM counts the zones scripts have open,
+    // so a stray profileend can never close a zone the engine opened around
+    // the scripts, and any zone still open when the outermost resume ends
+    // (a script that yields between begin and end) is closed there.
+    // Labels longer than kMaxZoneLabel bytes are cut.
+    void profile_begin(std::string_view label);
+    void profile_end();
+    static constexpr size_t kMaxZoneLabel = 256;
+
 private:
     static void* allocate(void* ud, void* ptr, size_t old_size, size_t new_size);
     static void interrupt(lua_State* L, int gc);
@@ -161,6 +171,7 @@ private:
     int resume_depth_ = 0;
     double deadline_ = 0;     // lua_clock() value; 0 = no deadline running
     bool timed_out_ = false;  // the timeout fired during this resume
+    int script_zones_ = 0;    // profiler zones scripts have open (profile_begin)
 };
 
 // Text used as a chunk name for an instance, e.g. "Workspace.Model.Script".

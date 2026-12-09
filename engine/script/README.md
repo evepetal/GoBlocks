@@ -22,7 +22,7 @@ task scheduler, the instance API, the globals and the data types
   scripts see them: `bindings.hpp`, `luau_util.hpp`, `signals.hpp`,
   `tags.hpp`, `types/types.hpp`. These are the only headers other modules may include (the
   `public` line in `modules.txt`). Everything else here is private.
-- Uses `engine/core` and Luau (`modules.txt`).
+- Uses `engine/core`, `engine/profile` (script zones from `debug.profilebegin`) and Luau (`modules.txt`).
 - One thread only: a `ScriptVM` lives on the engine's main loop. The
   editor creates one when Play starts and drops it when Play stops, so no
   script state leaks into editing.

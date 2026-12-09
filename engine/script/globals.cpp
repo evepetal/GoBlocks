@@ -298,6 +298,18 @@ int g_require(lua_State* L) {
 // ---- debug library additions
 
 int d_noop(lua_State*) { return 0; }
+
+// debug.profilebegin(label) and debug.profileend(): see ScriptVM::profile_begin.
+int d_profilebegin(lua_State* L) {
+    size_t len = 0;
+    const char* label = luaL_checklstring(L, 1, &len);
+    ScriptVM::from(L).profile_begin(std::string_view(label, len));
+    return 0;
+}
+int d_profileend(lua_State* L) {
+    ScriptVM::from(L).profile_end();
+    return 0;
+}
 int d_getmemorycategory(lua_State* L) {
     lua_pushstring(L, "default");
     return 1;
@@ -337,7 +349,7 @@ void register_globals(lua_State* L) {
 
     lua_getglobal(L, "debug");
     static const luaL_Reg debug_extra[] = {
-        {"profilebegin", d_noop}, {"profileend", d_noop}, {"setmemorycategory", d_noop},
+        {"profilebegin", d_profilebegin}, {"profileend", d_profileend}, {"setmemorycategory", d_noop},
         {"resetmemorycategory", d_noop}, {"getmemorycategory", d_getmemorycategory}, {nullptr, nullptr}};
     for (const luaL_Reg* r = debug_extra; r->name; ++r) {
         lua_pushcfunction(L, r->func, r->name);

@@ -19,7 +19,25 @@ static int failures = 0;
 
 static void sleep_ms(int ms) { std::this_thread::sleep_for(std::chrono::milliseconds(ms)); }
 
+// Distinct names are capped, so a script making a new label every frame
+// cannot grow the profiler's memory without bound.
+static void test_name_cap() {
+    Profiler p;
+    p.begin_frame();
+    for (std::size_t i = 0; i < Profiler::kMaxNames + 10; ++i) {
+        p.begin_zone("zone" + std::to_string(i));
+        p.end_zone();
+    }
+    p.begin_zone("zone0");  // a name kept before the cap still works
+    p.end_zone();
+    p.end_frame();
+    const auto& zones = p.frames().back().zones;
+    CHECK(*zones.back().name == "zone0");
+    CHECK(*zones[zones.size() - 2].name == Profiler::kOtherZones);
+}
+
 int main() {
+    test_name_cap();
     Profiler p;
 
     // Zones outside a frame are ignored.

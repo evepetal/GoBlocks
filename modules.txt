@@ -95,7 +95,7 @@ module engine/formats
 
 module engine/script
   about Luau scripting: the sandboxed VM, scheduler, bindings and data types.
-  uses engine/core
+  uses engine/core engine/profile
   libraries luau
   public script_vm.hpp scheduler.hpp bindings.hpp luau_util.hpp signals.hpp tags.hpp types/types.hpp script_runner.hpp
   tests script

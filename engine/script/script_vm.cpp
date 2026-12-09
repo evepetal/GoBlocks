@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "bindings.hpp"
+#include "engine/profile/profiler.hpp"
 
 namespace goblocks::script {
 
@@ -161,7 +162,23 @@ void ScriptVM::end_resume() {
     if (--resume_depth_ == 0) {
         deadline_ = 0;
         timed_out_ = false;
+        // Zones a script left open (it yielded, or errored, between begin
+        // and end) end with the resume, so they never swallow engine zones
+        // opened later in the frame. Unverified: what the reference engine
+        // does with a zone left open across a yield.
+        while (script_zones_ > 0) profile_end();
     }
+}
+
+void ScriptVM::profile_begin(std::string_view label) {
+    profile::Profiler::get().begin_zone(label.substr(0, kMaxZoneLabel));
+    ++script_zones_;
+}
+
+void ScriptVM::profile_end() {
+    if (script_zones_ == 0) return;  // nothing of the scripts' to close
+    --script_zones_;
+    profile::Profiler::get().end_zone();
 }
 
 void ScriptVM::install_globals() {

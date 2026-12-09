@@ -11,8 +11,8 @@
 //     }
 //
 // Zones nest: a zone begun inside another is its child. Names may be any
-// text (scripts will add their own through debug.profilebegin), and are
-// stored once, so recording a zone costs a clock read and a vector push.
+// text (scripts add their own through debug.profilebegin), and are
+// stored once (up to kMaxNames distinct names), so recording a zone costs a clock read and a vector push.
 //
 // One thread only: the thread that calls begin_frame owns the profiler.
 // Zones begun on any other thread are ignored rather than mixed into the
@@ -87,6 +87,13 @@ public:
     // Zones kept per frame. A script that opens zones in a tight loop would
     // otherwise grow one frame without bound.
     static constexpr std::size_t kMaxZonesPerFrame = 20000;
+
+    // Distinct zone names kept. Names are stored for the profiler's life,
+    // so a script that makes a new label every frame ("zone" .. i) would
+    // grow memory forever; past this many, new names are recorded as
+    // kOtherZones.
+    static constexpr std::size_t kMaxNames = 4096;
+    static constexpr const char* kOtherZones = "(other zones)";
 
 private:
     using Clock = std::chrono::steady_clock;

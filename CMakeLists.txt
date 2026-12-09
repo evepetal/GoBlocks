@@ -90,7 +90,7 @@ add_library(goblocks_script STATIC
     engine/script/script_runner.cpp
     engine/script/local_player.cpp
     ${GOBLOCKS_SCRIPT_TYPE_SOURCES})
-target_link_libraries(goblocks_script PUBLIC goblocks_core Luau.VM Luau.Compiler)
+target_link_libraries(goblocks_script PUBLIC goblocks_core Luau.VM Luau.Compiler PRIVATE goblocks_profile)
 target_compile_definitions(goblocks_script PRIVATE GOBLOCKS_VERSION="${PROJECT_VERSION}")
 if(MSVC)
     target_compile_options(goblocks_script PRIVATE /W4)

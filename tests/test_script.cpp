@@ -17,6 +17,7 @@
 #include <lua.h>
 #include <lualib.h>
 
+#include "../engine/profile/profiler.hpp"
 #include "../engine/script/local_player.hpp"
 #include "../engine/script/script_runner.hpp"
 #include "../engine/script/script_vm.hpp"
@@ -521,6 +522,56 @@ static void test_runner_module_requirer_stops() {
     if (failures) log.dump();
 }
 
+// debug.profilebegin and debug.profileend mark zones in the frame profiler.
+// Scripts can only close their own zones, and a zone left open across a
+// yield ends with the resume that opened it.
+static void test_profile_zones() {
+    using profile::Profiler;
+    Profiler& p = Profiler::get();
+    Log log;
+    auto game = make_place();
+    ScriptVM vm(game, log.sink());
+
+    p.begin_frame();
+    p.begin_zone("Scripts");  // what the editor wraps the script step in
+    vm.run_source(R"(
+        debug.profilebegin("Outer")
+        debug.profilebegin("Inner")
+        debug.profileend()
+        debug.profileend()
+        debug.profileend()  -- one too many: must not close "Scripts"
+        debug.profilebegin("Waits")
+        task.wait(1)
+        debug.profileend()
+    )");
+    CHECK(p.open_zones() == 1);  // only "Scripts": "Waits" ended with the resume
+    p.end_zone();
+    p.end_frame();
+
+    const profile::FrameRecord& f = p.frames().back();
+    auto find = [&](const char* name) -> const profile::ZoneRecord* {
+        for (const auto& z : f.zones)
+            if (*z.name == name) return &z;
+        return nullptr;
+    };
+    CHECK(find("Outer") && find("Outer")->depth == 1);
+    CHECK(find("Inner") && find("Inner")->depth == 2);
+    CHECK(find("Waits") && !find("Waits")->unclosed);
+    CHECK(find("Scripts") && !find("Scripts")->unclosed);
+
+    // The resumed thread's profileend has nothing of its own to close.
+    p.begin_frame();
+    p.begin_zone("Scripts");
+    vm.step(2.0);
+    CHECK(p.open_zones() == 1);
+    p.end_zone();
+    p.end_frame();
+
+    // A label must be a string (numbers convert, as in Luau).
+    CHECK(!vm.run_source("debug.profilebegin()"));
+    if (failures) log.dump();
+}
+
 // ---- 2. Luau files
 
 static bool run_file(const std::filesystem::path& path) {
@@ -570,6 +621,7 @@ int main(int argc, char** argv) {
     test_runner_starts_and_stops();
     test_runner_self_starting_scripts();
     test_runner_module_requirer_stops();
+    test_profile_zones();
 
     if (argc > 1) {
         std::vector<std::filesystem::path> files;

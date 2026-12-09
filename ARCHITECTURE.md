@@ -430,7 +430,11 @@ start, end and depth, so the Profiler panel can draw them as a timeline.
   Zone names are interned, so a frame's record holds pointers, not strings.
 - **Paused** keeps the history still for reading; frames still run but are
   not recorded.
-- Script zones (`debug.profilebegin`) are a later plan item.
+- Script zones: `debug.profilebegin` / `debug.profileend` go through
+  `ScriptVM::profile_begin` / `profile_end`, which count the scripts'
+  open zones so a stray end cannot close an engine zone, and close what a
+  script left open when the outermost resume ends. At most 4,096
+  distinct zone names are kept (`docs/design/0007-script-profiler-zones.md`).
 
 ## Physics (`engine/physics`)
 

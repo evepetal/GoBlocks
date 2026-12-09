@@ -17,7 +17,10 @@ double Profiler::ms_since_frame_start() const {
 
 const std::string* Profiler::intern(std::string_view name) {
     // unordered_set nodes never move, so the pointer stays valid for the
-    // profiler's life. The set only grows by distinct names, which are few.
+    // profiler's life. The set only grows by distinct names, up to kMaxNames.
+    auto found = names_.find(std::string(name));
+    if (found != names_.end()) return &*found;
+    if (names_.size() >= kMaxNames) return &*names_.emplace(kOtherZones).first;
     return &*names_.emplace(name).first;
 }
 
