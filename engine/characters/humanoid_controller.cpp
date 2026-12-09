@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "../geometry/cframe_math.hpp"
+#include "humanoid_state.hpp"
 
 namespace goblocks::characters {
 namespace {
@@ -15,6 +16,14 @@ using namespace geometry;
 constexpr float kTurnSpeed = 12.0f;       // radians per second, AutoRotate
 constexpr float kAirAcceleration = 60.0f; // studs per second squared in the air
 constexpr float kFloorSlack = 0.15f;      // how far under the feet still counts as standing
+
+// States in which the Humanoid does not walk or jump: it lies, sits,
+// stands on a platform, is dead, or a script handed it to physics.
+bool moves_itself(HumanoidState s) {
+    using S = HumanoidState;
+    return s != S::Dead && s != S::Physics && s != S::PlatformStanding && s != S::Seated && s != S::Ragdoll &&
+           s != S::FallingDown;
+}
 
 template <class T>
 T read(const Instance& i, const char* prop) {
@@ -134,9 +143,10 @@ HumanoidStatus step_humanoid(Instance& humanoid, Instance& workspace, double dt)
     status.on_floor = ground.part && ground.floor - ground.feet <= kFloorSlack && vel.y <= 0.5f;
     if (status.on_floor) humanoid.set("FloorMaterial", ground.part->get("Material", Access::Engine), Access::Engine);
 
-    if (read<bool>(*root, "Anchored") || read<bool>(humanoid, "PlatformStand") || read<bool>(humanoid, "Sit") ||
-        number(humanoid, "Health") <= 0)
-        return status;
+    // The state first, while Jump is still set (the jump below clears it),
+    // so a jump on the floor shows as Jumping (design note 0017).
+    update_state(humanoid, {status.on_floor, vel.y, std::hypot(vel.x, vel.z)});
+    if (read<bool>(*root, "Anchored") || !moves_itself(get_state(humanoid))) return status;
 
     // Walk: ground speed follows the wanted velocity at once on the floor
     // and gradually in the air, where a jump keeps its sideways speed.

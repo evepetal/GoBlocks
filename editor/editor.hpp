@@ -25,6 +25,7 @@
 #include <vector>
 
 #include "engine/characters/follow_camera.hpp"
+#include "engine/characters/respawn.hpp"
 #include "engine/core/instance.hpp"
 #include "engine/render/camera.hpp"
 #include "engine/render/render_scene.hpp"
@@ -291,6 +292,7 @@ private:
     // plugged in before Play is there when Play starts.
     std::array<SDL_Gamepad*, input::kMaxGamepads> gamepads_{};
     std::shared_ptr<Instance> server_game_;
+    characters::Respawner respawner_;  // brings dead players back while playing
     bool show_server_ = false;
     // The default camera while a character is followed (viewport.cpp), and
     // whether it has been pointed behind the character yet.
