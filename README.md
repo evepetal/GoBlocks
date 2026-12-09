@@ -1,25 +1,34 @@
 # GoBlocks
 
-GoBlocks is a 3D game engine and editor written in C++ from scratch. It is
-modelled on Roblox Studio. The aim is that you build places out of parts in
-the editor, script them in Luau, and extend the editor with plugins that use
-the same API names as Roblox plugins. GoBlocks runs offline and has no
-accounts, marketplace or cloud storage.
+GoBlocks is a 3D game engine and editor written in C++ from scratch. You
+build places out of parts and models in the editor, shape them with block
+modelling, script them in Luau, and extend the editor with plugins. It runs
+offline and has no accounts, marketplace or cloud services.
 
-GoBlocks is in early development and the editor does not exist yet. What
-the repository has today:
+GoBlocks is in early development. What works today:
 
-- a database of the engine's classes, properties, enums and script globals,
-  kept in `api/*.gbapi`
-- a generator, `tools/gen_api.py`, that checks the database and turns it into
-  C++ tables
-- the core object model (`Instance`) and a reflection layer built on those
-  tables
-- a `goblocks` command that prints what the database contains
-- a Flatpak build that CI publishes on every push to `main`
+- **Editor:** a window with a 3D viewport, Explorer, Properties and Output
+  panels, a ribbon, Move, Scale and Rotate tools, and undo and redo.
+- **Block modelling:** parts in several shapes, and Union, Intersect, Negate
+  and Separate to combine them into solids.
+- **Play:** press Play to run Scripts, LocalScripts and ModuleScripts in
+  Luau, with physics on unanchored parts, and Stop to return to the edit
+  state.
+- **Characters:** original Blocky (rigid) and Jointed (bending at joints)
+  rig presets.
+- **Renderer:** Vulkan drawing with sun shadows, culling, and detail levels
+  for far-away unions.
+- **Plugins:** plugins can add toolbars and tools and react to the mouse
+  and keyboard in the viewport.
+- **Frame profiler:** named zones, a frame-time graph and a timeline.
+- **Files:** `.gbp` (place) and `.gbm` (model) in a compact binary form, and
+  `.gbpx` and `.gbmx` in XML. Other place and model formats can be opened
+  and converted but are not saved back.
+- **Command line:** `goblocks --check` and `--convert` work on files without
+  the editor.
 
-Luau scripting, the 3D viewport, the editor window and plugin loading are
-planned and not yet written.
+The class, property and enum database lives in plain text in `api/*.gbapi`;
+`tools/gen_api.py` checks it and turns it into C++ tables.
 
 ## Install the Flatpak
 
@@ -47,13 +56,16 @@ the install command. To remove GoBlocks:
 
     flatpak uninstall --user io.github.evepetal.GoBlocks
 
-Until the editor lands, the app is a command-line tool:
+Run with no arguments to open the editor, or give a file to open it. The
+command-line options are:
 
     goblocks --version        print the version
     goblocks --classes        list every class
     goblocks --class Part     show a class's properties and their defaults
     goblocks --globals        list script globals and libraries
     goblocks --self-test      create one of every creatable class
+    goblocks --check FILE     open a file and report what it holds
+    goblocks --convert FILE OUTPUT  save a file in another format
 
 Under Flatpak, put `flatpak run io.github.evepetal.GoBlocks` in place of
 `goblocks`.
@@ -159,7 +171,7 @@ where to make common changes.
     api/classes.gbapi     classes, properties, types, defaults, categories
     api/enums.gbapi       enums ("verify" = check numbers before binary files)
     api/globals.gbapi     script globals, libraries and data types
-    api/excluded.gbapi    online-only classes and members that are left out
+    api/excluded.gbapi    classes and members that GoBlocks leaves out on purpose
     tools/gen_api.py      checks the database and writes the C++ tables
     tools/fetch_icons.py  vendors and checks the Lucide editor icons
     engine/core/          Value, Reflection, Instance
