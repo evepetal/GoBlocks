@@ -41,8 +41,8 @@ namespace goblocks::script {
 // world (docs/design/0010-server-and-client-worlds.md): the server runs
 // Scripts with RunContext Legacy or Server, the client runs LocalScripts
 // and RunContext Client. Both runs everything, for one world playing both
-// sides (tests, and anything that has no client world).
-enum class Side { Both, Server, Client };
+// sides (tests, and anything that has no client world). Side is declared in
+// script_vm.hpp.
 bool should_run(const Instance& script, const Instance& game, Side side = Side::Both);
 
 class ScriptRunner {
@@ -63,9 +63,14 @@ public:
     // queue.
     void start();
 
-    // Starts queued scripts, then advances the script clock by dt seconds
-    // and resumes the threads whose wait is over. Call once per played
-    // frame, after physics.
+    // A played frame calls, in order: pre_render (client), pre_simulation,
+    // the world's physics, then step. They fire RunService's events
+    // (run_service.hpp).
+    void pre_render(double dt);
+    void pre_simulation(double dt);
+    // Starts queued scripts, advances the script clock by dt seconds, fires
+    // PostSimulation and Heartbeat, then resumes the threads whose wait is
+    // over.
     void step(double dt);
 
     // Most scripts started in one start() or step(); the rest wait for the

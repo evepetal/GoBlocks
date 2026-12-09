@@ -591,6 +591,80 @@ void test_size_constraints() {
     CHECK(same(quad_of(build_gui(*p.starter, kScreen), 0.1f)->rect, {300, 250, 200, 100}));
 }
 
+// AutomaticSize grows a box (never shrinks it) to fit its children and
+// its text, around its AnchorPoint; UISizeConstraint still caps it.
+void test_automatic_size() {
+    Place p;
+    Instance* box = frame(p.gui, px(100, 100), px(50, 20), 0.1f);
+    box->set("AutomaticSize", en("AutomaticSize", 2), Access::Engine);  // Y only
+    Instance* a = frame(box, px(0, 0), px(200, 30), 0.2f);
+    frame(box, px(0, 0), px(40, 25), 0.3f);
+    Instance* list = component(box, "UIListLayout");
+    list->set("Padding", UDim{0, 5}, Access::Engine);
+    auto pad = Instance::create("UIPadding", Access::Engine);
+    pad->set("PaddingBottom", UDim{0, 10}, Access::Engine);
+    pad->set_parent(box);
+    // 30 + 5 + 25 + 10 padding; the width stays 50 (Y only).
+    CHECK(same(quad_of(build_gui(*p.starter, kScreen), 0.1f)->rect, {100, 100, 50, 70}));
+    box->set("AutomaticSize", en("AutomaticSize", 3), Access::Engine);
+    box->set("AnchorPoint", Vector2{1, 0}, Access::Engine);  // grows to the left
+    CHECK(same(quad_of(build_gui(*p.starter, kScreen), 0.1f)->rect, {-100, 100, 200, 70}));
+    auto cap = Instance::create("UISizeConstraint", Access::Engine);
+    cap->set("MaxSize", Vector2{150, 1000}, Access::Engine);
+    cap->set_parent(box);
+    CHECK(same(quad_of(build_gui(*p.starter, kScreen), 0.1f)->rect, {-50, 100, 150, 70}));
+    a->set("Visible", false, Access::Engine);  // hidden children take no room
+    CHECK(same(quad_of(build_gui(*p.starter, kScreen), 0.1f)->rect, {50, 100, 50, 35}));
+
+    // A label grows to its text: wrapped at its width when only Y grows.
+    TextEngine text;
+    Instance* label = frame(p.gui, px(0, 300), px(60, 10), 0.4f, "TextLabel");
+    label->set("TextSize", 14.0, Access::Engine);
+    label->set("Text", std::string("one two three four five six"), Access::Engine);
+    label->set("TextWrapped", true, Access::Engine);
+    label->set("AutomaticSize", en("AutomaticSize", 2), Access::Engine);
+    const Box tall = quad_of(build_gui(*p.starter, kScreen, &text), 0.4f)->rect;
+    CHECK(tall.w == 60 && tall.h >= 14 * 3);
+    label->set("AutomaticSize", en("AutomaticSize", 3), Access::Engine);
+    const Box wide = quad_of(build_gui(*p.starter, kScreen, &text), 0.4f)->rect;
+    CHECK(wide.w > 100 && wide.h == 14);
+}
+
+// AutomaticCanvasSize grows a ScrollingFrame's canvas to its children,
+// so it scrolls as far as they go.
+void test_automatic_canvas() {
+    Place p;
+    Instance* sf = frame(p.gui, px(0, 0), px(200, 100), 0.1f, "ScrollingFrame");
+    sf->set("CanvasSize", UDim2{{0, 0}, {0, 0}}, Access::Engine);
+    sf->set("AutomaticCanvasSize", en("AutomaticSize", 2), Access::Engine);
+    for (int i = 0; i < 4; ++i) frame(sf, px(0, 0), px(50, 60), 0.2f);
+    component(sf, "UIListLayout");
+    GuiDrawList out = build_gui(*p.starter, kScreen);
+    CHECK(out.objects[1].canvas.y == 240 && out.objects[1].canvas.x == 0);
+    CHECK(scroll_at(out, {10, 10}, -10));
+    CHECK(std::get<Vector2>(sf->get("CanvasPosition", Access::Engine)).y == 140);
+}
+
+// UITextSizeConstraint keeps scaled text within MinTextSize..MaxTextSize.
+void test_text_size_constraint() {
+    Place p;
+    TextEngine text;
+    Instance* label = frame(p.gui, px(0, 0), px(400, 200), 0.1f, "TextLabel");
+    label->set("Text", std::string("Hi"), Access::Engine);
+    label->set("TextScaled", true, Access::Engine);
+    auto height = [&] {
+        GuiDrawList out = build_gui(*p.starter, kScreen, &text);
+        return out.objects[1].text_bounds.y;
+    };
+    CHECK(height() == 100);
+    Instance* tc = component(label, "UITextSizeConstraint");
+    tc->set("MaxTextSize", int64_t(30), Access::Engine);
+    CHECK(height() == 30);
+    label->set("Size", px(400, 5), Access::Engine);
+    tc->set("MinTextSize", int64_t(12), Access::Engine);
+    CHECK(height() == 12);  // too big to fit, but never below the minimum
+}
+
 int main() {
     test_image_cache();
     test_image_scale_types();
@@ -611,6 +685,9 @@ int main() {
     test_list_layout();
     test_grid_layout();
     test_size_constraints();
+    test_automatic_size();
+    test_automatic_canvas();
+    test_text_size_constraint();
     if (failures) std::fprintf(stderr, "%d failure(s)\n", failures);
     return failures ? 1 : 0;
 }

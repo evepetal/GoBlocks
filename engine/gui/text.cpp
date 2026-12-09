@@ -205,9 +205,11 @@ TextFit TextEngine::draw(const TextStyle& style, const Box& box, const Box& clip
     const float wrap = style.wrapped ? box.w : 0;
     float size = std::max(1.0f, style.size);
     if (style.scaled) {
-        // The largest whole size whose lines fit the box both ways.
-        size = 1;
-        for (float s = kMaxScaledSize; s > 1; s -= 1) {
+        // The largest whole size whose lines fit the box both ways, within
+        // min_scaled..max_scaled.
+        const float lo = std::clamp(style.min_scaled, 1.0f, kMaxScaledSize);
+        size = lo;
+        for (float s = std::clamp(std::floor(style.max_scaled), lo, kMaxScaledSize); s > lo; s -= 1) {
             const std::vector<Line> lines = break_lines(text, s, wrap);
             float w = 0;
             for (const Line& l : lines) w = std::max(w, l.width);

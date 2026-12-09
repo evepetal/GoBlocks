@@ -24,7 +24,9 @@ How it works and why it is built this way:
 - `UISizeConstraint` clamps that size and `UIAspectRatioConstraint` fixes
   its shape, keeping the anchor point in place. A `UIListLayout` or
   `UIGridLayout` in the parent then sets every sibling's position (and a
-  grid its size), ignoring `Position` and `AnchorPoint`.
+  grid its size), ignoring `Position` and `AnchorPoint`. `AutomaticSize`
+  grows a box to its children and text before the constraints;
+  `AutomaticCanvasSize` grows a canvas the same way.
 - `ZIndexBehavior` Sibling draws a parent, then its children by `ZIndex`;
   Global orders the whole `ScreenGui` by `ZIndex`. Ties keep tree order.
 - Clipping is a rectangle carried on each quad; the renderer discards
@@ -50,7 +52,6 @@ How it works and why it is built this way:
 ## Not done yet
 
 - Online and `rbxasset://` images, `Font`/`FontFace`, `RichText`,
-  `TextStrokeColor3`, `Rotation`, `AutomaticSize`, `UIScale`,
-  `UITextSizeConstraint`, `Wraps` and flex layouts, `UIPageLayout`,
+  `TextStrokeColor3`, `Rotation`, `UIScale`, `Wraps` and flex layouts, `UIPageLayout`,
   `UITableLayout`, button and text input, rounded corners on Fit, Crop,
   Tile and Slice images.

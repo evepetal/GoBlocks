@@ -1,8 +1,8 @@
 # 0014: GUI layouts and size constraints
 
-- **Status:** Accepted (step 1 in progress)
+- **Status:** Accepted (steps 1 and 2 done; UIScale is step 3)
 - **Module:** `engine/gui`
-- **Pull request:** the one that adds this note (step 1); step 2 gets its own
+- **Pull request:** PR 100 (step 1, with this note); steps 2 and 3 get their own
 
 ## What and why
 
@@ -56,10 +56,25 @@ All in `gui_layout.cpp`. `place_children` now works in two passes:
      start a new line. The block of cells is aligned in the content box and
      `StartCorner` mirrors it.
 
-Then each child is recorded, clipped and recursed into as before. Step 2
-adds `AutomaticSize` and `AutomaticCanvasSize` (a box grows to its
-children's extent and its text; this needs a bottom-up pass before step 1
-above), `UITextSizeConstraint` and `UIScale`.
+Then each child is recorded, clipped and recursed into as before.
+
+Step 2 (`AutomaticSize`, `AutomaticCanvasSize`, `UITextSizeConstraint`):
+
+- Sizing a child with `AutomaticSize` first sizes and arranges its own
+  children inside the content box its `Size` gives (`auto_content`), and
+  measures its text (wrapped at that width when only Y grows). The box
+  grows on the chosen axes to how far they reach plus its padding; `Size`
+  is the least it can be. This runs before the size constraints, so a
+  `UISizeConstraint` caps an automatic size. A subtree under automatic
+  boxes is sized more than once per frame; fine for interface-sized trees.
+- A `ScrollingFrame`'s canvas grows the same way on its
+  `AutomaticCanvasSize` axes (`canvas_of`), with `CanvasSize` as the least
+  (guess).
+- `UITextSizeConstraint` keeps `TextScaled` text within
+  `MinTextSize..MaxTextSize` (guess: unscaled text is left alone).
+
+Step 3 adds `UIScale`: a scale carried down the tree that multiplies every
+offset, text size, border and stroke below the object.
 
 ## Choices made
 
@@ -72,7 +87,9 @@ above), `UITextSizeConstraint` and `UIScale`.
 
 `tests/test_gui.cpp`: list stacking, padding and alignment both ways,
 sort orders, grid cells, wrapping, `FillDirectionMaxCells` and
-`StartCorner`, both constraints, and the write-back of the read-only sizes.
+`StartCorner`, both constraints, and the write-back of the read-only sizes;
+automatic sizes (children, padding, text, anchor, capped), the automatic
+canvas, and the text size constraint.
 
 ## Open questions
 
