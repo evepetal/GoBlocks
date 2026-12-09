@@ -17,6 +17,7 @@ tested on its own.
 | `clone.cpp` | `Instance::clone`: copying a subtree, as Clone() does. |
 | `signal.hpp` | `Signal` and `Connection`: the event type behind Changed, ChildAdded and friends. |
 | `error.hpp` | `Error`, the base of every exception the engine throws. |
+| `collision_groups.hpp/.cpp` | `CollisionGroups`: the 32 collision groups kept on Workspace, which pairs collide, and the script edits to them. |
 
 Linked properties: `BrickColor` and `Color` mirror each other, and on
 parts and attachments `CFrame`, `Position` and `Orientation` are three
@@ -40,7 +41,7 @@ entry or run `goblocks --class Part`.
 
 ## Rules
 
-- Its interface is `value.hpp`, `instance.hpp`, `reflection.hpp`, `api_types.hpp`, `signal.hpp`, `error.hpp`, `brickcolor.hpp`, `instance_id.hpp`, `preserved.hpp`, `lighting.hpp`: the only headers other modules may include (the `public` line in `modules.txt`). Everything else here is private and can change freely.
+- Its interface is `value.hpp`, `instance.hpp`, `reflection.hpp`, `api_types.hpp`, `signal.hpp`, `error.hpp`, `brickcolor.hpp`, `instance_id.hpp`, `preserved.hpp`, `collision_groups.hpp`, `lighting.hpp`: the only headers other modules may include (the `public` line in `modules.txt`). Everything else here is private and can change freely.
 - Uses nothing else in GoBlocks (`modules.txt`).
 - Tests: `tests/test_properties.cpp`, `tests/test_signals.cpp`.
 - More detail on how instances, signals and attributes behave is in

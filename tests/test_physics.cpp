@@ -13,6 +13,7 @@
 #include "../engine/physics/materials.hpp"
 #include "../engine/physics/physics_world.hpp"
 #include "../engine/modeling/solid_modeling.hpp"
+#include "../engine/core/collision_groups.hpp"
 
 using namespace goblocks;
 using physics::PhysicsWorld;
@@ -745,6 +746,138 @@ static void test_hollow_union_collision() {
     CHECK_NEAR(drop_onto_hollow(slab, through, 6, 1), 7.0, 0.1);  // Hull: lands on the slab
 }
 
+// Records touch events as "part>other" names, in order.
+struct TouchLog {
+    std::vector<std::string> began, ended;
+    explicit TouchLog(PhysicsWorld& world) {
+        world.touched().connect([this](Instance* a, Instance* b) { began.push_back(a->name() + ">" + b->name()); });
+        world.touch_ended().connect([this](Instance* a, Instance* b) { ended.push_back(a->name() + ">" + b->name()); });
+    }
+    static size_t count(const std::vector<std::string>& v, const std::string& s) {
+        return static_cast<size_t>(std::count(v.begin(), v.end(), s));
+    }
+};
+
+static std::shared_ptr<Instance> named(std::shared_ptr<Instance> p, const char* name) {
+    p->set("Name", std::string(name));
+    return p;
+}
+
+// Touched fires once for each side when a part lands, TouchEnded when it
+// leaves; resting and sleeping fire nothing more.
+static void test_touched_and_touch_ended() {
+    auto ws = make("Workspace");
+    auto floor = named(part(ws.get(), {0, 0, 0}, {64, 2, 64}), "Floor");
+    floor->set("Anchored", true);
+    auto box = named(part(ws.get(), {0, 3, 0}, {2, 2, 2}), "Box");
+    PhysicsWorld world(ws);
+    world.set_running(true);
+    TouchLog log(world);
+    run(world, 2.0);
+    // It may bounce a few times; each landing is a touch, on both sides.
+    size_t landings = TouchLog::count(log.began, "Box>Floor");
+    CHECK(landings >= 1 && TouchLog::count(log.began, "Floor>Box") == landings);
+    CHECK(TouchLog::count(log.ended, "Box>Floor") == landings - 1);
+
+    // Resting fires nothing more, and neither does a rebuilt body (here:
+    // a changed Material), which Jolt sees as contacts removed and added.
+    const size_t began = log.began.size(), ended = log.ended.size();
+    box->set("Material", EnumValue{"Material", 1088});
+    run(world, 1.0);
+    CHECK(log.began.size() == began && log.ended.size() == ended);
+
+    // Thrown upward, it leaves the floor.
+    box->set("AssemblyLinearVelocity", Vector3{0, 60, 0});
+    run(world, 0.3);
+    CHECK(TouchLog::count(log.ended, "Box>Floor") == landings && TouchLog::count(log.ended, "Floor>Box") == landings);
+
+    // Two anchored parts never touch, even overlapping.
+    auto a = named(part(ws.get(), {20, 0, 0}, {2, 2, 2}), "A");
+    auto b = named(part(ws.get(), {20, 1, 0}, {2, 2, 2}), "B");
+    a->set("Anchored", true);
+    b->set("Anchored", true);
+    run(world, 0.5);
+    CHECK(TouchLog::count(log.began, "A>B") == 0);
+}
+
+// CanTouch off on either part: no events. CanCollide off: falls through,
+// and still touches.
+static void test_can_touch_and_can_collide() {
+    auto ws = make("Workspace");
+    auto floor = named(part(ws.get(), {0, 0, 0}, {64, 2, 64}), "Floor");
+    floor->set("Anchored", true);
+    auto quiet = named(part(ws.get(), {-10, 3, 0}, {2, 2, 2}), "Quiet");
+    quiet->set("CanTouch", false);
+    auto ghost = named(part(ws.get(), {10, 3, 0}, {2, 2, 2}), "Ghost");
+    ghost->set("CanCollide", false);
+    PhysicsWorld world(ws);
+    world.set_running(true);
+    TouchLog log(world);
+    run(world, 2.0);
+    CHECK_NEAR(position(quiet).y, 2, 0.1);  // still collides
+    CHECK(TouchLog::count(log.began, "Quiet>Floor") == 0 && TouchLog::count(log.began, "Floor>Quiet") == 0);
+    CHECK(position(ghost).y < -20);  // fell through
+    CHECK(TouchLog::count(log.began, "Ghost>Floor") == 1 && TouchLog::count(log.ended, "Ghost>Floor") == 1);
+}
+
+// A welded assembly whose CanCollide-off part rests beside a colliding one
+// stays on the floor (Jolt must not merge their contacts into one sensor
+// contact), and the touch names the part that touched.
+static void test_mixed_assembly_touches() {
+    auto ws = make("Workspace");
+    auto floor = named(part(ws.get(), {0, 0, 0}, {64, 2, 64}), "Floor");
+    floor->set("Anchored", true);
+    auto solid = named(part(ws.get(), {0, 2, 0}, {2, 2, 2}), "Solid");
+    auto ghost = named(part(ws.get(), {2, 2, 0}, {2, 2, 2}), "Ghost");
+    ghost->set("CanCollide", false);
+    auto weld = make("WeldConstraint", solid.get());
+    weld->set("Part0", InstanceRef{solid});
+    weld->set("Part1", InstanceRef{ghost});
+    PhysicsWorld world(ws);
+    world.set_running(true);
+    TouchLog log(world);
+    run(world, 2.0);
+    CHECK_NEAR(position(solid).y, 2, 0.1);
+    CHECK(TouchLog::count(log.began, "Solid>Floor") >= 1 && TouchLog::count(log.began, "Ghost>Floor") >= 1);
+}
+
+// Groups that do not collide pass through each other. Their touches still
+// fire unless Workspace.TouchesUseCollisionGroups is on.
+static void test_collision_groups() {
+    for (bool use_groups : {false, true}) {
+        auto ws = make("Workspace");
+        CollisionGroups groups;
+        groups.add("Floors");
+        groups.add("Ghosts");
+        groups.set_collidable("Floors", "Ghosts", false);
+        ws->set("CollisionGroups", groups.format(), Access::Engine);
+        ws->set("TouchesUseCollisionGroups", use_groups, Access::Engine);
+        auto floor = named(part(ws.get(), {0, 0, 0}, {64, 2, 64}), "Floor");
+        floor->set("Anchored", true);
+        floor->set("CollisionGroup", std::string("Floors"));
+        auto ghost = named(part(ws.get(), {10, 3, 0}, {2, 2, 2}), "Ghost");
+        ghost->set("CollisionGroup", std::string("Ghosts"));
+        auto box = named(part(ws.get(), {-10, 3, 0}, {2, 2, 2}), "Box");
+        box->set("CollisionGroup", std::string("Unregistered"));  // acts as Default
+        PhysicsWorld world(ws);
+        world.set_running(true);
+        TouchLog log(world);
+        run(world, 2.0);
+        CHECK(position(ghost).y < -20);
+        CHECK_NEAR(position(box).y, 2, 0.1);
+        CHECK(TouchLog::count(log.began, "Ghost>Floor") == (use_groups ? 0u : 1u));
+
+        // Changing the table at run time takes effect: a new ghost lands.
+        groups.set_collidable("Floors", "Ghosts", true);
+        ws->set("CollisionGroups", groups.format(), Access::Engine);
+        auto ghost2 = named(part(ws.get(), {20, 3, 0}, {2, 2, 2}), "Ghost2");
+        ghost2->set("CollisionGroup", std::string("Ghosts"));
+        run(world, 2.0);
+        CHECK_NEAR(position(ghost2).y, 2, 0.1);
+        CHECK(TouchLog::count(log.began, "Ghost2>Floor") >= 1);
+    }
+}
+
 // Motor6D.Transform (written by animation) moves Part1 within its body in
 // Play, also when the body is anchored or resting, and identity puts it back.
 static void test_motor_transform() {
@@ -796,6 +929,10 @@ static void test_motor_transform() {
 }
 
 int main() {
+    test_touched_and_touch_ended();
+    test_can_touch_and_can_collide();
+    test_mixed_assembly_touches();
+    test_collision_groups();
     test_materials();
     test_assemblies();
     test_mass_properties();
