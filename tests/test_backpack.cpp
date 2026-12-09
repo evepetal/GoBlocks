@@ -172,6 +172,36 @@ void test_tool_follows_hand() {
     CHECK(geometry::length(geometry::operator-(hand, handle)) < 2.5);
 }
 
+void test_hotbar() {
+    World w;
+    Instance* bag = w.player->find_first_child("Backpack");
+    auto axe = Instance::create("Tool", Access::Engine);
+    axe->set_parent(bag);
+    backpack::Hotbar bar;
+    bar.update(*w.player);
+    CHECK((bar.tools() == std::vector<Instance*>{w.tool.get(), axe.get()}));
+
+    // A tool keeps its slot while held, and pressing its slot again puts it away.
+    bar.press(*w.player, 0);
+    CHECK(backpack::equipped_tool(*w.character) == w.tool.get());
+    bar.update(*w.player);
+    CHECK(bar.tools()[0] == w.tool.get());
+    bar.press(*w.player, 1);
+    CHECK(backpack::equipped_tool(*w.character) == axe.get());
+    bar.update(*w.player);
+    CHECK((bar.tools() == std::vector<Instance*>{w.tool.get(), axe.get()}));
+    bar.press(*w.player, 1);
+    CHECK(backpack::equipped_tool(*w.character) == nullptr);
+    bar.press(*w.player, 5);  // empty slot: nothing happens
+
+    // A tool that leaves frees its slot; a new one joins at the end.
+    w.tool->set_parent(nullptr);
+    auto lamp = Instance::create("Tool", Access::Engine);
+    lamp->set_parent(bag);
+    bar.update(*w.player);
+    CHECK((bar.tools() == std::vector<Instance*>{axe.get(), lamp.get()}));
+}
+
 }  // namespace
 
 int main() {
@@ -180,6 +210,7 @@ int main() {
     test_blocky_rig();
     test_script_events();
     test_tool_follows_hand();
+    test_hotbar();
     if (failures == 0) std::printf("backpack: all tests passed\n");
     return failures;
 }

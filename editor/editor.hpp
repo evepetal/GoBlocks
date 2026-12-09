@@ -296,6 +296,12 @@ private:
     std::shared_ptr<input::InputHost> server_input_, client_input_;
     // Tool events and Humanoid:EquipTool, one host per world (engine/backpack).
     std::shared_ptr<backpack::ToolHost> server_tools_, client_tools_;
+    // hotbar.cpp: the tool slots along the bottom of the view in Play, and
+    // the click that activates the held tool. Returns true while the
+    // pointer is over the bar, so the view ignores that press.
+    bool play_hotbar(float width, float height, float origin_x, float origin_y, bool hovered, bool focused);
+    backpack::Hotbar hotbar_;
+    std::weak_ptr<Instance> activated_tool_;  // the server tool a held click activated
     // play_input.cpp: keys and mouse over the 3D view, and gamepads, go to
     // client_input_ while playing.
     void play_input(float origin_x, float origin_y, bool hovered, bool focused);

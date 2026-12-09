@@ -3,6 +3,7 @@
 
 add_library(goblocks_backpack STATIC
     equip.cpp
+    hotbar.cpp
     tool_host.cpp)
 target_link_libraries(goblocks_backpack PUBLIC goblocks_core goblocks_geometry goblocks_script)
 if(MSVC)

@@ -194,6 +194,8 @@ void Editor::stop_play() {
     client_scripts_.reset();
     client_input_.reset();  // after its VM (engine/input/input.hpp)
     client_tools_.reset();
+    hotbar_ = {};
+    activated_tool_.reset();
     replicator_.reset();
     server_scripts_.reset();
     server_input_.reset();
