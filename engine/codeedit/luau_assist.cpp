@@ -61,7 +61,10 @@ std::string type_text(const api::PropInfo& p) {
     case T::BrickColor: return "BrickColor";
     case T::CFrame: return "CFrame";
     case T::Color3: return "Color3";
+    case T::ColorSequence: return "ColorSequence";
     case T::Faces: return "Faces";
+    case T::NumberRange: return "NumberRange";
+    case T::NumberSequence: return "NumberSequence";
     case T::PhysicalProperties: return "PhysicalProperties";
     case T::Rect: return "Rect";
     case T::UDim: return "UDim";
