@@ -14,6 +14,8 @@ engine/core   Value · Reflection · Instance  <──────────�
      │            properties come from the generated tables
      ├──────> engine/history   History: undo and redo, fed by the
      │                         object model's change signals
+     ├──────> engine/plugins   PluginHost, Plugin, Selection,
+     │                         ChangeHistoryService (uses engine/history)
      ├──────> engine/formats   open and save place and model files
      │                         (native .gbpx/.gbmx, Roblox XML import)
      ▼
@@ -61,6 +63,7 @@ player, command-line tools).
 | `engine/formats/` | Place and model files: the native XML format, Roblox XML import and the import report. Specified in `docs/file-format.md`. | `files.hpp` |
 | `docs/` | Specifications: `file-format.md` (every format GoBlocks reads or writes). | |
 | `editor/tools/` | The Move, Scale and Rotate tools: handle layout and hit testing, drags with snapping, undo recordings. Plain C++, tested without a window. | `tool_controller.hpp` |
+| `engine/plugins/` | Local plugins and the Studio services they use: `plugin_host.*` (find, load, reload, disable plugins), `plugin.*` (the `plugin` global, toolbars, buttons, actions), `settings.*` (GetSetting/SetSetting and their JSON files), `selection.*` (the Selection service), `change_history.*` (ChangeHistoryService per plugin). | `plugin_host.hpp` |
 | `editor/` | The editor window. One `Editor` class whose methods are split by job, one file each (below). | `editor.hpp` |
 | `app/` | `main.cpp`, the `goblocks` executable. | |
 | `tests/` | Tests run by CTest. `tests/luau/*.luau` are script tests, one fresh VM each. | `test_script.cpp` header |
@@ -255,9 +258,55 @@ tools, scripts and plugins just change instances, then name the step.
   big place. If Changed ever carries the old value (or `engine/core` gets
   a before-change hook), that copy can go.
 
-The plugin layer (M5) maps ChangeHistoryService straight onto this class:
-SetWaypoint → `set_waypoint`, GetCanUndo → `can_undo`, OnUndo → `undone()`,
-and so on. The editor owns one `History` per open place.
+The plugin layer maps ChangeHistoryService straight onto this class (see
+below). The editor owns one `History` per open place.
+
+## Plugins (`engine/plugins`)
+
+A plugin is one file in the local plugins folder: a `.lua`/`.luau` file
+(one Script) or a model file whose Scripts make up the plugin. There is no
+plugin store, no installing by id and no auto-update: GoBlocks is offline.
+
+- **PluginHost** scans the folder (flat, sorted by name, hidden files
+  skipped), keeps an `Entry` per file (`Unloaded`, `Running`, `Failed` with
+  an error, or `Disabled`), and starts each one. `rescan()` loads new files,
+  reloads changed ones and forgets removed ones. The disabled list lives in
+  `<state>/plugins.json`.
+- **Two seams keep this module small.** Model files are read by a
+  `ModelLoader` the editor registers per extension, so the host does not
+  depend on the file format code. Scripts are run by a `PluginRunner`, which
+  the Luau runtime implements; with no runner, plugins are listed but not
+  started.
+- **Plugin** is the `plugin` global and lives exactly as long as the plugin
+  runs. It owns its toolbars, buttons and actions (`unique_ptr`, so the
+  references scripts hold stay valid), its settings, and its own
+  `ChangeHistoryService`. Unloading fires `Unloading`, stops the runner,
+  deactivates it, cancels recordings it left open (with a warning in
+  Output), then destroys it, which removes its toolbars.
+- **The shell draws, the engine decides.** Nothing here draws UI. The
+  editor walks `PluginHost::plugins()` → `plugin->toolbars()` →
+  `buttons()` to fill the Plugins ribbon tab and calls `press()` on a click;
+  plugin actions are listed the same way and run with `trigger()`.
+  `ui_changed()` fires when any of that changes.
+- **Activate** is host-wide: one plugin is active at a time, and the one it
+  replaces gets `Deactivation`.
+- **Settings** (`settings.*`) are JSON-shaped values in
+  `<state>/settings/<plugin id>.json`, written through a temporary file on
+  every SetSetting. The JSON reader and writer are a few hundred lines of
+  our own, so the engine needs no JSON library.
+- **Selection** is shared by the editor and plugins: one ordered list of
+  weak references, limited to instances inside the place. SelectionChanged
+  fires only when the set really changed. Deleted instances disappear from
+  `get()` at once; `prune()`, called once a frame, fires the event for them.
+- **ChangeHistoryService** is a thin per-plugin view of the place's
+  `History`: recordings carry the plugin's id as owner, so each plugin may
+  have one open, and only it can finish it. SetWaypoint → `set_waypoint`,
+  GetCanUndo → `can_undo`, TryBeginRecording → `try_begin_recording`.
+- **Lifetime rule**: call `attach_place(nullptr, nullptr)` before
+  destroying a place's `History` or `Selection`; the host keeps pointers.
+- **Still to come**: the Luau binding (a `PluginRunner`, the `plugin`
+  global, `Selection` and `ChangeHistoryService` services and Plugin
+  Security checks), dock widgets, plugin menus and `GetMouse`.
 
 ## The editor (`editor/`)
 
@@ -367,6 +416,8 @@ re-read what changed.
 | Change what a drag does | `editor/tools/drag.cpp` |
 | Change camera controls | `engine/render/camera.cpp` for the movement, `editor/viewport.cpp` for which keys and buttons |
 | Make an editor action undoable | nothing to record by hand: change the instances, then call `history.set_waypoint("Action name")` |
+| Show plugin toolbars or actions differently | the editor's ribbon code, reading `PluginHost::plugins()`; nothing in `engine/plugins` |
+| Support a new plugin file type | register a `ModelLoader` for its extension with `PluginHost::set_model_loader` |
 | Add a third-party library | `cmake/Dependencies.cmake` (pinned tag or commit) and its licence in `THIRD_PARTY_NOTICES.md` |
 
 ## Conventions
@@ -383,8 +434,7 @@ re-read what changed.
 ## Coming next
 
 Later milestones add folders here as they land: play mode (M3, on top of
-`engine/script`) and plugins (M5), which will expose `engine/history` as
-ChangeHistoryService. Each gets its own folder under `engine/` and a row in
-the tables above. Solid modelling (M4) is in `engine/geometry` and
-`engine/modeling`; the Model tab buttons that call it are still to be
-added in `editor/actions.cpp`.
+`engine/script`) and the Luau side of plugins (M5). Each gets its own folder
+under `engine/` and a row in the tables above. Solid modelling (M4) is in
+`engine/geometry` and `engine/modeling`; the Model tab buttons that call it
+are still to be added in `editor/actions.cpp`.

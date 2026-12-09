@@ -133,6 +133,22 @@ else()
 endif()
 goblocks_warnings(goblocks_history)
 
+# Plugin host, Selection and ChangeHistoryService. No Luau here: the script
+# runtime plugs in through PluginRunner, so this builds and tests on its own.
+add_library(goblocks_plugins STATIC
+    engine/plugins/selection.cpp
+    engine/plugins/change_history.cpp
+    engine/plugins/settings.cpp
+    engine/plugins/plugin.cpp
+    engine/plugins/plugin_host.cpp)
+target_link_libraries(goblocks_plugins PUBLIC goblocks_history)
+if(MSVC)
+    target_compile_options(goblocks_plugins PRIVATE /W4)
+else()
+    target_compile_options(goblocks_plugins PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+goblocks_warnings(goblocks_plugins)
+
 add_executable(goblocks app/main.cpp)
 target_link_libraries(goblocks PRIVATE goblocks_core goblocks_formats)
 target_compile_definitions(goblocks PRIVATE GOBLOCKS_VERSION="${PROJECT_VERSION}")
@@ -244,6 +260,10 @@ if(GOBLOCKS_BUILD_TESTS)
     target_link_libraries(test_history PRIVATE goblocks_history)
     goblocks_warnings(test_history)
     add_test(NAME history COMMAND test_history)
+    add_executable(test_plugins tests/test_plugins.cpp)
+    target_link_libraries(test_plugins PRIVATE goblocks_plugins)
+    goblocks_warnings(test_plugins)
+    add_test(NAME plugins COMMAND test_plugins)
     add_test(NAME self_test COMMAND goblocks --self-test)
     if(GOBLOCKS_BUILD_EDITOR)
         # Opens the real editor offscreen. Skips (77) where there is no GPU,
