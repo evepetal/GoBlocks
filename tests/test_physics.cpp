@@ -404,6 +404,113 @@ static void test_fast_falls() {
     CHECK(vec(p, "AssemblyLinearVelocity").y < -700);
 }
 
+// Fast parts hit thin walls and floors instead of stepping over them. One
+// 240 Hz step moves a part further than it is wide once it is fast enough,
+// so without a sweep along its path it lands on the far side untouched.
+//
+// Each case is checked against the closed form for a bounce, not only for
+// "did it stay on the right side": a part that meets a fixed surface at
+// speed v leaves at e * v (e is the contact's elasticity), so where it is
+// at any later time is known. The sweep stops a part at the surface for
+// the rest of that step, so the answer may be late by about a step.
+static void test_fast_parts_do_not_tunnel() {
+    const float e = 0.5f;
+    auto set_elasticity = [&](const std::shared_ptr<Instance>& p) {
+        p->set("CustomPhysicalProperties", std::optional<PhysicalProperties>(PhysicalProperties{0.7f, 0.3f, e, 1, 1}));
+    };
+    // Runs whole 60 Hz frames and returns the time that really passed.
+    auto run_frames = [](PhysicsWorld& world, double seconds) {
+        int frames = static_cast<int>(std::ceil(seconds * 60));
+        for (int i = 0; i < frames; ++i) world.step(1.0 / 60);
+        return frames / 60.0;
+    };
+
+    // A part fired at an anchored wall, with gravity off.
+    for (float size : {0.5f, 1.0f, 2.0f}) {
+        for (float thickness : {0.2f, 1.0f, 2.0f}) {
+            for (float speed : {100.0f, 300.0f, 1000.0f, 3000.0f, physics::kMaxSpeed}) {
+                auto ws = make("Workspace");
+                ws->set("Gravity", 0.0);
+                auto wall = part(ws.get(), {50, 0, 0}, {thickness, 40, 40});
+                wall->set("Anchored", true);
+                auto shot = part(ws.get(), {0, 0, 0}, {size, size, size});
+                set_elasticity(wall);
+                set_elasticity(shot);
+                PhysicsWorld world(ws);
+                world.set_running(true);
+                shot->set("AssemblyLinearVelocity", Vector3{speed, 0, 0});
+                double t = run_frames(world, 50.0 / speed + 0.25);
+
+                double face = 50 - thickness / 2 - size / 2;  // the shot's centre when they touch
+                double hit_time = face / speed;
+                double expected = face - e * speed * (t - hit_time);
+                double step_travel = speed / 240.0;
+                CHECK(position(shot).x < face + 0.05);  // never past the wall's near face
+                CHECK_NEAR(position(shot).x, expected, 1.5 * step_travel + 0.25);
+                CHECK_NEAR(vec(shot, "AssemblyLinearVelocity").x, -e * speed, 0.01 * speed);
+            }
+        }
+    }
+
+    // A cube dropped from high up onto a floor one stud thick. It lands at
+    // v = sqrt(2 g h) and leaves at e * v, so the first bounce tops out
+    // e v / g seconds later, e^2 h above where the cube rests. Checking at
+    // the top makes the answer insensitive to the step it lost on landing.
+    for (float height : {200.0f, 1000.0f, 5000.0f}) {
+        auto ws = make("Workspace");
+        auto floor = part(ws.get(), {0, -0.5f, 0}, {512, 1, 512});  // top face at y = 0
+        floor->set("Anchored", true);
+        auto cube = part(ws.get(), {0, height + 1, 0}, {2, 2, 2});  // resting height is y = 1
+        set_elasticity(floor);
+        set_elasticity(cube);
+        PhysicsWorld world(ws);
+        world.set_running(true);
+        const double g = 196.2;
+        double fall_time = std::sqrt(2 * height / g);
+        double rise_time = e * std::sqrt(2 * g * height) / g;
+        run_frames(world, fall_time + rise_time);
+        CHECK_NEAR(position(cube).y, 1 + e * e * height, 0.01 * e * e * height + 0.5);
+    }
+
+    // A fast part into a thin free plate, both unanchored: the plate takes
+    // the hit. Momentum is kept, and they separate at e times the closing
+    // speed (Newton's law of restitution). Hitting the plate's centre
+    // leaves no spin to account for.
+    {
+        auto ws = make("Workspace");
+        ws->set("Gravity", 0.0);
+        auto plate = part(ws.get(), {50, 0, 0}, {0.2f, 8, 8});
+        auto shot = part(ws.get(), {0, 0, 0}, {1, 1, 1});
+        set_elasticity(plate);
+        set_elasticity(shot);
+        PhysicsWorld world(ws);
+        world.set_running(true);
+        shot->set("AssemblyLinearVelocity", Vector3{1000, 0, 0});
+        run(world, 0.5);
+        double m_shot = number(shot, "Mass"), m_plate = number(plate, "Mass");
+        double v_shot = vec(shot, "AssemblyLinearVelocity").x, v_plate = vec(plate, "AssemblyLinearVelocity").x;
+        CHECK(position(shot).x < position(plate).x);
+        CHECK_NEAR(m_shot * v_shot + m_plate * v_plate, m_shot * 1000, m_shot * 1000 * 1e-3);
+        CHECK_NEAR(v_plate - v_shot, e * 1000, 5);
+    }
+
+    // The sweep honours CanCollide: a wall that does not collide is still
+    // flown through, and the part is exactly where its speed puts it.
+    {
+        auto ws = make("Workspace");
+        ws->set("Gravity", 0.0);
+        auto ghost_wall = part(ws.get(), {50, 0, 0}, {1, 40, 40});
+        ghost_wall->set("Anchored", true);
+        ghost_wall->set("CanCollide", false);
+        auto shot = part(ws.get(), {0, 0, 0}, {1, 1, 1});
+        PhysicsWorld world(ws);
+        world.set_running(true);
+        shot->set("AssemblyLinearVelocity", Vector3{1000, 0, 0});
+        run(world, 0.5);
+        CHECK_NEAR(position(shot).x, 500, 0.5);
+    }
+}
+
 // Sleep: an assembly at rest stops simulating, and anything that changes
 // what it rests on, or pushes it, wakes it again (research/optimization.md,
 // "Physics sleep and throttling").
@@ -528,6 +635,7 @@ int main() {
     test_bad_values();
     test_edits_stay_local();
     test_fast_falls();
+    test_fast_parts_do_not_tunnel();
     test_sleep_and_wake();
     test_union_collision_fidelity();
     if (failures) {

@@ -420,6 +420,16 @@ struct PhysicsWorld::Impl {
             // Roblox applies no air drag unless asked to.
             settings.mLinearDamping = 0;
             settings.mAngularDamping = 0;
+            // Sweep fast bodies along their path instead of jumping them.
+            // One 240 Hz step moves a part 2.6 studs at 626 studs/s (the
+            // speed after a 1,000 stud fall), so a plain step can put it
+            // on the far side of a thin wall or floor without the two
+            // ever overlapping. Jolt only sweeps in a step where the body
+            // moves more than three quarters of its inner radius, so slow
+            // and resting bodies cost what they did before. Only the
+            // straight-line motion is swept: a long thin part that spins
+            // fast can still pass through things.
+            settings.mMotionQuality = JPH::EMotionQuality::LinearCast;
         }
         settings.mUserData = reinterpret_cast<JPH::uint64>(record.get());
         // Only simulate in run mode; in edit mode bodies exist for queries.

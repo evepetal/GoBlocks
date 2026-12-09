@@ -510,6 +510,17 @@ Jolt is linked privately; no header outside this folder includes it.
   unanchored body directly. `PhysicsWorld::wake`
   is the public entry point. The editor's View > Awake Parts outlines
   awake parts while playing. See `docs/design/0003-physics-sleep.md`.
+- **Fast bodies are swept.** Every unanchored body uses Jolt's
+  linear-cast motion quality (`create_body`). In a step where a body
+  moves more than three quarters of its inner radius, Jolt sweeps its
+  shape along the straight path and stops it at the first thing it hits,
+  so a fast part meets a thin wall or floor instead of stepping over it.
+  The bounce starts on the next step, so a fast part can be up to one
+  step (1/240 s) late after a hit. Slower bodies step as before and cost
+  the same. Two gaps remain: rotation is not swept, so a long thin part
+  that spins fast can still pass through things, and in a dense pile-up
+  at several hundred studs a second the solver can still push the odd
+  part through a thin wall.
 - **Handlers can edit during write-back.** Writes suppress only their own
   Changed echo. Anything a handler changes meanwhile (removing a part,
   anchoring another) is queued and applied at the next sync.
