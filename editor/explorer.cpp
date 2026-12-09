@@ -79,6 +79,7 @@ void Editor::draw_explorer_node(Instance* inst) {
         }
     }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", std::string(inst->class_name()).c_str());
+    if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) open_script(inst);  // scripts only
     if (inst->parent() != game_.get() && ImGui::BeginDragDropSource()) {
         ImGui::SetDragDropPayload("GB_INSTANCE", &inst, sizeof inst);
         const size_t n = is_selected(inst) ? selection_.size() : 1;

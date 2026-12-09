@@ -16,6 +16,7 @@
 #include <fstream>
 #include <string>
 
+#include "code_view.hpp"
 #include "style.hpp"
 
 #include <SDL3/SDL.h>
@@ -347,6 +348,44 @@ int Editor::run_self_test() {
     check(manager && manager->WasActive, "Manage Plugins window drawn");
     show_plugins_ = false;
     ribbon_tab_ = 0;
+
+    // Script tabs: open a script, type into it, and the text reaches Source
+    // as one undo step; undo shows the old text in the tab again.
+    {
+        Instance* script = insert("Script", service("ServerScriptService"), false);
+        script->set("Name", std::string("Typed"));
+        checkpoint("Insert script");
+        const std::string old_source = std::get<std::string>(script->get("Source", Access::Engine));
+        open_script(script);
+        frame();
+        frame();
+        ImGuiWindow* tab = nullptr;
+        for (ImGuiWindow* w : ImGui::GetCurrentContext()->Windows)
+            if (std::string(w->Name).rfind("Typed###script", 0) == 0) tab = w;
+        check(tab && tab->WasActive && tab->Size.x > 50, "script tab drawn");
+        check(script_tabs_.size() == 1 && script_typing(), "script tab has the keyboard");
+        CodeView& view = script_tabs_[0]->view;
+        view.buffer.select_all();
+        view.buffer.insert("print(1)\nif x then");  // unknown x, missing end: a warning and an error
+        // Normally the key handler reports the change; set it as it would.
+        script->set("Source", view.buffer.text(), Access::Engine);
+        script_tabs_[0]->source = view.buffer.text();
+        frame();
+        bool error = false, warning = false;
+        for (auto& d : view.diagnostics) (d.error ? error : warning) = true;
+        check(error && warning, "script tab shows an error and a warning");
+        view.focused = false;  // click away: the typing becomes one undo step
+        frame();
+        undo();
+        frame();
+        check(std::get<std::string>(script->get("Source", Access::Engine)) == old_source &&
+                  view.buffer.text() == old_source,
+              "undo puts the old source back in the tab");
+        select(script, false);
+        delete_selection();
+        frame();
+        check(script_tabs_.empty(), "deleting a script closes its tab");
+    }
 
     // Play mode: an unanchored part falls in a copy of the place; Stop
     // brings back the edit place untouched, and undo still works.

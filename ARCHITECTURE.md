@@ -25,6 +25,7 @@ layers, and each layer only uses the layers below it:
   ├── engine/datastore   data store values in JSON files beside the place, throwaway overlay in Play
   ├── engine/replication Play's client world, kept in step with the server world
   ├── engine/history     undo and redo
+  ├── engine/codeedit    script editing without the UI: text buffer, Luau colours, errors, completions
   ├── engine/formats     open and save place and model files
   ├── engine/render      draws the place on the GPU (only renderer.* touches the GPU)
   │        │  uses gui (the interface it draws over the 3D view)
@@ -50,7 +51,7 @@ The rules, in plain words:
    library, so the object model can be read and tested on its own.
 3. **Each third-party library stays in the modules that need it.** Jolt only
    in `engine/physics`, Manifold only in `engine/geometry` (and there only
-   in `solid.cpp`), Luau in `script` and `plugins`, SDL in
+   in `solid.cpp`), Luau in `script`, `plugins` and `codeedit` (its parser only), SDL in
    `render` and `editor`, LZ4 and Zstandard only in `formats`, Dear ImGui
    and NanoSVG only in `editor`.
 4. **Modules talk through small public headers.** A module may include
@@ -584,6 +585,7 @@ Jolt is linked privately; no header outside this folder includes it.
 | `play.cpp` | Play, Pause and Stop (also F5 and Shift+F5). Play copies the place with `Instance::clone` (references inside it move to the copies) into the server world, which runs `engine/physics` and the server's scripts; `engine/replication` makes the client world from it, which runs the LocalScripts and is shown as `game_` (the "Current: Client/Server" button switches; note 0010). Stop throws both worlds away, so nothing done while playing reaches the place being edited. Undo and redo are off while playing; Save writes the edit place, and opening or starting a place stops play. |
 | `viewport.cpp` | The Viewport panel: shows the renderer's texture, turns mouse and keys into camera moves, clicks into selection, and records the 3D pass each frame. |
 | `transform_tools.cpp` | Connects `editor/tools` to the editor: fills a `ToolFrame` from Dear ImGui input, applies a requested selection, draws the overlay. Called first in `viewport_input`, so a tool that takes the mouse blocks camera drags and clicks. |
+| `script_editor.cpp`, `code_view.cpp` | Script tabs: double-click a script in the Explorer to edit its Source in a tab beside the 3D view, with line numbers, colours, error underlines and completions (`engine/codeedit` does the text work; note 0015). Typing writes Source at once, so Save and Play see it; everything typed while a tab has the keyboard is one undo step. Read-only during Play. |
 | `self_test.cpp` | `goblocks --editor-test`: opens the real editor offscreen, draws frames, runs the main actions and checks every panel drew. CTest runs it as `editor_headless`; CI runs it on software Vulkan (lavapipe) and fails if it cannot start. |
 | `style.hpp/.cpp` | Colours, theme and shared UI helpers. Change the look here. |
 | `icons.hpp/.cpp` | Loads `icons.map`, rasterises Lucide SVGs with NanoSVG and uploads them as GPU textures. |
@@ -722,6 +724,8 @@ come next. Design: `docs/design/0009-gui-objects.md`, layouts
 | Add a ribbon button | `toolbar.cpp` (`draw_ribbon`) and an icon line in `assets/icons/icons.map` |
 | Add a panel | a new `editor/<panel>.cpp`, a `draw_<panel>` method in `editor.hpp`, a call in `Editor::frame`, a dock slot in `default_layout`, and the file in `CMakeLists.txt` |
 | Change colours or spacing | `editor/style.hpp` and `style.cpp` |
+| Change what Enter, Tab or Backspace do in a script | `engine/codeedit/text_buffer.cpp` |
+| Change script colours, errors or suggestions | `colour_of` in `editor/code_view.cpp`; `engine/codeedit/luau_assist.cpp` for what gets which kind |
 | Add a script data type | a `types/<name>.cpp` with `register_<name>`, a tag in `engine/script/tags.hpp`, a call in `types/register.cpp`, the file in `CMakeLists.txt`, and a test in `tests/luau/` |
 | Add an Instance method | a function and a table entry in `engine/script/instance_api.cpp` (`kInstanceMethods`, or a new table registered under its class name) |
 | Give scripts an event from another module | `push_signal(L, "Name", signal, owner)` from `engine/script/signals.hpp`; for an event on a class, `add_class_event` (methods: `add_class_methods`) from `bindings.hpp` |

@@ -196,6 +196,7 @@ void Editor::frame() {
     if (show_explorer_) draw_explorer();
     if (show_properties_) draw_properties();
     if (show_output_) draw_output();
+    draw_script_tabs();
     if (show_profiler_) draw_profiler();
     if (show_demo_) ImGui::ShowDemoWindow(&show_demo_);
     draw_unsaved_prompt();
@@ -217,7 +218,8 @@ void Editor::frame() {
     // Property edits are written while the user drags or types; once no
     // widget is held any more, they become one undo step.
     if (!history_->pending().empty()) set_dirty(true);  // edits from any source, tools included
-    if (!ImGui::IsAnyItemActive() && !history_->pending().empty()) checkpoint(pending_step_);
+    // Typing in a script tab is one step too, closed once the tab lets go.
+    if (!ImGui::IsAnyItemActive() && !script_typing() && !history_->pending().empty()) checkpoint(pending_step_);
     sync_selection(false);  // give plugins what the editor selected
     prof.end_zone();  // Panels
 

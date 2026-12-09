@@ -8,6 +8,9 @@
 //   explorer.cpp, properties.cpp, toolbox.cpp, output.cpp
 //                   one panel each
 //   play.cpp        Play, Pause and Stop: physics on a copy of the place
+//   script_editor.cpp, code_view.cpp
+//                   script tabs: editing Source with colours, errors and
+//                   completions (engine/codeedit does the text work)
 //   viewport.cpp    the 3D view: camera input, clicking, and handing the
 //                   scene to the renderer (engine/render)
 //   style.hpp/.cpp  colours, theme and shared UI helpers
@@ -34,6 +37,7 @@
 #include "engine/replication/remote_bus.hpp"
 #include "engine/replication/replicator.hpp"
 #include "engine/script/script_runner.hpp"
+#include "code_view.hpp"
 #include "icons.hpp"
 #include "tools/tool_controller.hpp"
 
@@ -98,6 +102,11 @@ private:
     bool save_selection_as_model(const std::string& name);
     void refresh_models();
     void draw_output();
+    // Script tabs (script_editor.cpp). open_script opens a tab for a
+    // Script, LocalScript or ModuleScript, or brings its tab to the front.
+    void open_script(Instance* script);
+    void draw_script_tabs();
+    bool script_typing() const;  // a script tab has the keyboard
     void draw_profiler();  // profiler.cpp
     void draw_viewport();
     void viewport_input(float width, float height, float origin_x, float origin_y);
@@ -266,6 +275,8 @@ private:
     // Declared after history_ so it is destroyed first: closing a drag
     // still needs the history its recording belongs to.
     tools::ToolController tools_;
+
+    std::vector<std::unique_ptr<ScriptTab>> script_tabs_;
 
     std::vector<LogLine> log_;
     int log_filter_ = 0;

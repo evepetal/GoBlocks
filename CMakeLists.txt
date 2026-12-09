@@ -127,6 +127,10 @@ endforeach()
 # Character rigs (Blocky and Jointed). See engine/characters/CMakeLists.txt.
 add_subdirectory(engine/characters)
 
+# Script editing without the UI: text buffer, Luau colours, errors and
+# completions. See engine/codeedit/CMakeLists.txt.
+add_subdirectory(engine/codeedit)
+
 # The on-screen interface (ScreenGuis), with its text rasteriser and font.
 # See engine/gui/CMakeLists.txt and cmake/GuiDependencies.cmake.
 include(cmake/GuiDependencies.cmake)
@@ -275,8 +279,9 @@ if(GOBLOCKS_BUILD_EDITOR)
         editor/editor.cpp editor/editor_main.cpp editor/actions.cpp editor/toolbar.cpp editor/style.cpp editor/icons.cpp
         editor/explorer.cpp editor/properties.cpp editor/toolbox.cpp editor/output.cpp editor/profiler.cpp editor/viewport.cpp
         editor/transform_tools.cpp editor/tools/overlay_imgui.cpp
-        editor/self_test.cpp editor/files.cpp editor/modeling.cpp editor/play.cpp editor/plugins.cpp editor/plugin_input.cpp)
-    target_link_libraries(goblocks_editor PUBLIC goblocks_core goblocks_profile goblocks_history goblocks_formats goblocks_modeling goblocks_plugins goblocks_plugins_luau goblocks_renderer goblocks_tools goblocks_script imgui nanosvg Luau.VM Luau.Compiler goblocks_physics goblocks_replication)
+        editor/self_test.cpp editor/files.cpp editor/modeling.cpp editor/play.cpp editor/plugins.cpp editor/plugin_input.cpp
+        editor/script_editor.cpp editor/code_view.cpp)
+    target_link_libraries(goblocks_editor PUBLIC goblocks_core goblocks_profile goblocks_history goblocks_formats goblocks_modeling goblocks_plugins goblocks_plugins_luau goblocks_renderer goblocks_tools goblocks_script goblocks_codeedit imgui nanosvg Luau.VM Luau.Compiler goblocks_physics goblocks_replication)
     target_compile_definitions(goblocks_editor PRIVATE
         GOBLOCKS_VERSION="${PROJECT_VERSION}" GOBLOCKS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
     if(NOT MSVC)
@@ -332,6 +337,10 @@ if(GOBLOCKS_BUILD_TESTS)
     target_link_libraries(test_characters PRIVATE goblocks_characters)
     goblocks_warnings(test_characters)
     add_test(NAME characters COMMAND test_characters)
+    add_executable(test_codeedit tests/test_codeedit.cpp)
+    target_link_libraries(test_codeedit PRIVATE goblocks_codeedit)
+    goblocks_warnings(test_codeedit)
+    add_test(NAME codeedit COMMAND test_codeedit)
     add_executable(test_gui tests/test_gui.cpp)
     target_link_libraries(test_gui PRIVATE goblocks_gui)
     goblocks_warnings(test_gui)
