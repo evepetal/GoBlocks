@@ -194,6 +194,9 @@ static void test_gc_during_nested_resume() {
     // for full GC cycles. The outer thread must stay alive throughout.
     Log log;
     ScriptVM vm(make_place(), log.sink());
+    // The allocation loop is slow on CI runners and under sanitizers; this
+    // test is about GC safety, not the time limit, so turn the limit off.
+    vm.set_timeout(0);
     const char* body = R"(
         local co = coroutine.wrap(function()
             for r = 1, 30 do local t = {} for i = 1, 200000 do t[i] = {i} end end
