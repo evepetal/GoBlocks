@@ -4,7 +4,7 @@
 #include <numeric>
 #include <unordered_map>
 
-#include "cframe_math.hpp"
+#include "engine/geometry/cframe_math.hpp"
 
 namespace goblocks::physics {
 
@@ -100,8 +100,8 @@ std::vector<Assembly> build_assemblies(const std::vector<Instance*>& parts,
                 bool forward = link.part0 == from;
                 Instance* to = forward ? link.part1 : link.part0;
                 if (placed.count(to)) continue;
-                CFrame step = forward ? link.offset : inverse(link.offset);
-                CFrame to_offset = mul(from_offset, step);
+                CFrame step = forward ? link.offset : geometry::inverse(link.offset);
+                CFrame to_offset = geometry::multiply(from_offset, step);
                 placed.emplace(to, to_offset);
                 a.parts.push_back(to);
                 a.offsets.push_back(to_offset);

@@ -15,11 +15,11 @@ assemblies move, and anchored parts stay static.
 | `materials.*` | Per-material density, friction and elasticity. |
 | `limits.hpp` | The values allowed into Jolt; anything else freezes the part. |
 | `jolt_glue.hpp` | Jolt setup, layers, contact rules, type conversions. |
-| `cframe_math.hpp` | CFrame compose and invert. |
 
 ## Rules
 
-- Uses `engine/core` and Jolt (`cmake/Jolt.cmake`). Only this folder
+- Uses `engine/core`, `engine/geometry` (for CFrame maths in
+  `cframe_math.hpp`) and Jolt (`cmake/Jolt.cmake`). Only this folder
   includes Jolt headers.
 - Tests: `tests/test_physics.cpp`.
 - How assemblies, edit and run modes, and bad values work is in

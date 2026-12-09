@@ -20,7 +20,7 @@
 
 #include "assemblies.hpp"
 #include "body_builder.hpp"
-#include "cframe_math.hpp"
+#include "engine/geometry/cframe_math.hpp"
 #include "jolt_glue.hpp"
 #include "limits.hpp"
 
@@ -265,11 +265,11 @@ struct PhysicsWorld::Impl {
             if (next.active) {
                 if (joint->is_a("JointInstance")) {
                     // Part1 = Part0 * C0 * C1:Inverse()
-                    next.offset = mul(get_or<CFrame>(*joint, "C0", {}), inverse(get_or<CFrame>(*joint, "C1", {})));
+                    next.offset = geometry::multiply(get_or<CFrame>(*joint, "C0", {}), geometry::inverse(get_or<CFrame>(*joint, "C1", {})));
                 } else {
                     // WeldConstraint: the offset the parts have now. In run
                     // mode it is captured once, when the weld becomes active.
-                    CFrame now = mul(inverse(get_or<CFrame>(*next.part0, "CFrame", {})),
+                    CFrame now = geometry::multiply(geometry::inverse(get_or<CFrame>(*next.part0, "CFrame", {})),
                                      get_or<CFrame>(*next.part1, "CFrame", {}));
                     next.offset = running ? weld_offsets.try_emplace(joint, now).first->second : now;
                 }
@@ -415,7 +415,7 @@ struct PhysicsWorld::Impl {
         }
         BodyRecord& r = *it->second;
         auto at = std::find(r.assembly.parts.begin(), r.assembly.parts.end(), part);
-        CFrame root_cf = mul(cf, inverse(r.assembly.offsets[at - r.assembly.parts.begin()]));
+        CFrame root_cf = geometry::multiply(cf, geometry::inverse(r.assembly.offsets[at - r.assembly.parts.begin()]));
         if (!is_finite(root_cf) || !within_world(root_cf.pos) || r.id.IsInvalid()) {
             mark_stale(part);  // regrouping leaves an unusable part out
             return;
@@ -450,7 +450,7 @@ struct PhysicsWorld::Impl {
     // that handlers make during those writes wait for the next call.
     void apply_pending() {
         if (applying) return;  // a Changed handler called back into the world
-        applying = true;
+        ApplyingScope scope(applying);
         process_joints();
         regroup();
         auto moves = std::move(pending_moves);
@@ -466,7 +466,6 @@ struct PhysicsWorld::Impl {
         for (auto& [part, v] : linear) apply_velocity(part, v, true);
         for (auto& [part, v] : angular) apply_velocity(part, v, false);
         write_pending();
-        applying = false;
     }
 
     // ---- writing results back to instances ----
@@ -521,7 +520,7 @@ struct PhysicsWorld::Impl {
             linear = from_jolt(bi.GetLinearVelocity(r.id));
             angular = from_jolt(bi.GetAngularVelocity(r.id));
         }
-        Vector3 com_world = point_to_world(root_cf, from_jolt(r.built.centre_of_mass));
+        Vector3 com_world = geometry::to_world(root_cf, from_jolt(r.built.centre_of_mass));
         // Each write runs Changed handlers, which may move parts out of this
         // body or out of the place, so ownership is checked between writes.
         const std::vector<Instance*>& parts = r.assembly.parts;
@@ -535,7 +534,7 @@ struct PhysicsWorld::Impl {
                 write(*part, "CurrentPhysicalProperties", std::optional<PhysicalProperties>(rep.props));
             }
             if (!owns(r, part)) continue;
-            if (with_cframes) write(*part, "CFrame", mul(root_cf, r.assembly.offsets[i]));
+            if (with_cframes) write(*part, "CFrame", geometry::multiply(root_cf, r.assembly.offsets[i]));
             if (!owns(r, part)) continue;
             write(*part, "AssemblyLinearVelocity", linear);
             write(*part, "AssemblyAngularVelocity", angular);
@@ -567,20 +566,35 @@ struct PhysicsWorld::Impl {
             if (!record->assembly.anchored && !record->id.IsInvalid()) records.push_back(ptr);
         // Bodies are only created or destroyed in apply_pending, which a
         // handler cannot re-enter, so these pointers stay valid.
-        applying = true;
+        ApplyingScope scope(applying);
         for (BodyRecord* r : records) {
             bool awake = bi.IsActive(r->id);
             // A body that fell asleep this step still needs its last pose written.
             if (awake || r->awake_last_step) write_assembly_properties(*r, true, false);
             r->awake_last_step = awake;
         }
-        applying = false;
     }
 
     // ---- state ----
     std::shared_ptr<Instance> workspace;
     bool running = false;
+    // True while the world writes to instances, so Changed handlers that
+    // call back into it wait for the next apply_pending instead of
+    // re-entering. Set only through ApplyingScope.
     bool applying = false;
+    // Sets `applying` for one block and clears it on the way out, also when
+    // a property write throws (a script's Changed handler can error). With
+    // a plain `applying = false` at the end, one error would leave the flag
+    // stuck; in edit mode nothing else resets it, so Mass and the other
+    // derived properties would silently stop updating for good
+    // (test_handler_error_does_not_stop_the_world).
+    struct ApplyingScope {
+        bool& flag;
+        explicit ApplyingScope(bool& f) : flag(f) { flag = true; }
+        ~ApplyingScope() { flag = false; }
+        ApplyingScope(const ApplyingScope&) = delete;
+        ApplyingScope& operator=(const ApplyingScope&) = delete;
+    };
     Echo echo;
     double accumulator = 0;
     uint64_t next_order = 0;

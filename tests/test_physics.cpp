@@ -1,5 +1,6 @@
 // Tests for rigid-body physics (engine/physics).
 #include <cmath>
+#include <stdexcept>
 #include <numbers>
 #include <cstdio>
 #include <limits>
@@ -291,6 +292,32 @@ static void test_handler_edits_during_write_back() {
     CHECK(!world.is_awake(*other));
 }
 
+// A Changed handler that throws while the world writes derived properties
+// (a script error, say) must not leave the world stuck. In edit mode no
+// simulation step follows to reset anything, so the next edit must still
+// update Mass.
+static void test_handler_error_does_not_stop_the_world() {
+    auto ws = make("Workspace");
+    auto p = part(ws.get(), {0, 100, 0}, {2, 2, 2});
+    PhysicsWorld world(ws);
+    world.sync();
+    double small = number(p, "Mass");
+    bool throw_once = true;
+    auto connection = p->changed().connect([&](const std::string& prop) {
+        if (prop == "Mass" && throw_once) {
+            throw_once = false;
+            throw std::runtime_error("handler error");
+        }
+    });
+    p->set("Size", Vector3{4, 4, 4});
+    bool threw = false;
+    try { world.sync(); } catch (const std::runtime_error&) { threw = true; }
+    CHECK(threw);
+    p->set("Size", Vector3{2, 2, 2});
+    world.sync();
+    CHECK_NEAR(number(p, "Mass"), small, 1e-3);
+}
+
 // NaN, infinity and huge values from scripts never reach Jolt.
 static void test_bad_values() {
     const float nan = std::numeric_limits<float>::quiet_NaN();
@@ -386,6 +413,7 @@ int main() {
     test_weld_snaps_and_anchors();
     test_frame_order();
     test_handler_edits_during_write_back();
+    test_handler_error_does_not_stop_the_world();
     test_bad_values();
     test_edits_stay_local();
     test_fast_falls();

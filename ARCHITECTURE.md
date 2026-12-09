@@ -393,7 +393,6 @@ Jolt is linked privately; no header outside this folder includes it.
 | `assemblies.hpp/.cpp` | Which parts are welded together, which is the root, where each sits relative to it. No Jolt. |
 | `part_shapes.hpp/.cpp` | One part's Jolt collision shape from its class, Shape and Size. |
 | `materials.hpp/.cpp` | Default density, friction and elasticity per Material; CustomPhysicalProperties; combining two surfaces. |
-| `cframe_math.hpp` | Compose, invert and apply CFrames. |
 
 - **One assembly, one body.** Parts joined by an enabled Weld or
   WeldConstraint form an assembly (union-find over the joints). The root
