@@ -34,6 +34,22 @@ Hull, Box and PreciseConvexDecomposition. Research notes:
   along face planes make flat-faced shapes (blocks, wedges, doorways,
   notches) come apart into exact pieces. Curved faces are already flat
   facets and are convex on their own.
+- Hollows need three more things (added after the first version, which
+  left frames, cups, pipes and hollow boxes solid):
+  - The best cut is taken even when it frees nothing. Round a hole the
+    first cuts never do: one bar cut off a window frame leaves three
+    bars whose hull still covers the opening. Among cuts that free the
+    same, the one through the least material for the volume it splits
+    off wins, which is the cut through the thin walls beside a hole.
+  - A piece's hull and its cutting planes are worked out from the points
+    where its surface really has a corner. A cut along a face plane
+    leaves flat leftovers with no volume, and their vertices used to
+    make convex halves look concave.
+  - A piece with more face planes than cuts left (a round hole, the
+    inside of a ball) also tries three planes through the middle of its
+    overhang, one across each axis. Face planes only touch a curved
+    hollow, so they cannot open it in the cuts there are.
+  Bodies that a cut leaves apart become pieces of their own.
 - `OperationData::collision_pieces` runs that once per level and keeps
   the result. Default uses 5% and 16 pieces, Precise uses 1% and 64.
   These numbers are our own choice. Copies of a union share the data,
@@ -71,6 +87,14 @@ Hull, Box and PreciseConvexDecomposition. Research notes:
   to it already passes.
 - Changing CollisionFidelity on a union already in the world rebuilds
   its body (checked through Mass).
+- `tests/test_solid_modeling.cpp`, `test_convex_pieces_flat_hollows`,
+  `..._round_holes` and `..._separate_bodies`: sample points sorted into
+  solid and hollow from the shape's own description are looked up in the
+  pieces' hulls. A doorway, frame, cup and sealed box must be exact, and
+  a pipe and a holed block mostly open at Default and exact at Precise,
+  both as built and turned about a skew axis.
+- `tests/test_physics.cpp`, `test_hollow_union_collision`: a cube falls
+  into a cup and through a frame.
 
 ## Open questions
 
@@ -79,5 +103,11 @@ Hull, Box and PreciseConvexDecomposition. Research notes:
   the planes first would fix it if it shows up.
 - Precise on a many-faceted union can take a noticeable moment on first
   Play, on the main thread. It needs a profiler zone, and maybe a
-  background build.
+  background build. Hollow curved unions now use their whole piece
+  budget, so they are the slowest: a hollow ball (1,920 triangles) took
+  about 1 second at Default and 2 to 3 at Precise in an optimised build.
+- A round hole at Default keeps a rim of its wall filled in, and a hollow
+  ball about half its inside. Ranking planes by the overhang they could
+  free, or cutting along the piece's main directions instead of the
+  axes, are the next things to try.
 - MeshPart can reuse `convex_pieces` once mesh import lands.

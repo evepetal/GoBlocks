@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstdio>
 #include <string>
+#include <vector>
 
 #include "../engine/geometry/cframe_math.hpp"
 #include "../engine/modeling/solid_modeling.hpp"
@@ -334,8 +335,233 @@ static void test_convex_pieces_relative_limit() {
     CHECK(small >= 2);
 }
 
+// --- Convex pieces of hollow shapes ---
+//
+// These check the pieces a second way, without their volumes: sample points
+// are sorted into "in the solid" and "in the hollow" from the shape's own
+// description (a block with a block or a cylinder taken out), and then
+// looked up in the pieces' hulls. A point of the solid must be in a piece,
+// or parts would fall through the union; a point of the hollow must be in
+// none, or the hollow is blocked.
+
+// One flat side of a convex hull: the hull is where dot(normal, p) <= offset.
+struct HullSide {
+    double nx, ny, nz, offset;
+};
+
+// The sides of the hull of `points`, by trying every three of them: they
+// make a side when all the other points lie behind their plane. Slow, but
+// plain, and the pieces here are small.
+static std::vector<HullSide> hull_sides(const std::vector<Vector3>& points) {
+    std::vector<HullSide> sides;
+    const size_t n = points.size();
+    auto at = [&](size_t i, int axis) { return double(axis == 0 ? points[i].x : axis == 1 ? points[i].y : points[i].z); };
+    for (size_t i = 0; i < n; ++i)
+        for (size_t j = i + 1; j < n; ++j)
+            for (size_t k = j + 1; k < n; ++k) {
+                double e1[3], e2[3];
+                for (int a = 0; a < 3; ++a) {
+                    e1[a] = at(j, a) - at(i, a);
+                    e2[a] = at(k, a) - at(i, a);
+                }
+                double nx = e1[1] * e2[2] - e1[2] * e2[1], ny = e1[2] * e2[0] - e1[0] * e2[2],
+                       nz = e1[0] * e2[1] - e1[1] * e2[0];
+                double len = std::sqrt(nx * nx + ny * ny + nz * nz);
+                if (len < 1e-9) continue;  // the three are in a line
+                nx /= len, ny /= len, nz /= len;
+                double offset = nx * at(i, 0) + ny * at(i, 1) + nz * at(i, 2);
+                double lowest = 0, highest = 0;
+                for (size_t m = 0; m < n; ++m) {
+                    double h = nx * at(m, 0) + ny * at(m, 1) + nz * at(m, 2) - offset;
+                    lowest = std::min(lowest, h);
+                    highest = std::max(highest, h);
+                }
+                if (highest <= 1e-4) sides.push_back({nx, ny, nz, offset});
+                if (lowest >= -1e-4) sides.push_back({-nx, -ny, -nz, -offset});
+            }
+    return sides;
+}
+
+static bool in_a_piece(const std::vector<std::vector<HullSide>>& pieces, Vector3 p) {
+    for (const auto& sides : pieces) {
+        bool inside = !sides.empty();
+        for (const HullSide& s : sides) inside = inside && s.nx * p.x + s.ny * p.y + s.nz * p.z <= s.offset;
+        if (inside) return true;
+    }
+    return false;
+}
+
+// A solid made by taking `hole` out of `body`, with a way to tell where a
+// point is: in the solid, in the hollow, or 0 for outside or too close to
+// a surface to say.
+struct HollowShape {
+    const char* name;
+    PartShape body_shape, hole_shape;
+    Vector3 body_size, hole_size, hole_at;
+    int (*where)(Vector3 p);  // +1 in the solid, -1 in the hollow, 0 neither
+    size_t most_pieces;       // at Default
+};
+static const int kSolid = 1, kHollow = -1;
+
+// How many sample points of each kind end up on the wrong side.
+struct Wrong {
+    int solid = 0, solid_missing = 0, hollow = 0, hollow_blocked = 0;
+    size_t pieces = 0;
+};
+
+static Wrong check_hollow(const HollowShape& shape, const CFrame& turn, double concavity, int max_pieces) {
+    Color3 white{1, 1, 1};
+    std::vector<CombineInput> in = {
+        {Solid::from_part(shape.body_shape, shape.body_size, turn, white), false},
+        {Solid::from_part(shape.hole_shape, shape.hole_size, multiply(turn, translation(shape.hole_at)), white), true},
+    };
+    auto r = combine(Combine::Union, in);
+    CHECK(r.solid.has_value());
+    Wrong wrong;
+    if (!r.solid) return wrong;
+    std::vector<std::vector<HullSide>> pieces;
+    for (const auto& piece : r.solid->convex_pieces(concavity, max_pieces)) pieces.push_back(hull_sides(piece));
+    wrong.pieces = pieces.size();
+    // A grid that stays 0.1 studs or more off every whole and half stud,
+    // where the faces of these shapes are.
+    for (float x = -5.9f; x < 6; x += 0.4f)
+        for (float y = -5.9f; y < 6; y += 0.4f)
+            for (float z = -5.9f; z < 6; z += 0.4f) {
+                int where = shape.where({x, y, z});
+                if (where == 0) continue;
+                bool found = in_a_piece(pieces, to_world(turn, {x, y, z}));
+                if (where == kSolid) {
+                    ++wrong.solid;
+                    wrong.solid_missing += !found;
+                } else {
+                    ++wrong.hollow;
+                    wrong.hollow_blocked += found;
+                }
+            }
+    return wrong;
+}
+
+static bool in_box(Vector3 p, Vector3 centre, Vector3 size) {
+    return std::abs(p.x - centre.x) < size.x / 2 && std::abs(p.y - centre.y) < size.y / 2 &&
+           std::abs(p.z - centre.z) < size.z / 2;
+}
+
+// A turn about a skew axis, so that no face lines up with an axis and the
+// numbers are no longer round.
+static CFrame skew_turn() {
+    Vector3 axis = normalized({1, 2, 3});
+    float angle = 0.6458f, c = std::cos(angle), s = std::sin(angle), t = 1 - c;
+    CFrame turn;
+    turn.rot = {t * axis.x * axis.x + c,          t * axis.x * axis.y - s * axis.z, t * axis.x * axis.z + s * axis.y,
+                t * axis.x * axis.y + s * axis.z, t * axis.y * axis.y + c,          t * axis.y * axis.z - s * axis.x,
+                t * axis.x * axis.z - s * axis.y, t * axis.y * axis.z + s * axis.x, t * axis.z * axis.z + c};
+    turn.pos = {3, -2, 5};
+    return turn;
+}
+
+// Hollows with flat faces come apart exactly: nothing of the solid is
+// missing and nothing of the hollow is blocked, in a few pieces, whichever
+// way the union is turned. Before, the first cut round a hole never looked
+// better than no cut, so a frame, a cup and a hollow box stayed solid, and
+// even a doorway kept half its opening blocked.
+static void test_convex_pieces_flat_hollows() {
+    const HollowShape shapes[] = {
+        {"doorway", PartShape::Block, PartShape::Block, {10, 10, 2}, {4, 6, 4}, {0, -2, 0},
+         [](Vector3 p) {
+             if (!in_box(p, {0, 0, 0}, {10, 10, 2})) return 0;
+             return in_box(p, {0, -2, 0}, {4, 6, 4}) ? kHollow : kSolid;
+         },
+         3},
+        {"window frame", PartShape::Block, PartShape::Block, {8, 8, 1}, {6, 6, 2}, {0, 0, 0},
+         [](Vector3 p) {
+             if (!in_box(p, {0, 0, 0}, {8, 8, 1})) return 0;
+             return in_box(p, {0, 0, 0}, {6, 6, 2}) ? kHollow : kSolid;
+         },
+         4},
+        {"cup", PartShape::Block, PartShape::Block, {8, 8, 8}, {6, 8, 6}, {0, 1, 0},
+         [](Vector3 p) {
+             if (!in_box(p, {0, 0, 0}, {8, 8, 8})) return 0;
+             return in_box(p, {0, 1, 0}, {6, 8, 6}) ? kHollow : kSolid;
+         },
+         5},
+        {"sealed box", PartShape::Block, PartShape::Block, {8, 8, 8}, {6, 6, 6}, {0, 0, 0},
+         [](Vector3 p) {
+             if (!in_box(p, {0, 0, 0}, {8, 8, 8})) return 0;
+             return in_box(p, {0, 0, 0}, {6, 6, 6}) ? kHollow : kSolid;
+         },
+         6},
+    };
+    for (const HollowShape& shape : shapes)
+        for (const CFrame& turn : {CFrame{}, skew_turn()}) {
+            Wrong wrong = check_hollow(shape, turn, 0.05, 16);
+            bool ok = wrong.solid > 100 && wrong.hollow > 100 && wrong.solid_missing == 0 &&
+                      wrong.hollow_blocked == 0 && wrong.pieces <= shape.most_pieces;
+            if (!ok)
+                std::fprintf(stderr, "%s: %zu pieces, %d of %d solid points missing, %d of %d hollow points blocked\n",
+                             shape.name, wrong.pieces, wrong.solid_missing, wrong.solid, wrong.hollow_blocked,
+                             wrong.hollow);
+            CHECK(ok);
+        }
+}
+
+// A round hole is only approximated: its wall is 32 flat facets, more than
+// Default has pieces for. Default must still open most of it, and Precise
+// all of it. The sample points keep clear of the wall (between the round
+// hole meant and the facets that stand in for it).
+static void test_convex_pieces_round_holes() {
+    auto pipe = [](Vector3 p) {  // a cylinder along X, 6 long and 6 across, with a hole 4 across
+        double r = std::sqrt(double(p.y) * p.y + double(p.z) * p.z);
+        if (std::abs(p.x) > 2.9) return 0;
+        return r < 1.9 ? kHollow : (r > 2.05 && r < 2.9 ? kSolid : 0);
+    };
+    auto holed_block = [](Vector3 p) {  // a block 4 thick with a hole 4 across, off its middle
+        double r = std::sqrt(double(p.y - 1) * (p.y - 1) + double(p.z + 2) * (p.z + 2));
+        if (!in_box(p, {0, 0, 0}, {4, 8, 10})) return 0;
+        return r < 1.9 ? kHollow : (r > 2.05 ? kSolid : 0);
+    };
+    const HollowShape shapes[] = {
+        {"pipe", PartShape::Cylinder, PartShape::Cylinder, {6, 6, 6}, {8, 4, 4}, {0, 0, 0}, pipe, 16},
+        {"holed block", PartShape::Block, PartShape::Cylinder, {4, 8, 10}, {6, 4, 4}, {0, 1, -2}, holed_block, 16},
+    };
+    for (const HollowShape& shape : shapes)
+        for (const CFrame& turn : {CFrame{}, skew_turn()}) {
+            Wrong coarse = check_hollow(shape, turn, 0.05, 16);
+            Wrong fine = check_hollow(shape, turn, 0.01, 64);
+            bool ok = coarse.solid > 100 && coarse.hollow > 100 && coarse.solid_missing == 0 &&
+                      coarse.hollow_blocked * 5 <= coarse.hollow && fine.solid_missing == 0 &&
+                      fine.hollow_blocked == 0;
+            if (!ok)
+                std::fprintf(stderr, "%s: Default %d of %d solid missing, %d of %d hollow blocked; Precise %d missing, %d blocked\n",
+                             shape.name, coarse.solid_missing, coarse.solid, coarse.hollow_blocked, coarse.hollow,
+                             fine.solid_missing, fine.hollow_blocked);
+            CHECK(ok);
+        }
+}
+
+// Two bodies in one union that touch nowhere each get their own piece; one
+// hull round both would block the space between them.
+static void test_convex_pieces_separate_bodies() {
+    Color3 white{1, 1, 1};
+    std::vector<CombineInput> in = {
+        {Solid::from_part(PartShape::Block, {2, 2, 2}, translation({0, 0, 0}), white), false},
+        {Solid::from_part(PartShape::Block, {2, 2, 2}, translation({10, 0, 0}), white), false},
+    };
+    auto r = combine(Combine::Union, in);
+    CHECK(r.solid.has_value());
+    if (!r.solid) return;
+    std::vector<std::vector<HullSide>> pieces;
+    for (const auto& piece : r.solid->convex_pieces(0.05, 16)) pieces.push_back(hull_sides(piece));
+    CHECK(pieces.size() == 2);
+    CHECK(in_a_piece(pieces, {0.5f, 0.5f, 0.5f}));
+    CHECK(in_a_piece(pieces, {10.5f, 0.5f, 0.5f}));
+    CHECK(!in_a_piece(pieces, {5, 0, 0}));
+}
+
 int main() {
     test_convex_pieces_relative_limit();
+    test_convex_pieces_flat_hollows();
+    test_convex_pieces_round_holes();
+    test_convex_pieces_separate_bodies();
     test_union();
     test_rotated_main_part();
     test_negate_and_subtract();
