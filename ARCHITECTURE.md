@@ -592,15 +592,15 @@ drive them with a scripted pointer (`tests/test_tools.cpp`).
 
 | File | Job |
 | --- | --- |
-| `scene.hpp/.cpp` | The only file that reads instances. Turns Workspace into `PartDraw` lists (opaque and transparent; unions and other operations carry their own mesh from `modeling::mesh_for`, cached in `MeshCache` until they change, with simpler meshes for far-away unions by RenderFidelity; NegateOperations are see-through red), finds the grid plane (top of the part named Baseplate), reads Lighting, and does click picking and focus bounds. Also the size rule for round shapes (`part_render_size`). |
-| `render_scene.hpp/.cpp` | `RenderScene`: the Workspace's parts kept between frames. It follows the tree through ChildAdded, ChildRemoved and Changed and re-reads only the parts that changed (with `read_part` from `scene.cpp`). Parts are filed in `SpatialGrid`, a hash map of 64-stud cells, and `cull` tests whole cells against the camera frustum (`frustum.hpp`) and only tests single parts in cells across the edge. The editor draws the culled list and clicks against the full list. |
+| `scene.hpp/.cpp` | The only file that reads instances. Turns Workspace into `PartDraw` lists (opaque and transparent; unions and other operations carry their own mesh from `modeling::mesh_for`, cached in `MeshCache` until they change, with simpler meshes for far-away unions by RenderFidelity; NegateOperations are see-through red; Jointed body parts carry their skin and their bones' current moves, `read_skin_pose`), finds the grid plane (top of the part named Baseplate), reads Lighting, and does click picking and focus bounds. Also the size rule for round shapes (`part_render_size`). |
+| `render_scene.hpp/.cpp` | `RenderScene`: the Workspace's parts kept between frames. It follows the tree through ChildAdded, ChildRemoved and Changed and re-reads only the parts that changed (with `read_part` from `scene.cpp`). Parts are filed in `SpatialGrid`, a hash map of 64-stud cells, and `cull` tests whole cells against the camera frustum (`frustum.hpp`) and only tests single parts in cells across the edge. Skinned parts are re-posed every `update()`, since their bones are other parts. The editor draws the culled list and clicks against the full list. |
 | `frustum.hpp` | The six view planes from a view-projection matrix, and the box-against-frustum test. |
 | `shadows.hpp/.cpp` | Fits the sun's orthographic shadow view around the camera's view out to 250 studs, snapped to texels. The editor culls the render scene against it to get the casters (opaque parts with CastShadow on); the renderer draws them into a depth map and `part.frag` reads it with hardware comparison. Lighting.GlobalShadows turns it off. |
 | `materials.hpp/.cpp` | One row per `Enum.Material`: which procedural pattern, its scale, contrast, roughness, highlight and glow. |
 | `camera.hpp/.cpp` | The Studio-style editor camera: WASD/QE, right-drag look, middle-drag pan, wheel zoom to the pointer, F focus, `,` `.` orbit. |
 | `render_math.hpp` | The few vector and matrix helpers the above need. |
-| `renderer.hpp/.cpp` | SDL GPU code: pipelines, the five shape meshes (from `engine/geometry`'s `make_part_mesh` at size 1, scaled per part in the shader), one instanced draw per shape, one instanced draw per union mesh (copies of a union share one mesh, uploaded once and kept while it is used), transparent parts back to front, a depth-only shadow pass before the main pass, 4x MSAA when available. |
-| `shaders/` | GLSL: `part.*` (patterns, lighting and shadow lookup), `shadow.*` (depth only, for the shadow map), `sky.*`, `grid.*`, and `common.glsl` (noise, sky colour). Compiled to SPIR-V headers by `cmake/Shaders.cmake`. |
+| `renderer.hpp/.cpp` | SDL GPU code: pipelines, the five shape meshes (from `engine/geometry`'s `make_part_mesh` at size 1, scaled per part in the shader), one instanced draw per shape, one instanced draw per union mesh (copies of a union share one mesh, uploaded once and kept while it is used), skinned parts (Jointed bodies) through their own pipelines, one instanced draw per skin, with each frame's bone moves in a storage buffer (design note 0007), transparent parts back to front, a depth-only shadow pass before the main pass, 4x MSAA when available. |
+| `shaders/` | GLSL: `part.*` (patterns, lighting and shadow lookup), `shadow.*` (depth only, for the shadow map), `skinned.vert` and `skinned_shadow.vert` (the same, with each vertex first bent by its bones in `skin.glsl`), `sky.*`, `grid.*`, and `common.glsl` (noise, sky colour). Compiled to SPIR-V headers by `cmake/Shaders.cmake`. |
 
 Conventions: studs, Y up, right-handed; cameras look down their own -Z.
 `CFrame.rot` is row-major (R00 R01 R02 R10 …) with columns right, up and
@@ -628,9 +628,10 @@ Jointed bodies bend smoothly at their joints (mesh deformation). Each
 Jointed body part keeps a `BodySkin` in its engine-data slot: its own
 mesh, with vertices near a joint weighted between the two parts of that
 joint. `deform(skin, part, rig)` returns the mesh bent to the parts'
-current CFrames (linear blend skinning with the parts as bones). The
-renderer does not call it yet, and files do not store skins yet. Design:
-`docs/design/0005-rig-presets.md`.
+current CFrames (linear blend skinning with the parts as bones), and
+`bone_moves` gives the per-bone moves it blends. The renderer sends those
+moves to the GPU and bends the skins there (`docs/design/0007-skinned-mesh-rendering.md`).
+Files do not store skins yet. Design: `docs/design/0005-rig-presets.md`.
 
 ## Where to make common changes
 

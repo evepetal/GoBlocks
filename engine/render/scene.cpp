@@ -6,6 +6,7 @@
 #include <limits>
 #include <variant>
 
+#include "engine/characters/body_skin.hpp"
 #include "engine/core/instance.hpp"
 #include "engine/modeling/operation_data.hpp"
 #include "engine/modeling/solid_modeling.hpp"
@@ -96,6 +97,12 @@ bool read_part(const Instance& c, MeshCache* meshes, PartDraw* out, Detail detai
         d.mesh = meshes->get(c, detail);
         if (d.mesh) d.color = {1, 1, 1};  // the mesh carries the colours
     }
+    if (const characters::BodySkin* skin = characters::find_body_skin(c)) {
+        // Share ownership with the engine-data slot, so the skin outlives
+        // this draw even if the part is given another one.
+        d.skin = std::shared_ptr<const characters::BodySkin>(c.engine_data(), skin);
+        read_skin_pose(c, &d);
+    }
     if (c.is_a("NegateOperation")) {
         // As in Studio: a see-through red, so it reads as a cutter.
         d.color = {1.0f, 0.35f, 0.35f};
@@ -103,6 +110,23 @@ bool read_part(const Instance& c, MeshCache* meshes, PartDraw* out, Detail detai
     }
     // Fully transparent parts draw nothing (their children still can).
     return d.transparency < 1;
+}
+
+bool read_skin_pose(const Instance& part, PartDraw* d) {
+    if (!d->skin) return false;
+    // The bones are found by name among the part's siblings; a part outside
+    // any rig has no siblings to find, so every bone stays put.
+    const Instance* rig = part.parent() ? part.parent() : &part;
+    const std::vector<CFrame> moves = characters::bone_moves(*d->skin, part, *rig);
+    std::vector<BoneMove> rows(moves.size());
+    for (size_t b = 0; b < moves.size(); ++b) {
+        const auto& r = moves[b].rot;
+        const goblocks::Vector3 p = moves[b].pos;
+        rows[b] = {r[0], r[1], r[2], p.x, r[3], r[4], r[5], p.y, r[6], r[7], r[8], p.z};
+    }
+    if (rows == d->bone_moves) return false;
+    d->bone_moves = std::move(rows);
+    return true;
 }
 
 void part_box(const PartDraw& d, Vec3* lo, Vec3* hi) {

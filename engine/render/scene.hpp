@@ -18,6 +18,9 @@
 namespace goblocks {
 class Instance;
 }
+namespace goblocks::characters {
+struct BodySkin;  // body_skin.hpp; only scene.cpp and renderer.cpp look inside
+}
 
 namespace goblocks::render {
 
@@ -31,6 +34,12 @@ constexpr int kPartShapeCount = 5;
 // Size. Blocks and wedges fill Size; a Ball is as wide as the smallest axis;
 // a Cylinder runs along X with a round end as wide as min(Y, Z).
 Vec3 part_render_size(PartShape shape, Vec3 size);
+
+// How one bone of a skin has moved from the rest pose, in the skinned
+// part's own frame: three rows of a 3x4 matrix, the rotation in the first
+// three numbers of each row and the translation in the fourth. Laid out the
+// way the skinning shader (shaders/skin.glsl) reads it.
+using BoneMove = std::array<float, 12>;
 
 // A flat picture drawn on a part's top face.
 enum class TopMark : int { None = 0, Spawn = 1 };
@@ -52,6 +61,14 @@ struct PartDraw {
     // plain shapes, which share one mesh each. size stays the part's box
     // (for picking); the renderer draws an own mesh unscaled.
     std::shared_ptr<const geometry::Mesh> mesh;
+    // Jointed body parts (engine/characters) have a skin instead: a rest
+    // mesh in the part's frame in studs, each vertex pulled by up to four
+    // bones (the rig's parts). The GPU bends it by bone_moves, one per bone
+    // of the skin, which read_skin_pose refreshes every frame because the
+    // bones are other parts. Drawn unscaled, like an own mesh. Null for
+    // every other part.
+    std::shared_ptr<const characters::BodySkin> skin;
+    std::vector<BoneMove> bone_moves;
 };
 
 // How much detail a union is drawn with (RenderFidelity). Each level below
@@ -124,6 +141,18 @@ struct SceneParts {
 // anything that is not a BasePart and for fully transparent parts. With a
 // cache, a union gets its own mesh, at the given level of detail.
 bool read_part(const Instance& part, MeshCache* meshes, PartDraw* out, Detail detail = Detail::Full);
+
+// For a part with a skin: works out d->bone_moves from where the rig's
+// parts (the part's siblings) are now. Returns true when they changed.
+// Does nothing, and returns false, for parts without one.
+bool read_skin_pose(const Instance& part, PartDraw* d);
+
+// How far a skinned part's vertices can reach outside its box once bent,
+// in studs. A vertex follows a neighbouring part only close to their joint
+// (characters' kBlendDistance) and at most half way, so a stud is plenty
+// for the body sizes the presets use. Culling grows skinned parts' boxes
+// by this so a bent elbow is not cut off at the edge of the view.
+constexpr float kSkinBoundsPad = 1.0f;
 
 // The world-space box around a part as drawn (rotation included).
 void part_box(const PartDraw& d, Vec3* lo, Vec3* hi);

@@ -51,6 +51,7 @@ function(goblocks_compile_shaders target out_dir)
             COMMAND ${CMAKE_COMMAND} -E make_directory ${out_dir}/shaders
             COMMAND ${GOBLOCKS_GLSLANG} -V --quiet --target-env vulkan1.0 --vn ${var} -o ${header} ${src}
             DEPENDS ${src} ${CMAKE_CURRENT_SOURCE_DIR}/shaders/common.glsl
+                    ${CMAKE_CURRENT_SOURCE_DIR}/shaders/skin.glsl
             COMMENT "Compiling shader ${file}"
             VERBATIM)
         list(APPEND headers ${header})

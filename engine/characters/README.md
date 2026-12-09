@@ -15,7 +15,7 @@ editor only ever shows the names Blocky and Jointed.
 | --- | --- |
 | `rig_presets.hpp` | `RigPreset`, `build_rig`, `preset_name`, `rig_height`. Start here. |
 | `rig_presets.cpp` | The two rigs as tables of parts, joints and attachments, and the code that turns a table into instances. Edit the tables to change a body. |
-| `body_skin.hpp` | `BodySkin`, the skin a Jointed body part keeps in its engine-data slot; `find_body_skin`; `deform`. |
+| `body_skin.hpp` | `BodySkin`, the skin a Jointed body part keeps in its engine-data slot; `find_body_skin`; `bone_moves` (each bone's move from rest to now, which the renderer bends skins with on the GPU); `deform` (the same bend on the CPU). |
 | `body_skin.cpp` | Building a skin (the body-part mesh and its vertex weights) and bending it. |
 | `skin_builder.hpp` | Private: the inputs `rig_presets.cpp` hands to the skin builder. |
 
@@ -42,7 +42,5 @@ How it works, and why it is built this way, is in
 
 ## Not done yet
 
-- The renderer does not draw skins yet; it draws Jointed parts as blocks
-  until `engine/render` calls `deform`.
 - Files do not store skins, so a Jointed rig read back from a file has
   none.

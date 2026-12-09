@@ -10,7 +10,9 @@
 #include <vector>
 
 #include "check.hpp"
+#include "engine/characters/rig_presets.hpp"
 #include "engine/core/instance.hpp"
+#include "engine/geometry/cframe_math.hpp"
 #include "engine/modeling/solid_modeling.hpp"
 #include "engine/render/render_scene.hpp"
 #include "engine/render/renderer.hpp"
@@ -230,6 +232,57 @@ int main() {
         const Pixel top = at({22, 5.4f, -4});
         std::fprintf(stderr, "union among blocks %d %d %d\n", top.r, top.g, top.b);
         CHECK(top.r > 150 && top.g > 60 && top.b < top.g);
+    }
+
+    // A Jointed rig with its right arm raised sideways: drawn from its skins
+    // by the skinning pipelines, the arm lands where its parts went, and
+    // the place it hung from is empty again.
+    {
+        auto ws3 = Instance::create("Workspace", Access::Engine);
+        add("Part", ws3.get(), {512, 16, 512}, {0, -8, 0}, {0.36f, 0.36f, 0.41f});
+        auto rig = characters::build_rig(characters::RigPreset::Jointed);
+        rig->set_parent(ws3.get());
+        // +90 degrees about Z at the shoulder turns the hanging arm to +X.
+        CFrame shoulder;
+        shoulder.pos = {1.5f, 4.5f, 0};
+        CFrame quarter;
+        quarter.rot = {0, -1, 0, 1, 0, 0, 0, 0, 1};
+        const CFrame raise = geometry::multiply(geometry::multiply(shoulder, quarter), geometry::inverse(shoulder));
+        for (const char* name : {"RightUpperArm", "RightLowerArm", "RightHand"}) {
+            Instance* p = rig->find_first_child(name);
+            CHECK(p != nullptr);
+            if (p)
+                p->set("CFrame", geometry::multiply(raise, std::get<CFrame>(p->get("CFrame", Access::Engine))),
+                       Access::Engine);
+        }
+        const EditorCamera saved = camera;
+        camera.look_at({0, 4, 10}, {0, 3.5f, 0});
+        rgba = draw(*ws3);
+        if (const char* out = std::getenv("GOBLOCKS_RIG_OUT")) {
+            if (FILE* f = std::fopen(out, "wb")) {
+                std::fprintf(f, "P6\n%d %d\n255\n", kWidth, kHeight);
+                for (int i = 0; i < kWidth * kHeight; ++i) std::fwrite(&rgba[size_t(i) * 4], 1, 3, f);
+                std::fclose(f);
+            }
+        }
+        const Mat4 rig_vp = camera.projection(float(kWidth) / kHeight) * camera.view();
+        auto rig_at = [&](Vec3 world) {
+            const Vec3 ndc = transform_point(rig_vp, world);
+            const int x = int((ndc.x * 0.5f + 0.5f) * kWidth), y = int((0.5f - ndc.y * 0.5f) * kHeight);
+            const unsigned char* p = &rgba[(size_t(y) * kWidth + x) * 4];
+            return Pixel{p[0], p[1], p[2]};
+        };
+        // The rig faces -Z, so the camera at +Z sees its back.
+        const Pixel shirt = rig_at({0, 4.15f, 0.55f});  // back of the upper torso
+        std::fprintf(stderr, "rig shirt %d %d %d\n", shirt.r, shirt.g, shirt.b);
+        CHECK(shirt.g > shirt.r + 30 && shirt.b > shirt.r + 30);
+        const Pixel raised = rig_at({3.7f, 4.5f, 0.4f});  // the raised hand
+        std::fprintf(stderr, "raised hand %d %d %d\n", raised.r, raised.g, raised.b);
+        CHECK(raised.r > 150 && raised.r > raised.b + 30);
+        const Pixel empty = rig_at({1.5f, 2.3f, 0.4f});  // where the hand hung at rest
+        std::fprintf(stderr, "where the hand was %d %d %d\n", empty.r, empty.g, empty.b);
+        CHECK(std::abs(empty.r - empty.b) < 25);
+        camera = saved;
     }
 
     renderer.release();

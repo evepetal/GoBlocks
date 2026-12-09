@@ -1,7 +1,7 @@
 # The renderer, in two libraries so most of it can be tested without a GPU:
 #   goblocks_render     camera, materials, scene reading and culling (plain C++; part
 #                       shapes come from engine/geometry, union meshes from
-#                       engine/modeling)
+#                       engine/modeling, Jointed body skins from engine/characters)
 #   goblocks_renderer   the SDL GPU drawing code and its shaders (editor builds)
 
 add_library(goblocks_render STATIC
@@ -10,7 +10,7 @@ add_library(goblocks_render STATIC
     render_scene.cpp
     scene.cpp
     shadows.cpp)
-target_link_libraries(goblocks_render PUBLIC goblocks_core goblocks_geometry goblocks_modeling)
+target_link_libraries(goblocks_render PUBLIC goblocks_core goblocks_geometry goblocks_modeling goblocks_characters)
 goblocks_warnings(goblocks_render)
 if(NOT MSVC)
     target_compile_options(goblocks_render PRIVATE -Wall -Wextra -Wpedantic)
@@ -28,7 +28,9 @@ if(GOBLOCKS_BUILD_EDITOR)
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/grid.vert
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/grid.frag
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/shadow.vert
-        ${CMAKE_CURRENT_SOURCE_DIR}/shaders/shadow.frag)
+        ${CMAKE_CURRENT_SOURCE_DIR}/shaders/shadow.frag
+        ${CMAKE_CURRENT_SOURCE_DIR}/shaders/skinned.vert
+        ${CMAKE_CURRENT_SOURCE_DIR}/shaders/skinned_shadow.vert)
     goblocks_warnings(goblocks_renderer)
     if(NOT MSVC)
         target_compile_options(goblocks_renderer PRIVATE -Wall -Wextra)

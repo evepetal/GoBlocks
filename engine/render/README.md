@@ -1,8 +1,8 @@
 # engine/render: the 3D view
 
 Draws Workspace on the GPU: the five part shapes with their materials,
-unions and other solid-modelled parts, the sky, and the stud grid on the
-baseplate. Also holds the editor's viewport camera. The editor's Viewport
+unions and other solid-modelled parts, Jointed character bodies bent at
+their joints, the sky, and the stud grid on the baseplate. Also holds the editor's viewport camera. The editor's Viewport
 panel (`editor/viewport.cpp`) feeds it input and shows what it draws.
 
 | File | What it holds |
@@ -20,8 +20,9 @@ panel (`editor/viewport.cpp`) feeds it input and shows what it draws.
 ## Rules
 
 - Its interface is `scene.hpp`, `renderer.hpp`, `camera.hpp`, `render_math.hpp`, `render_scene.hpp`, `frustum.hpp` and `shadows.hpp`: the only headers other modules may include (the `public` line in `modules.txt`). Everything else here is private and can change freely.
-- Uses `engine/core`, `engine/geometry` (part shape meshes) and
-  `engine/modeling` (union meshes), plus SDL3 in `renderer.*` only
+- Uses `engine/core`, `engine/geometry` (part shape meshes),
+  `engine/modeling` (union meshes) and `engine/characters` (Jointed body
+  skins), plus SDL3 in `renderer.*` only
   (`modules.txt`). Everything but `renderer.*` runs without a GPU.
 - All art is procedural and original: no texture files.
 - Tests: `tests/test_camera.cpp`, `tests/test_scene.cpp`,
@@ -40,6 +41,23 @@ RenderFidelity in `RenderScene::update()` from the point the editor sets
 with `set_detail_origin`. The rules and the reasons are in
 `docs/design/0001-render-fidelity.md`.
 
+## Skinned bodies (Jointed rigs)
+
+A Jointed body part keeps a skin (`engine/characters/body_skin.hpp`): a
+rest mesh whose vertices near a joint are pulled by up to four bones, the
+rig's parts. `read_part` keeps the skin and each bone's move from rest to
+now (`PartDraw::skin`, `bone_moves`); `RenderScene::update` refreshes the
+moves of every skinned part each frame, because the bones are other
+parts. The renderer uploads each skin's mesh once and the moves every
+frame, and `shaders/skin.glsl` bends each vertex on the GPU. Rules and
+reasons: `docs/design/0007-skinned-mesh-rendering.md`.
+
+- A skin set on a part after the render scene first read it is picked up
+  at the part's next property change (build_rig sets skins before the rig
+  is parented, so this does not happen today).
+- Skinned parts are culled with their box grown by `kSkinBoundsPad`
+  (1 stud), since a bent body reaches a little outside its parts.
+
 ## Known costs
 
 - A union's mesh is rebuilt and uploaded again whenever its Size changes, so
@@ -48,6 +66,8 @@ with `set_detail_origin`. The rules and the reasons are in
 - A union's Medium and Low meshes are built on the main thread the first
   time the camera moves far enough away, which can cost a few
   milliseconds once for a large union.
+- Every skinned part's bone moves are worked out on every update, still
+  or not: a few matrix products per body part, so about 15 per rig.
 
 ## Design note: culling, instancing and CastShadow
 

@@ -2,11 +2,16 @@
 // parts are added, changed, moved and removed, and that culling through the
 // spatial grid keeps exactly the parts a one-by-one frustum test keeps.
 #include <algorithm>
+#include <cmath>
+#include <cstdio>
 #include <random>
 #include <set>
 
 #include "check.hpp"
+#include "engine/characters/body_skin.hpp"
+#include "engine/characters/rig_presets.hpp"
 #include "engine/core/instance.hpp"
+#include "engine/geometry/cframe_math.hpp"
 #include "engine/modeling/solid_modeling.hpp"
 #include "engine/render/render_scene.hpp"
 #include "engine/render/shadows.hpp"
@@ -317,7 +322,93 @@ void test_detail_levels() {
     CHECK(seen);
 }
 
+// What skin.glsl does to one vertex position, on the CPU: each bone's 3x4
+// move applied to the rest position, blended by the weights.
+goblocks::Vector3 skin_like_the_shader(const characters::BodySkin& skin, const std::vector<BoneMove>& moves,
+                                       size_t vertex) {
+    const goblocks::Vector3 p = skin.mesh.positions[vertex];
+    goblocks::Vector3 out{0, 0, 0};
+    for (const characters::Influence& in : skin.influences[vertex]) {
+        if (in.weight == 0) continue;
+        const BoneMove& m = moves[in.bone];
+        out.x += in.weight * (m[0] * p.x + m[1] * p.y + m[2] * p.z + m[3]);
+        out.y += in.weight * (m[4] * p.x + m[5] * p.y + m[6] * p.z + m[7]);
+        out.z += in.weight * (m[8] * p.x + m[9] * p.y + m[10] * p.z + m[11]);
+    }
+    return out;
+}
+
+const PartDraw* draw_of(const SceneParts& s, const Instance* part) {
+    for (const PartDraw& d : s.opaque)
+        if (d.source == part) return &d;
+    return nullptr;
+}
+
+// Jointed body parts carry their skin and their bones' moves. The moves
+// are re-read every update even when only a neighbouring part moved, and
+// bending with them the way the GPU does gives what characters::deform gives.
+void test_skinned_parts_follow_their_bones() {
+    using namespace goblocks::geometry;
+    auto ws = Instance::create("Workspace", Access::Engine);
+    auto rig = characters::build_rig(characters::RigPreset::Jointed);
+    rig->set_parent(ws.get());
+    Instance* upper = rig->find_first_child("LeftUpperArm");
+    Instance* lower = rig->find_first_child("LeftLowerArm");
+    Instance* hand = rig->find_first_child("LeftHand");
+    CHECK(upper && lower && hand);
+    if (!upper || !lower || !hand) return;
+    RenderScene scene;
+    scene.attach(ws.get());
+    scene.update();
+
+    const PartDraw* d = draw_of(scene.parts(), upper);
+    CHECK(d && d->skin && !d->mesh);
+    if (!d || !d->skin) return;
+    const characters::BodySkin& skin = *d->skin;
+    CHECK(d->bone_moves.size() == skin.bones.size());
+    // At rest every move is the identity.
+    const BoneMove identity{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
+    for (const BoneMove& m : d->bone_moves)
+        for (int i = 0; i < 12; ++i) CHECK(std::fabs(m[i] - identity[i]) < 1e-4f);
+    // A HumanoidRootPart (no skin) is an ordinary part.
+    const PartDraw* root = draw_of(scene.parts(), rig->find_first_child("HumanoidRootPart"));
+    CHECK(!root || !root->skin);
+
+    // Bend the elbow 90 degrees by moving the forearm and hand only. The
+    // upper arm itself does not change, but its skin must follow.
+    const Value joint_c0 = lower->find_first_child("LeftElbow")->get("C0", Access::Engine);
+    const CFrame upper_cf = std::get<CFrame>(upper->get("CFrame", Access::Engine));
+    const CFrame elbow = multiply(upper_cf, std::get<CFrame>(joint_c0));
+    CFrame quarter;
+    quarter.rot = {1, 0, 0, 0, 0, 1, 0, -1, 0};  // -90 degrees about X
+    const CFrame turn = multiply(multiply(elbow, quarter), inverse(elbow));
+    for (Instance* p : {lower, hand})
+        p->set("CFrame", multiply(turn, std::get<CFrame>(p->get("CFrame", Access::Engine))), Access::Engine);
+    scene.update();
+    d = draw_of(scene.parts(), upper);
+    CHECK(d && d->skin);
+    if (!d || !d->skin) return;
+    bool any_moved = false;
+    for (const BoneMove& m : d->bone_moves)
+        for (int i = 0; i < 12; ++i) any_moved = any_moved || std::fabs(m[i] - identity[i]) > 0.1f;
+    CHECK(any_moved);
+
+    const Mesh bent = characters::deform(skin, *upper, *rig);
+    float worst = 0;
+    for (size_t v = 0; v < skin.mesh.vertex_count(); ++v)
+        worst = std::max(worst, length(skin_like_the_shader(skin, d->bone_moves, v) - bent.positions[v]));
+    std::fprintf(stderr, "skinned upper arm: worst difference from deform %g studs\n", worst);
+    CHECK(worst < 1e-4f);
+
+    // Culling keeps the whole rig in view.
+    SceneParts visible;
+    scene.cull(perspective(kPi / 3, 1, 0.5f, 500) * view_from_axes({0, 3, 15}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}),
+               &visible);
+    CHECK(draw_of(visible, upper) != nullptr);
+}
+
 int main() {
+    test_skinned_parts_follow_their_bones();
     test_detail_table();
     test_detail_levels();
     test_shadow_view();

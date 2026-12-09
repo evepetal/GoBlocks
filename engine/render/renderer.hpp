@@ -9,6 +9,9 @@
 // instance record per part, draws the shadow casters into the sun's shadow
 // map, and then issues one instanced draw per shape (and per union mesh)
 // for opaque parts and one draw per transparent part, back to front.
+// Skinned parts (Jointed bodies) are drawn by a second set of pipelines
+// that bend each vertex by its bones on the GPU; their bone moves are
+// uploaded each frame next to the instance records.
 #pragma once
 
 #include <SDL3/SDL_gpu.h>
@@ -67,13 +70,21 @@ public:
 private:
     bool ensure_targets(int width, int height);
     bool ensure_instance_capacity(size_t count);
+    bool ensure_bone_capacity(size_t count);
+    bool upload_mesh_buffers(SDL_GPUCopyPass* copy, const void* vertices, Uint32 vertex_bytes,
+                             const uint32_t* indices, Uint32 index_bytes, SDL_GPUBuffer** vertex_buffer,
+                             SDL_GPUBuffer** index_buffer);
     void upload_own_mesh(SDL_GPUCopyPass* copy, const std::shared_ptr<const geometry::Mesh>& mesh);
+    void upload_skin_mesh(SDL_GPUCopyPass* copy, const std::shared_ptr<const characters::BodySkin>& skin);
     void release_unused_meshes();
     void draw_own_mesh(SDL_GPURenderPass* pass, const PartDraw& d, Uint32 first_instance, Uint32 count);
+    void draw_skin_mesh(SDL_GPURenderPass* pass, const PartDraw& d, Uint32 first_instance, Uint32 count);
     void draw_batched(SDL_GPURenderPass* pass, const std::vector<const PartDraw*>& parts, Uint32 first_instance);
+    void draw_skinned(SDL_GPURenderPass* pass, const std::vector<const PartDraw*>& parts, Uint32 first_instance);
     bool ensure_shadow_map();
     SDL_GPUShader* shader(const unsigned char* code, size_t size, SDL_GPUShaderStage stage,
-                          Uint32 uniform_buffers, Uint32 samplers, std::string* error);
+                          Uint32 uniform_buffers, Uint32 samplers, std::string* error,
+                          Uint32 storage_buffers = 0);
 
     SDL_GPUDevice* device_ = nullptr;
     SDL_GPUGraphicsPipeline* sky_pipeline_ = nullptr;
@@ -81,6 +92,11 @@ private:
     SDL_GPUGraphicsPipeline* part_blend_pipeline_ = nullptr;  // transparent parts
     SDL_GPUGraphicsPipeline* grid_pipeline_ = nullptr;
     SDL_GPUGraphicsPipeline* shadow_pipeline_ = nullptr;  // depth only, into shadow_map_
+    // The same three for skinned parts: skinned.vert / skinned_shadow.vert,
+    // which bend each vertex by its bones before placing it.
+    SDL_GPUGraphicsPipeline* skin_pipeline_ = nullptr;
+    SDL_GPUGraphicsPipeline* skin_blend_pipeline_ = nullptr;
+    SDL_GPUGraphicsPipeline* skin_shadow_pipeline_ = nullptr;
 
     SDL_GPUTexture* shadow_map_ = nullptr;  // kShadowMapSize square, depth
     SDL_GPUTextureFormat shadow_format_ = SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
@@ -104,6 +120,24 @@ private:
         bool used = false;
     };
     std::map<const geometry::Mesh*, OwnMesh> own_meshes_;
+
+    // GPU copies of skins' rest meshes with their bone indices and weights,
+    // keyed by the skin. A skin never changes once built, and clones of a
+    // rig share theirs, so each is uploaded once. Dropped like own meshes.
+    struct SkinMesh {
+        std::shared_ptr<const characters::BodySkin> keep;
+        SDL_GPUBuffer* vertices = nullptr;
+        SDL_GPUBuffer* indices = nullptr;
+        Uint32 index_count = 0;
+        bool used = false;
+    };
+    std::map<const characters::BodySkin*, SkinMesh> skin_meshes_;
+
+    // Every skinned part's bone moves for this frame (BoneMove, 48 bytes
+    // each), read by skin.glsl as a storage buffer.
+    SDL_GPUBuffer* bones_ = nullptr;
+    SDL_GPUTransferBuffer* bone_upload_ = nullptr;
+    size_t bone_capacity_ = 0;
 
     SDL_GPUBuffer* instances_ = nullptr;
     SDL_GPUTransferBuffer* instance_upload_ = nullptr;

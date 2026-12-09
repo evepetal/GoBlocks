@@ -2,10 +2,12 @@
 #include "renderer.hpp"
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <vector>
 
+#include "engine/characters/body_skin.hpp"
 #include "materials.hpp"
 
 // SPIR-V compiled from shaders/*.vert and *.frag at build time (see
@@ -16,6 +18,8 @@
 #include "shaders/part.vert.h"
 #include "shaders/shadow.frag.h"
 #include "shaders/shadow.vert.h"
+#include "shaders/skinned.vert.h"
+#include "shaders/skinned_shadow.vert.h"
 #include "shaders/sky.frag.h"
 #include "shaders/sky.vert.h"
 
@@ -41,17 +45,45 @@ std::vector<MeshVertex> to_vertices(const geometry::Mesh& m) {
     return out;
 }
 
+// One skin vertex, read by skinned.vert: a MeshVertex followed by the
+// bones that pull it and how hard (see characters::Influence).
+struct SkinVertex {
+    MeshVertex base;
+    uint8_t bones[4];  // indices into the skin's bones; unused slots have weight 0
+    float weights[4];
+};
+static_assert(sizeof(SkinVertex) == sizeof(MeshVertex) + 20, "skinned.vert expects no padding");
+static_assert(characters::kMaxInfluences == 4, "skinned.vert reads four influences per vertex");
+
+std::vector<SkinVertex> to_skin_vertices(const characters::BodySkin& skin) {
+    const std::vector<MeshVertex> base = to_vertices(skin.mesh);
+    std::vector<SkinVertex> out(base.size());
+    for (size_t v = 0; v < base.size(); ++v) {
+        out[v].base = base[v];
+        for (int i = 0; i < 4; ++i) {
+            const characters::Influence in = v < skin.influences.size() ? skin.influences[v][i]
+                                                                        : characters::Influence{0, i == 0 ? 1.0f : 0.0f};
+            out[v].bones[i] = in.bone;
+            out[v].weights[i] = in.weight;
+        }
+    }
+    return out;
+}
+
 // One per part, read by part.vert as per-instance vertex attributes.
 struct PartInstance {
     float row0[4], row1[4], row2[4];  // rotation rows, position in w
     float size[4];                    // render size, w = top mark
     float color[4];                   // sRGB, a = opacity
     float material[4];                // pattern, scale, contrast, roughness
-    float extra[4];                   // specular, emissive, reflectance, unused
+    float extra[4];                   // specular, emissive, reflectance, first bone (skinned parts)
 };
 static_assert(sizeof(PartInstance) == 7 * 16, "part.vert expects seven vec4 attributes");
 
-PartInstance make_instance(const PartDraw& d) {
+// first_bone: where a skinned part's bone moves start in this frame's bone
+// buffer (in bones, not bytes); 0 for every other part. A float holds it
+// exactly up to 2^24 bones, far more than a frame uploads.
+PartInstance make_instance(const PartDraw& d, uint32_t first_bone = 0) {
     const MaterialLook& m = material_look(d.material);
     const auto& r = d.rotation;
     PartInstance p{};
@@ -61,14 +93,15 @@ PartInstance make_instance(const PartDraw& d) {
     std::memcpy(p.row0, rows[0], sizeof p.row0);
     std::memcpy(p.row1, rows[1], sizeof p.row1);
     std::memcpy(p.row2, rows[2], sizeof p.row2);
-    // Own meshes are already in studs, so they are drawn unscaled.
-    const float size[4] = {d.mesh ? 1 : d.size.x, d.mesh ? 1 : d.size.y, d.mesh ? 1 : d.size.z, float(d.mark)};
+    // Own meshes and skins are already in studs, so they are drawn unscaled.
+    const bool studs = d.mesh || d.skin;
+    const float size[4] = {studs ? 1 : d.size.x, studs ? 1 : d.size.y, studs ? 1 : d.size.z, float(d.mark)};
     std::memcpy(p.size, size, sizeof size);
     const float color[4] = {d.color.x, d.color.y, d.color.z, std::min(1.0f - d.transparency, m.min_alpha)};
     std::memcpy(p.color, color, sizeof color);
     const float mat[4] = {float(m.pattern), m.scale, m.contrast, m.roughness};
     std::memcpy(p.material, mat, sizeof mat);
-    const float extra[4] = {m.specular, m.emissive, d.reflectance, 0};
+    const float extra[4] = {m.specular, m.emissive, d.reflectance, float(first_bone)};
     std::memcpy(p.extra, extra, sizeof extra);
     return p;
 }
@@ -102,7 +135,8 @@ Vec4 v4(Vec3 v, float w) { return {v.x, v.y, v.z, w}; }
 }  // namespace
 
 SDL_GPUShader* Renderer::shader(const unsigned char* code, size_t size, SDL_GPUShaderStage stage,
-                                Uint32 uniform_buffers, Uint32 samplers, std::string* error) {
+                                Uint32 uniform_buffers, Uint32 samplers, std::string* error,
+                                Uint32 storage_buffers) {
     SDL_GPUShaderCreateInfo info{};
     info.code = code;
     info.code_size = size;
@@ -111,6 +145,7 @@ SDL_GPUShader* Renderer::shader(const unsigned char* code, size_t size, SDL_GPUS
     info.stage = stage;
     info.num_uniform_buffers = uniform_buffers;
     info.num_samplers = samplers;
+    info.num_storage_buffers = storage_buffers;
     SDL_GPUShader* s = SDL_CreateGPUShader(device_, &info);
     if (!s && error) *error = std::string("could not create a shader: ") + SDL_GetError();
     return s;
@@ -144,7 +179,12 @@ bool Renderer::init(SDL_GPUDevice* device, std::string* error) {
     SDL_GPUShader* grid_fs = shader(bytes(kGridFrag), sizeof kGridFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 0, error);
     SDL_GPUShader* shadow_vs = shader(bytes(kShadowVert), sizeof kShadowVert, SDL_GPU_SHADERSTAGE_VERTEX, 1, 0, error);
     SDL_GPUShader* shadow_fs = shader(bytes(kShadowFrag), sizeof kShadowFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 0, error);
-    const bool shaders_ok = sky_vs && sky_fs && part_vs && part_fs && grid_vs && grid_fs && shadow_vs && shadow_fs;
+    SDL_GPUShader* skin_vs =
+        shader(bytes(kSkinnedVert), sizeof kSkinnedVert, SDL_GPU_SHADERSTAGE_VERTEX, 1, 0, error, 1);
+    SDL_GPUShader* skin_shadow_vs =
+        shader(bytes(kSkinned_shadowVert), sizeof kSkinned_shadowVert, SDL_GPU_SHADERSTAGE_VERTEX, 1, 0, error, 1);
+    const bool shaders_ok = sky_vs && sky_fs && part_vs && part_fs && grid_vs && grid_fs && shadow_vs && shadow_fs &&
+                            skin_vs && skin_shadow_vs;
 
     // The shadow map must be both a depth target and sampled.
     shadow_format_ = SDL_GPUTextureSupportsFormat(device, SDL_GPU_TEXTUREFORMAT_D32_FLOAT, SDL_GPU_TEXTURETYPE_2D,
@@ -246,10 +286,42 @@ bool Renderer::init(SDL_GPUDevice* device, std::string* error) {
         sh.target_info.depth_stencil_format = shadow_format_;
         sh.target_info.has_depth_stencil_target = true;
         shadow_pipeline_ = SDL_CreateGPUGraphicsPipeline(device, &sh);
+
+        // Skinned parts: the part layout with a SkinVertex per vertex, which
+        // adds the bones (location 10) and weights (11). Otherwise the same
+        // three pipelines as above, with the skinning vertex shaders.
+        SDL_GPUVertexBufferDescription skin_buffers[2] = {buffers[0], buffers[1]};
+        skin_buffers[0].pitch = sizeof(SkinVertex);
+        SDL_GPUVertexAttribute skin_attrs[12]{};
+        for (int i = 0; i < 10; ++i) skin_attrs[i] = attrs[i];
+        skin_attrs[10] = {10, 0, SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4, Uint32(offsetof(SkinVertex, bones))};
+        skin_attrs[11] = {11, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, Uint32(offsetof(SkinVertex, weights))};
+        SDL_GPUGraphicsPipelineCreateInfo skin = part;
+        skin.vertex_shader = skin_vs;
+        skin.vertex_input_state.vertex_buffer_descriptions = skin_buffers;
+        skin.vertex_input_state.vertex_attributes = skin_attrs;
+        skin.vertex_input_state.num_vertex_attributes = 12;
+        skin_pipeline_ = SDL_CreateGPUGraphicsPipeline(device, &skin);
+        SDL_GPUGraphicsPipelineCreateInfo skin_blend = skin;
+        skin_blend.target_info.color_target_descriptions = &blend_target;
+        skin_blend.depth_stencil_state.enable_depth_write = false;
+        skin_blend_pipeline_ = SDL_CreateGPUGraphicsPipeline(device, &skin_blend);
+        // The shadow version reads position, normal (skin_vertex bends it
+        // too), the transform rows, the first bone, bones and weights.
+        SDL_GPUVertexAttribute skin_shadow_attrs[8] = {skin_attrs[0], skin_attrs[1], skin_attrs[2],  skin_attrs[3],
+                                                       skin_attrs[4], skin_attrs[8], skin_attrs[10], skin_attrs[11]};
+        SDL_GPUGraphicsPipelineCreateInfo skin_shadow = sh;
+        skin_shadow.vertex_shader = skin_shadow_vs;
+        skin_shadow.vertex_input_state.vertex_buffer_descriptions = skin_buffers;
+        skin_shadow.vertex_input_state.vertex_attributes = skin_shadow_attrs;
+        skin_shadow.vertex_input_state.num_vertex_attributes = 8;
+        skin_shadow_pipeline_ = SDL_CreateGPUGraphicsPipeline(device, &skin_shadow);
     }
-    for (SDL_GPUShader* s : {sky_vs, sky_fs, part_vs, part_fs, grid_vs, grid_fs, shadow_vs, shadow_fs})
+    for (SDL_GPUShader* s :
+         {sky_vs, sky_fs, part_vs, part_fs, grid_vs, grid_fs, shadow_vs, shadow_fs, skin_vs, skin_shadow_vs})
         if (s) SDL_ReleaseGPUShader(device, s);
-    if (!sky_pipeline_ || !part_pipeline_ || !part_blend_pipeline_ || !grid_pipeline_ || !shadow_pipeline_) {
+    if (!sky_pipeline_ || !part_pipeline_ || !part_blend_pipeline_ || !grid_pipeline_ || !shadow_pipeline_ ||
+        !skin_pipeline_ || !skin_blend_pipeline_ || !skin_shadow_pipeline_) {
         if (error && error->empty()) *error = std::string("could not create the 3D pipelines: ") + SDL_GetError();
         release();
         return false;
@@ -323,38 +395,60 @@ bool Renderer::init(SDL_GPUDevice* device, std::string* error) {
     return true;
 }
 
+// Creates a vertex and an index buffer and records their upload into copy.
+// Returns false, with both left null, when the GPU is out of memory.
+bool Renderer::upload_mesh_buffers(SDL_GPUCopyPass* copy, const void* vertices, Uint32 vbytes,
+                                   const uint32_t* indices, Uint32 ibytes, SDL_GPUBuffer** vertex_buffer,
+                                   SDL_GPUBuffer** index_buffer) {
+    if (vbytes == 0 || ibytes == 0) return false;
+    SDL_GPUBufferCreateInfo vb{SDL_GPU_BUFFERUSAGE_VERTEX, vbytes, 0};
+    SDL_GPUBufferCreateInfo ib{SDL_GPU_BUFFERUSAGE_INDEX, ibytes, 0};
+    SDL_GPUTransferBufferCreateInfo tb{SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, vbytes + ibytes, 0};
+    *vertex_buffer = SDL_CreateGPUBuffer(device_, &vb);
+    *index_buffer = SDL_CreateGPUBuffer(device_, &ib);
+    SDL_GPUTransferBuffer* upload = SDL_CreateGPUTransferBuffer(device_, &tb);
+    auto* dst = upload ? static_cast<unsigned char*>(SDL_MapGPUTransferBuffer(device_, upload, false)) : nullptr;
+    if (!*vertex_buffer || !*index_buffer || !dst) {
+        if (upload) SDL_ReleaseGPUTransferBuffer(device_, upload);
+        if (*vertex_buffer) SDL_ReleaseGPUBuffer(device_, *vertex_buffer), *vertex_buffer = nullptr;
+        if (*index_buffer) SDL_ReleaseGPUBuffer(device_, *index_buffer), *index_buffer = nullptr;
+        return false;
+    }
+    std::memcpy(dst, vertices, vbytes);
+    std::memcpy(dst + vbytes, indices, ibytes);
+    SDL_UnmapGPUTransferBuffer(device_, upload);
+    SDL_GPUTransferBufferLocation src{upload, 0};
+    SDL_GPUBufferRegion region{*vertex_buffer, 0, vbytes};
+    SDL_UploadToGPUBuffer(copy, &src, &region, false);
+    src.offset = vbytes;
+    region = {*index_buffer, 0, ibytes};
+    SDL_UploadToGPUBuffer(copy, &src, &region, false);
+    SDL_ReleaseGPUTransferBuffer(device_, upload);  // freed once the copy is done
+    return true;
+}
+
 void Renderer::upload_own_mesh(SDL_GPUCopyPass* copy, const std::shared_ptr<const geometry::Mesh>& mesh) {
     OwnMesh& own = own_meshes_[mesh.get()];
     own.used = true;
     if (own.vertices) return;  // uploaded on an earlier frame
     own.keep = mesh;            // the pointer is the key, so keep it alive
     const std::vector<MeshVertex> vertices = to_vertices(*mesh);
-    const Uint32 vbytes = Uint32(vertices.size() * sizeof(MeshVertex)), ibytes = Uint32(mesh->indices.size() * 4);
-    if (vbytes == 0 || ibytes == 0) return;
-    SDL_GPUBufferCreateInfo vb{SDL_GPU_BUFFERUSAGE_VERTEX, vbytes, 0};
-    SDL_GPUBufferCreateInfo ib{SDL_GPU_BUFFERUSAGE_INDEX, ibytes, 0};
-    SDL_GPUTransferBufferCreateInfo tb{SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, vbytes + ibytes, 0};
-    own.vertices = SDL_CreateGPUBuffer(device_, &vb);
-    own.indices = SDL_CreateGPUBuffer(device_, &ib);
-    SDL_GPUTransferBuffer* upload = SDL_CreateGPUTransferBuffer(device_, &tb);
-    auto* dst = upload ? static_cast<unsigned char*>(SDL_MapGPUTransferBuffer(device_, upload, false)) : nullptr;
-    if (!own.vertices || !own.indices || !dst) {  // out of GPU memory: skip this mesh
-        if (upload) SDL_ReleaseGPUTransferBuffer(device_, upload);
-        if (own.vertices) SDL_ReleaseGPUBuffer(device_, own.vertices), own.vertices = nullptr;
-        if (own.indices) SDL_ReleaseGPUBuffer(device_, own.indices), own.indices = nullptr;
-        return;
-    }
-    std::memcpy(dst, vertices.data(), vbytes);
-    std::memcpy(dst + vbytes, mesh->indices.data(), ibytes);
-    SDL_UnmapGPUTransferBuffer(device_, upload);
-    SDL_GPUTransferBufferLocation src{upload, 0};
-    SDL_GPUBufferRegion region{own.vertices, 0, vbytes};
-    SDL_UploadToGPUBuffer(copy, &src, &region, false);
-    src.offset = vbytes;
-    region = {own.indices, 0, ibytes};
-    SDL_UploadToGPUBuffer(copy, &src, &region, false);
-    SDL_ReleaseGPUTransferBuffer(device_, upload);  // freed once the copy is done
-    own.index_count = Uint32(mesh->indices.size());
+    // Out of GPU memory: skip this mesh (it is tried again next frame).
+    if (upload_mesh_buffers(copy, vertices.data(), Uint32(vertices.size() * sizeof(MeshVertex)),
+                            mesh->indices.data(), Uint32(mesh->indices.size() * 4), &own.vertices, &own.indices))
+        own.index_count = Uint32(mesh->indices.size());
+}
+
+void Renderer::upload_skin_mesh(SDL_GPUCopyPass* copy, const std::shared_ptr<const characters::BodySkin>& skin) {
+    SkinMesh& sm = skin_meshes_[skin.get()];
+    sm.used = true;
+    if (sm.vertices) return;
+    sm.keep = skin;
+    const std::vector<SkinVertex> vertices = to_skin_vertices(*skin);
+    const std::vector<uint32_t>& indices = skin->mesh.indices;
+    if (upload_mesh_buffers(copy, vertices.data(), Uint32(vertices.size() * sizeof(SkinVertex)), indices.data(),
+                            Uint32(indices.size() * 4), &sm.vertices, &sm.indices))
+        sm.index_count = Uint32(indices.size());
 }
 
 void Renderer::release_unused_meshes() {
@@ -369,11 +463,33 @@ void Renderer::release_unused_meshes() {
         if (it->second.indices) SDL_ReleaseGPUBuffer(device_, it->second.indices);
         it = own_meshes_.erase(it);
     }
+    for (auto it = skin_meshes_.begin(); it != skin_meshes_.end();) {
+        if (it->second.used) {
+            it->second.used = false;
+            ++it;
+            continue;
+        }
+        if (it->second.vertices) SDL_ReleaseGPUBuffer(device_, it->second.vertices);
+        if (it->second.indices) SDL_ReleaseGPUBuffer(device_, it->second.indices);
+        it = skin_meshes_.erase(it);
+    }
 }
 
 void Renderer::draw_own_mesh(SDL_GPURenderPass* pass, const PartDraw& d, Uint32 instance, Uint32 count) {
     auto it = own_meshes_.find(d.mesh.get());
     if (it == own_meshes_.end() || !it->second.vertices) return;
+    SDL_GPUBufferBinding bufs[2] = {{it->second.vertices, 0}, {instances_, 0}};
+    SDL_GPUBufferBinding ib{it->second.indices, 0};
+    SDL_BindGPUVertexBuffers(pass, 0, bufs, 2);
+    SDL_BindGPUIndexBuffer(pass, &ib, SDL_GPU_INDEXELEMENTSIZE_32BIT);
+    SDL_DrawGPUIndexedPrimitives(pass, it->second.index_count, count, 0, 0, instance);
+}
+
+// Draws count instances of d's skin; expects a skinned pipeline and the bone
+// buffer to be bound.
+void Renderer::draw_skin_mesh(SDL_GPURenderPass* pass, const PartDraw& d, Uint32 instance, Uint32 count) {
+    auto it = skin_meshes_.find(d.skin.get());
+    if (it == skin_meshes_.end() || !it->second.vertices) return;
     SDL_GPUBufferBinding bufs[2] = {{it->second.vertices, 0}, {instances_, 0}};
     SDL_GPUBufferBinding ib{it->second.indices, 0};
     SDL_BindGPUVertexBuffers(pass, 0, bufs, 2);
@@ -388,14 +504,22 @@ void Renderer::release() {
         if (own.indices) SDL_ReleaseGPUBuffer(device_, own.indices);
     }
     own_meshes_.clear();
-    for (SDL_GPUGraphicsPipeline** p :
-         {&sky_pipeline_, &part_pipeline_, &part_blend_pipeline_, &grid_pipeline_, &shadow_pipeline_})
+    for (auto& [key, sm] : skin_meshes_) {
+        if (sm.vertices) SDL_ReleaseGPUBuffer(device_, sm.vertices);
+        if (sm.indices) SDL_ReleaseGPUBuffer(device_, sm.indices);
+    }
+    skin_meshes_.clear();
+    for (SDL_GPUGraphicsPipeline** p : {&sky_pipeline_, &part_pipeline_, &part_blend_pipeline_, &grid_pipeline_,
+                                        &shadow_pipeline_, &skin_pipeline_, &skin_blend_pipeline_,
+                                        &skin_shadow_pipeline_})
         if (*p) SDL_ReleaseGPUGraphicsPipeline(device_, *p), *p = nullptr;
     if (shadow_map_) SDL_ReleaseGPUTexture(device_, shadow_map_), shadow_map_ = nullptr;
     if (shadow_sampler_) SDL_ReleaseGPUSampler(device_, shadow_sampler_), shadow_sampler_ = nullptr;
-    for (SDL_GPUBuffer** b : {&mesh_vertices_, &mesh_indices_, &instances_})
+    for (SDL_GPUBuffer** b : {&mesh_vertices_, &mesh_indices_, &instances_, &bones_})
         if (*b) SDL_ReleaseGPUBuffer(device_, *b), *b = nullptr;
     if (instance_upload_) SDL_ReleaseGPUTransferBuffer(device_, instance_upload_), instance_upload_ = nullptr;
+    if (bone_upload_) SDL_ReleaseGPUTransferBuffer(device_, bone_upload_), bone_upload_ = nullptr;
+    bone_capacity_ = 0;
     for (SDL_GPUTexture** t : {&color_, &color_msaa_, &depth_})
         if (*t) SDL_ReleaseGPUTexture(device_, *t), *t = nullptr;
     instance_capacity_ = 0;
@@ -483,6 +607,40 @@ void Renderer::draw_batched(SDL_GPURenderPass* pass, const std::vector<const Par
     }
 }
 
+// Draws skinned parts sorted by skin, whose instance records start at
+// first_instance: one instanced draw per skin, since each instance finds its
+// own bones. Expects a skinned pipeline and the bone buffer to be bound.
+void Renderer::draw_skinned(SDL_GPURenderPass* pass, const std::vector<const PartDraw*>& parts, Uint32 first_instance) {
+    size_t first = 0;
+    while (first < parts.size()) {
+        size_t last = first;
+        while (last < parts.size() && parts[last]->skin == parts[first]->skin) ++last;
+        draw_skin_mesh(pass, *parts[first], first_instance + Uint32(first), Uint32(last - first));
+        first = last;
+    }
+}
+
+bool Renderer::ensure_bone_capacity(size_t count) {
+    if (count <= bone_capacity_) return true;
+    size_t cap = std::max<size_t>(256, bone_capacity_);
+    while (cap < count) cap *= 2;
+    if (bones_) SDL_ReleaseGPUBuffer(device_, bones_);
+    if (bone_upload_) SDL_ReleaseGPUTransferBuffer(device_, bone_upload_);
+    const Uint32 bytes = Uint32(cap * sizeof(BoneMove));
+    SDL_GPUBufferCreateInfo b{SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ, bytes, 0};
+    SDL_GPUTransferBufferCreateInfo t{SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, bytes, 0};
+    bones_ = SDL_CreateGPUBuffer(device_, &b);
+    bone_upload_ = SDL_CreateGPUTransferBuffer(device_, &t);
+    if (!bones_ || !bone_upload_) {
+        if (bones_) SDL_ReleaseGPUBuffer(device_, bones_), bones_ = nullptr;
+        if (bone_upload_) SDL_ReleaseGPUTransferBuffer(device_, bone_upload_), bone_upload_ = nullptr;
+        bone_capacity_ = 0;
+        return false;
+    }
+    bone_capacity_ = cap;
+    return true;
+}
+
 bool Renderer::ensure_instance_capacity(size_t count) {
     if (count <= instance_capacity_) return true;
     size_t cap = std::max<size_t>(256, instance_capacity_);
@@ -518,28 +676,53 @@ SDL_GPUTexture* Renderer::render(SDL_GPUCommandBuffer* cmd, int width, int heigh
 
     // Opaque parts sorted by shape, so each shape is one instanced draw.
     // Transparent ones go after, farthest first, so blending stacks right.
-    std::vector<const PartDraw*> opaque, transparent;
-    for (const PartDraw& d : frame.parts->opaque) opaque.push_back(&d);
+    // Skinned parts go in lists of their own, drawn with the skinning
+    // pipelines and grouped by skin.
+    std::vector<const PartDraw*> opaque, transparent, skinned;
+    for (const PartDraw& d : frame.parts->opaque) (d.skin ? skinned : opaque).push_back(&d);
     // Parts with their own mesh go last, grouped by mesh, so copies of one
     // union (which share a mesh, see MeshCache) are one instanced draw too.
     sort_for_batching(opaque);
+    auto by_skin = [](const PartDraw* a, const PartDraw* b) { return std::less<>()(a->skin.get(), b->skin.get()); };
+    std::stable_sort(skinned.begin(), skinned.end(), by_skin);
     // Shadow casters: opaque parts with CastShadow on, batched the same way.
-    std::vector<const PartDraw*> casters;
+    std::vector<const PartDraw*> casters, skinned_casters;
     const bool shadows = frame.casters != nullptr;
     if (shadows)
         for (const PartDraw& d : frame.casters->opaque)
-            if (d.cast_shadow) casters.push_back(&d);
+            if (d.cast_shadow) (d.skin ? skinned_casters : casters).push_back(&d);
     sort_for_batching(casters);
+    std::stable_sort(skinned_casters.begin(), skinned_casters.end(), by_skin);
     for (const PartDraw& d : frame.parts->transparent) transparent.push_back(&d);
     const Vec3 eye = cam.position();
     std::sort(transparent.begin(), transparent.end(), [&](const PartDraw* a, const PartDraw* b) {
         return length(a->position - eye) > length(b->position - eye);
     });
 
+    // Bone moves: every skinned instance record (each skinned part in each
+    // list it is drawn from) gets its own run of them in the bone buffer.
+    size_t bone_count = 0;
+    for (const auto* list : {&transparent, &skinned, &skinned_casters})
+        for (const PartDraw* d : *list)
+            if (d->skin) bone_count += d->bone_moves.size();
+    auto* bone_dst = bone_count > 0 && ensure_bone_capacity(bone_count)
+                         ? static_cast<BoneMove*>(SDL_MapGPUTransferBuffer(device_, bone_upload_, true))
+                         : nullptr;
+    if (!bone_dst) {  // nothing to bend, or out of memory: skip skinned parts this frame
+        bone_count = 0;
+        skinned.clear();
+        skinned_casters.clear();
+        transparent.erase(std::remove_if(transparent.begin(), transparent.end(),
+                                         [](const PartDraw* d) { return d->skin != nullptr; }),
+                          transparent.end());
+    }
+
     // If the instance upload fails, draw the sky and grid but no parts.
     // Instance records: the camera's opaque parts, its transparent parts,
-    // then the shadow casters.
-    size_t count = opaque.size() + transparent.size() + casters.size();
+    // the shadow casters, then the skinned parts and the skinned casters.
+    const Uint32 skinned_first = Uint32(opaque.size() + transparent.size() + casters.size());
+    const Uint32 skinned_casters_first = skinned_first + Uint32(skinned.size());
+    size_t count = skinned_casters_first + skinned_casters.size();
     auto* dst = count > 0 && ensure_instance_capacity(count)
                     ? static_cast<PartInstance*>(SDL_MapGPUTransferBuffer(device_, instance_upload_, true))
                     : nullptr;
@@ -548,19 +731,37 @@ SDL_GPUTexture* Renderer::render(SDL_GPUCommandBuffer* cmd, int width, int heigh
         opaque.clear();
         transparent.clear();
         casters.clear();
+        skinned.clear();
+        skinned_casters.clear();
+        if (bone_dst) SDL_UnmapGPUTransferBuffer(device_, bone_upload_);
     } else {
-        size_t i = 0;
-        for (const PartDraw* d : opaque) dst[i++] = make_instance(*d);
-        for (const PartDraw* d : transparent) dst[i++] = make_instance(*d);
-        for (const PartDraw* d : casters) dst[i++] = make_instance(*d);
+        size_t i = 0, bone = 0;
+        // A skinned part's record points at the bone moves copied for it.
+        auto record = [&](const PartDraw* d) {
+            if (!d->skin) return make_instance(*d);
+            const PartInstance p = make_instance(*d, uint32_t(bone));
+            std::copy(d->bone_moves.begin(), d->bone_moves.end(), bone_dst + bone);
+            bone += d->bone_moves.size();
+            return p;
+        };
+        for (const auto* list : {&opaque, &transparent, &casters, &skinned, &skinned_casters})
+            for (const PartDraw* d : *list) dst[i++] = record(d);
         SDL_UnmapGPUTransferBuffer(device_, instance_upload_);
+        if (bone_dst) SDL_UnmapGPUTransferBuffer(device_, bone_upload_);
         SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
         SDL_GPUTransferBufferLocation src{instance_upload_, 0};
         SDL_GPUBufferRegion region{instances_, 0, Uint32(count * sizeof(PartInstance))};
         SDL_UploadToGPUBuffer(copy, &src, &region, true);
-        for (const auto* list : {&opaque, &transparent, &casters})
-            for (const PartDraw* d : *list)
+        if (bone_count > 0) {
+            src = {bone_upload_, 0};
+            region = {bones_, 0, Uint32(bone_count * sizeof(BoneMove))};
+            SDL_UploadToGPUBuffer(copy, &src, &region, true);
+        }
+        for (const auto* list : {&opaque, &transparent, &casters, &skinned, &skinned_casters})
+            for (const PartDraw* d : *list) {
                 if (d->mesh) upload_own_mesh(copy, d->mesh);
+                if (d->skin) upload_skin_mesh(copy, d->skin);
+            }
         SDL_EndGPUCopyPass(copy);
     }
     release_unused_meshes();
@@ -585,6 +786,12 @@ SDL_GPUTexture* Renderer::render(SDL_GPUCommandBuffer* cmd, int width, int heigh
             SDL_BindGPUVertexBuffers(shadow_pass, 0, vbufs, 2);
             SDL_BindGPUIndexBuffer(shadow_pass, &ibuf, SDL_GPU_INDEXELEMENTSIZE_32BIT);
             draw_batched(shadow_pass, casters, Uint32(opaque.size() + transparent.size()));
+        }
+        if (!skinned_casters.empty()) {
+            SDL_BindGPUGraphicsPipeline(shadow_pass, skin_shadow_pipeline_);
+            SDL_PushGPUVertexUniformData(cmd, 0, &frame.shadow.view_projection, sizeof(Mat4));
+            SDL_BindGPUVertexStorageBuffers(shadow_pass, 0, &bones_, 1);
+            draw_skinned(shadow_pass, skinned_casters, skinned_casters_first);
         }
         SDL_EndGPURenderPass(shadow_pass);
     }
@@ -636,6 +843,12 @@ SDL_GPUTexture* Renderer::render(SDL_GPUCommandBuffer* cmd, int width, int heigh
         SDL_BindGPUIndexBuffer(pass, &ibuf, SDL_GPU_INDEXELEMENTSIZE_32BIT);
         draw_batched(pass, opaque, 0);
     }
+    if (!skinned.empty()) {
+        SDL_BindGPUGraphicsPipeline(pass, skin_pipeline_);
+        SDL_BindGPUFragmentSamplers(pass, 0, &shadow_binding, 1);
+        SDL_BindGPUVertexStorageBuffers(pass, 0, &bones_, 1);
+        draw_skinned(pass, skinned, skinned_first);
+    }
 
     if (frame.show_grid) {
         const GridPlane& g = frame.grid;
@@ -648,21 +861,35 @@ SDL_GPUTexture* Renderer::render(SDL_GPUCommandBuffer* cmd, int width, int heigh
     }
 
     if (!transparent.empty()) {
-        SDL_BindGPUGraphicsPipeline(pass, part_blend_pipeline_);
-        SDL_BindGPUFragmentSamplers(pass, 0, &shadow_binding, 1);
+        // Back to front, so plain and skinned parts take turns: switch
+        // pipelines only when the kind changes, and rebind what the new
+        // pipeline reads each time.
         SDL_PushGPUVertexUniformData(cmd, 0, &view_projection, sizeof view_projection);
         SDL_PushGPUFragmentUniformData(cmd, 0, &lu, sizeof lu);
-        SDL_BindGPUVertexBuffers(pass, 0, vbufs, 2);
-        SDL_BindGPUIndexBuffer(pass, &ibuf, SDL_GPU_INDEXELEMENTSIZE_32BIT);
+        int bound = -1;  // 0: plain blend pipeline, 1: skinned
         for (size_t i = 0; i < transparent.size(); ++i) {
+            const PartDraw& d = *transparent[i];
             const Uint32 instance = Uint32(opaque.size() + i);
-            if (transparent[i]->mesh) {
-                draw_own_mesh(pass, *transparent[i], instance, 1);
-                SDL_BindGPUVertexBuffers(pass, 0, vbufs, 2);  // back to the shape meshes
-                SDL_BindGPUIndexBuffer(pass, &ibuf, SDL_GPU_INDEXELEMENTSIZE_32BIT);
+            const int kind = d.skin ? 1 : 0;
+            if (kind != bound) {
+                SDL_BindGPUGraphicsPipeline(pass, kind ? skin_blend_pipeline_ : part_blend_pipeline_);
+                SDL_BindGPUFragmentSamplers(pass, 0, &shadow_binding, 1);
+                if (kind) SDL_BindGPUVertexStorageBuffers(pass, 0, &bones_, 1);
+                bound = kind;
+            }
+            if (d.skin) {
+                draw_skin_mesh(pass, d, instance, 1);
                 continue;
             }
-            const ShapeRange& s = shapes_[int(transparent[i]->shape)];
+            if (d.mesh) {
+                draw_own_mesh(pass, d, instance, 1);
+                continue;
+            }
+            // draw_own_mesh and draw_skin_mesh bind their own buffers, so
+            // bind the shape meshes again before each shape.
+            SDL_BindGPUVertexBuffers(pass, 0, vbufs, 2);
+            SDL_BindGPUIndexBuffer(pass, &ibuf, SDL_GPU_INDEXELEMENTSIZE_32BIT);
+            const ShapeRange& s = shapes_[int(d.shape)];
             SDL_DrawGPUIndexedPrimitives(pass, s.index_count, 1, s.first_index, s.vertex_offset, instance);
         }
     }

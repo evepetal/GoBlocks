@@ -115,7 +115,7 @@ module engine/physics
 
 module engine/render
   about Drawing the place on the GPU: parts, camera, stud grid.
-  uses engine/core engine/geometry engine/modeling
+  uses engine/core engine/geometry engine/modeling engine/characters
   libraries sdl3
   public scene.hpp renderer.hpp camera.hpp render_math.hpp render_scene.hpp frustum.hpp shadows.hpp
   tests render camera scene render_scene

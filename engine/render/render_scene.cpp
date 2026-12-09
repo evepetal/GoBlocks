@@ -8,6 +8,20 @@
 
 namespace goblocks::render {
 
+namespace {
+
+// The box a part is filed and culled by: its drawn box, grown for skinned
+// parts whose bent mesh can reach a little outside it (kSkinBoundsPad).
+void cull_box(const PartDraw& d, Vec3* lo, Vec3* hi) {
+    part_box(d, lo, hi);
+    if (!d.skin) return;
+    const Vec3 pad{kSkinBoundsPad, kSkinBoundsPad, kSkinBoundsPad};
+    *lo = *lo - pad;
+    *hi = *hi + pad;
+}
+
+}  // namespace
+
 // ---- SpatialGrid ----
 
 // Cell coordinates are packed into one 64-bit key, 21 bits each, offset so
@@ -100,6 +114,7 @@ void RenderScene::detach() {
     grid_.clear();
     workspace_.reset();
     operations_.clear();
+    skinned_.clear();
     meshes_ = MeshCache{};
     all_ = {};
     lists_dirty_ = false;
@@ -170,6 +185,7 @@ void RenderScene::forget_subtree(const Instance& root) {
             meshes_.forget(&node);
             operations_.erase(id);
         }
+        skinned_.erase(id);
         e = Entry{};
         grid_.remove(id);
         dirty_.erase(id);
@@ -200,6 +216,13 @@ void RenderScene::update() {
         auto mesh = meshes_.get(*e.instance, e.detail);
         if (mesh != e.draw.mesh) refresh(id);
     }
+    // Skinned parts follow their bones, which are other parts. Only the
+    // bone moves change, not the part's box, so the grid stays as it is.
+    for (uint32_t id : skinned_) {
+        Entry& e = entries_[id];
+        if (!e.instance || e.alive.expired() || !e.drawn) continue;
+        if (read_skin_pose(*e.instance, &e.draw)) lists_dirty_ = true;
+    }
     if (lists_dirty_) rebuild_lists();
 }
 
@@ -218,9 +241,14 @@ void RenderScene::refresh(uint32_t id) {
         }
     }
     e.drawn = read_part(*e.instance, &meshes_, &e.draw, e.detail);
+    e.skinned = e.draw.skin != nullptr;
+    if (e.skinned)
+        skinned_.insert(id);
+    else
+        skinned_.erase(id);
     if (e.drawn) {
         Vec3 lo, hi;
-        part_box(e.draw, &lo, &hi);
+        cull_box(e.draw, &lo, &hi);
         grid_.insert(id, lo, hi);
     } else {
         grid_.remove(id);
@@ -242,7 +270,7 @@ void RenderScene::cull(const Mat4& view_projection, SceneParts* out) const {
     stats_ = {};
     stats_.parts = all_.opaque.size() + all_.transparent.size();
     const Frustum f = Frustum::from(view_projection);
-    auto box = [this](uint32_t id, Vec3* lo, Vec3* hi) { part_box(entries_[id].draw, lo, hi); };
+    auto box = [this](uint32_t id, Vec3* lo, Vec3* hi) { cull_box(entries_[id].draw, lo, hi); };
     grid_.query(
         f,
         [&](uint32_t id, Overlap o) {
@@ -251,7 +279,7 @@ void RenderScene::cull(const Mat4& view_projection, SceneParts* out) const {
             if (o == Overlap::Crosses) {
                 ++stats_.tested;
                 Vec3 lo, hi;
-                part_box(e.draw, &lo, &hi);
+                cull_box(e.draw, &lo, &hi);
                 if (f.test_box(lo, hi) == Overlap::Outside) return;
             }
             (e.draw.transparency > 0 ? out->transparent : out->opaque).push_back(e.draw);

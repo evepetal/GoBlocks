@@ -207,10 +207,7 @@ const BodySkin* find_body_skin(const Instance& part) {
     return dynamic_cast<const BodySkin*>(part.engine_data().get());
 }
 
-geometry::Mesh deform(const BodySkin& skin, const Instance& part, const Instance& rig) {
-    // For each bone, the move that takes a point of the owner's rest mesh to
-    // where that bone now carries it, seen from the owner's current frame:
-    //   inverse(owner now) * bone now * inverse(bone rest) * owner rest
+std::vector<CFrame> bone_moves(const BodySkin& skin, const Instance& part, const Instance& rig) {
     const CFrame owner_now = get_or<CFrame>(part, "CFrame", CFrame{});
     const CFrame owner_rest = skin.bone_rest[0];
     std::vector<CFrame> moves(skin.bones.size());
@@ -221,7 +218,11 @@ geometry::Mesh deform(const BodySkin& skin, const Instance& part, const Instance
         moves[b] = multiply(multiply(inverse(owner_now), bone_now),
                             multiply(inverse(skin.bone_rest[b]), owner_rest));
     }
+    return moves;
+}
 
+geometry::Mesh deform(const BodySkin& skin, const Instance& part, const Instance& rig) {
+    const std::vector<CFrame> moves = bone_moves(skin, part, rig);
     geometry::Mesh out = skin.mesh;
     for (size_t v = 0; v < out.vertex_count(); ++v) {
         Vector3 p{}, n{};

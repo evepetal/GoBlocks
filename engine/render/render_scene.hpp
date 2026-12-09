@@ -113,6 +113,7 @@ private:
         PartDraw draw;
         bool drawn = false;  // a BasePart that is not fully transparent
         bool is_operation = false;
+        bool skinned = false;  // draw.skin is set: its pose is re-read every update
         int32_t render_fidelity = 0;  // Enum.RenderFidelity, for operations
         Detail detail = Detail::Full;  // the level draw.mesh is at
     };
@@ -134,6 +135,9 @@ private:
     // geometry can change without a property change. Kept apart so a still
     // place with no unions costs nothing per frame.
     std::unordered_set<uint32_t> operations_;
+    // Parts with a skin (Jointed bodies), re-posed every update because
+    // their bones are other parts, whose moves fire no Changed on this one.
+    std::unordered_set<uint32_t> skinned_;
     bool lists_dirty_ = true;
     std::optional<Vec3> detail_origin_;
     MeshCache meshes_;
