@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <random>
 #include <string>
 
 #include "../engine/datastore/local_store.hpp"
@@ -37,7 +38,8 @@ int main() {
     CHECK(LocalStore::folder_for_place("dir/My Place.gbp") == fs::path("dir/My Place.gbdata"));
     CHECK(LocalStore::folder_for_place("dir/My Place.gbpx") == fs::path("dir/My Place.gbdata"));
 
-    fs::path root = fs::temp_directory_path() / "goblocks_test_datastore";
+    // A name of its own: CI runs two runners on one machine, which share the temp folder.
+    fs::path root = fs::temp_directory_path() / ("goblocks_test_datastore_" + std::to_string(std::random_device{}()));
     fs::remove_all(root);
     const Address coins{"Players", "global", "Coins"};
     const Address other{"Players", "other", "Coins"};

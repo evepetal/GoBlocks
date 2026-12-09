@@ -34,6 +34,7 @@
 #include "engine/input/input.hpp"
 #include "../engine/backpack/backpack.hpp"
 #include "engine/physics/physics_world.hpp"
+#include "engine/sound/sound_world.hpp"
 #include "engine/plugins/luau/luau_runner.hpp"
 #include "engine/plugins/plugin_host.hpp"
 #include "engine/plugins/selection.hpp"
@@ -295,6 +296,10 @@ private:
     // plugged in before Play is there when Play starts.
     std::array<SDL_Gamepad*, input::kMaxGamepads> gamepads_{};
     std::shared_ptr<Instance> server_game_;
+    // Sounds in each world. Both keep time and fire Ended; only the
+    // client's is heard, as the player hears it.
+    std::unique_ptr<sound::SoundWorld> server_sounds_;
+    std::unique_ptr<sound::SoundWorld> client_sounds_;
     characters::Respawner respawner_;  // brings dead players back while playing
     bool show_server_ = false;
     // The default camera while a character is followed (viewport.cpp), and

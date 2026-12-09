@@ -31,6 +31,7 @@ namespace goblocks::script {
 
 struct RemoteState;      // remotes.cpp
 struct RunServiceState;  // run_service.cpp
+struct SoundState;       // sound_api.cpp
 struct CollectionState;  // collection_service.cpp
 struct AnimationState;   // animation_api.cpp
 
@@ -180,6 +181,9 @@ public:
     bool playing() const { return playing_; }
     Side side() const { return side_; }
 
+    // Each Sound's event signals. Made by sound_api.cpp on first use.
+    std::shared_ptr<SoundState>& sound_state() { return sound_state_; }
+
     // How many event handlers are running inside one another (signals.cpp
     // limits it).
     int event_depth() const { return event_depth_; }
@@ -215,6 +219,7 @@ private:
     void* context_ = nullptr;
     std::shared_ptr<datastore::LocalStore> data_stores_;
     std::shared_ptr<RemoteState> remote_state_;
+    std::shared_ptr<SoundState> sound_state_;
     std::function<void(Instance& player)> character_loader_;
     std::shared_ptr<RunServiceState> run_service_state_;
     std::shared_ptr<CollectionState> collection_state_;

@@ -815,12 +815,18 @@ class SoundService : Instance service nocreate
   DopplerScale float = 1
   RolloffScale float = 1
 
+# A group of Sounds whose loudness changes together (Sound.SoundGroup).
+class SoundGroup : Instance
+  @Behavior
+  Volume float = 0.5
+
 class Sound : Instance
   @Data
   SoundId Content = ""
-  IsPlaying bool !ro !nosave
-  IsLoaded bool !ro !nosave
-  TimeLength double !ro !nosave
+  SoundGroup Ref<SoundGroup> = nil
+  IsPlaying bool = false !ro !nosave
+  IsLoaded bool = false !ro !nosave
+  TimeLength double = 0 !ro !nosave
   TimePosition double = 0 !nosave
   @Behavior
   Looped bool = false

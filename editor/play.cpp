@@ -10,6 +10,7 @@
 #include "engine/characters/spawn.hpp"
 #include "engine/datastore/local_store.hpp"
 #include "engine/script/remotes.hpp"
+#include "engine/script/sound_api.hpp"
 #include "engine/script/touch_events.hpp"
 #include "tools/targets.hpp"
 
@@ -35,6 +36,16 @@ replication::RemoteMessage to_bus(script::RemoteCall c, std::shared_ptr<Instance
     return m;
 }
 
+// Hands what a world's Sounds did this step to that world's scripts.
+void deliver_sound_events(sound::SoundWorld& sounds, script::ScriptVM& vm, double dt) {
+    for (const sound::SoundEvent& e : sounds.step(dt)) {
+        const char* name = e.kind == sound::SoundEvent::Kind::Ended     ? "Ended"
+                           : e.kind == sound::SoundEvent::Kind::DidLoop ? "DidLoop"
+                                                                        : "Loaded";
+        script::fire_sound_event(vm, e.sound, name, e.loop_count);
+    }
+}
+
 script::RemoteCall to_script(const replication::RemoteMessage& m) {
     script::RemoteCall c;
     c.kind = static_cast<script::RemoteCall::Kind>(m.kind);
@@ -52,6 +63,7 @@ void Editor::start_play() {
     if (playing()) {  // Play while paused resumes
         if (play_paused_) log(LogLine::Info, "Resumed.");
         play_paused_ = false;
+        client_sounds_->set_paused(false);
         return;
     }
     tools_.cancel();             // a drag in progress belongs to the edit place
@@ -147,6 +159,10 @@ void Editor::start_play() {
     });
     client_scripts_->vm().set_particle_hooks(particle_hooks());
     client_scripts_->start();
+    server_sounds_ = std::make_unique<sound::SoundWorld>(copy, sound::SoundWorld::Output::Silent);
+    client_sounds_ = std::make_unique<sound::SoundWorld>(client, sound::SoundWorld::Output::Speakers);
+    if (!client_sounds_->why_silent().empty())
+        log(LogLine::Warning, "Sounds are silent: " + client_sounds_->why_silent() + ".");
     show_server_ = false;
     game_ = client;
 }
@@ -163,6 +179,7 @@ void Editor::show_play_side(bool server) {
 void Editor::pause_play() {
     if (!playing()) return;
     play_paused_ = !play_paused_;
+    client_sounds_->set_paused(play_paused_);
     log(LogLine::Info, play_paused_ ? "Paused." : "Resumed.");
 }
 
@@ -170,7 +187,10 @@ void Editor::stop_play() {
     if (!playing()) return;
     tools_.cancel();
     selection_.clear();
-    // Scripts stop before their worlds go: the client first, then the server.
+    // Sounds go quiet first. Scripts stop before their worlds go: the
+    // client first, then the server.
+    client_sounds_.reset();
+    server_sounds_.reset();
     client_scripts_.reset();
     client_input_.reset();  // after its VM (engine/input/input.hpp)
     client_tools_.reset();
@@ -222,6 +242,13 @@ void Editor::step_play(double dt) {
         script::deliver_remote(server_scripts_->vm(), to_script(m));
     });
     script::expire_remote_calls(server_scripts_->vm());
+    // Sounds last, so a Play call this step is heard this frame. The
+    // listener is the view camera (the server's sounds are silent, so it
+    // needs none).
+    const render::Vec3 eye = camera_.position();
+    client_sounds_->set_listener(CFrame{{eye.x, eye.y, eye.z}, camera_.rotation_rows()});
+    deliver_sound_events(*server_sounds_, server_scripts_->vm(), dt);
+    deliver_sound_events(*client_sounds_, client_scripts_->vm(), dt);
 }
 
 void Editor::add_awake_parts(const tools::ViewInfo& view, tools::Overlay& out) {
