@@ -17,9 +17,10 @@ will use next.
 - `Drag::begin_free` takes the scene. It copies it once, without the dragged
   parts, so the pointer never lands on what is being moved.
 - Each update picks the nearest part under the pointer (`render::pick_part`),
-  finds the face it hit (`surface_normal`: nearest box face, or the radial
-  direction for a ball), and puts the group's world-aligned box against that
-  face. The clicked point stays under the pointer along the surface.
+  which also says which way the surface faces there (since note 0011: a
+  wedge's slope, straight out from a ball), and puts the group's
+  world-aligned box against that surface. The clicked point stays under the
+  pointer along the surface.
 - Grid snapping applies along the surface only; the contact is exact.
 - Over empty space, or with no scene (as the unit tests drive it), the old
   horizontal-plane drag runs.
@@ -29,4 +30,6 @@ will use next.
 - Rotation is not changed: parts keep their orientation, and contact is
   measured on the group's world-aligned box, so a turned part can float or
   sink slightly. Aligning to the surface can follow.
-- Picking uses part boxes, so cylinders, wedges and unions count as boxes.
+- When this was written picking used part boxes, so cylinders, wedges and
+  unions counted as boxes. Note 0011 changed that: picking now uses each
+  part's real shape.

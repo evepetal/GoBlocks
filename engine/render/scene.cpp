@@ -287,12 +287,147 @@ SceneLighting read_lighting(const Instance* lighting) {
     return l;
 }
 
-const Instance* pick_part(const SceneParts& parts, const Ray& ray, float* hit_distance) {
+// ---- Picking ---------------------------------------------------------------
+//
+// pick_part works in each part's own frame, where the part's box is centred
+// on the origin with its sides along the axes. The five plain shapes are all
+// convex, so a ray is inside one over a single stretch, from `enter` to
+// `exit` studs along it. The stretch starts as the whole ray and every
+// surface of the shape cuts it shorter; when nothing is left, the ray misses.
+
+namespace {
+
+struct Stretch {
+    float enter = 0;
+    float exit = 0;
+    // Outward direction of the surface the ray came in through, in the
+    // part's frame and not unit length. Stays zero while `enter` is still
+    // the ray's own start, which means the ray began inside the shape.
+    Vec3 normal{};
+};
+
+// A ray that runs this close to parallel with a surface never crosses it.
+constexpr float kParallel = 1e-8f;
+
+// Keeps the part of the stretch behind a flat surface: the points p with
+// dot(outward, p) <= offset. Returns false when nothing is left.
+bool cut_by_plane(Stretch& s, Vec3 origin, Vec3 dir, Vec3 outward, float offset) {
+    const float height = dot(outward, origin) - offset;  // above the surface when positive
+    const float climb = dot(outward, dir);               // how fast the ray rises above it
+    if (std::abs(climb) < kParallel) return height <= 0;
+    const float t = -height / climb;
+    if (climb < 0) {
+        if (t > s.enter) {
+            s.enter = t;
+            s.normal = outward;
+        }
+    } else {
+        s.exit = std::min(s.exit, t);
+    }
+    return s.enter <= s.exit;
+}
+
+// Keeps the part of the stretch inside the box with the given half sizes.
+bool cut_by_box(Stretch& s, Vec3 origin, Vec3 dir, Vec3 half) {
+    return cut_by_plane(s, origin, dir, {1, 0, 0}, half.x) && cut_by_plane(s, origin, dir, {-1, 0, 0}, half.x) &&
+           cut_by_plane(s, origin, dir, {0, 1, 0}, half.y) && cut_by_plane(s, origin, dir, {0, -1, 0}, half.y) &&
+           cut_by_plane(s, origin, dir, {0, 0, 1}, half.z) && cut_by_plane(s, origin, dir, {0, 0, -1}, half.z);
+}
+
+// Keeps the part of the stretch inside a round surface of the given radius
+// about the origin: a sphere, or with `along_x` a tube around the X axis
+// (X is then left out of every distance).
+//
+// The usual quadratic formula subtracts two huge, nearly equal numbers when
+// the camera is far from a small part, and the answer drowns in rounding
+// error. So this finds the point of the ray nearest the centre first (two
+// numbers of the part's own size) and steps back from it to the surface.
+bool cut_by_round(Stretch& s, Vec3 origin, Vec3 dir, float radius, bool along_x) {
+    const double ox = along_x ? 0.0 : origin.x, oy = origin.y, oz = origin.z;
+    const double dx = along_x ? 0.0 : dir.x, dy = dir.y, dz = dir.z;
+    const double speed2 = dx * dx + dy * dy + dz * dz;  // 1 for a sphere; less for a slanted ray and a tube
+    const double r2 = double(radius) * radius;
+    if (speed2 < 1e-12) return ox * ox + oy * oy + oz * oz <= r2;  // straight down the tube: in or out for good
+    const double nearest_t = -(ox * dx + oy * dy + oz * dz) / speed2;
+    const double nx = ox + nearest_t * dx, ny = oy + nearest_t * dy, nz = oz + nearest_t * dz;
+    const double inside2 = r2 - (nx * nx + ny * ny + nz * nz);
+    if (inside2 < 0) return false;  // the nearest point is outside: the ray passes by
+    const double half_chord = std::sqrt(inside2 / speed2);
+    const float enter = float(nearest_t - half_chord), exit = float(nearest_t + half_chord);
+    if (enter > s.enter) {
+        s.enter = enter;
+        // The surface points straight out from the centre (or the axis).
+        s.normal = {float(nx - half_chord * dx), float(ny - half_chord * dy), float(nz - half_chord * dz)};
+    }
+    s.exit = std::min(s.exit, exit);
+    return s.enter <= s.exit;
+}
+
+// Where a ray meets one of the five plain shapes (the shape rules are in
+// engine/geometry/primitives.hpp). `size` is the part's render size.
+bool cut_by_shape(Stretch& s, PartShape shape, Vec3 size, Vec3 origin, Vec3 dir) {
+    const Vec3 half = size * 0.5f;
+    if (!cut_by_box(s, origin, dir, half)) return false;
+    switch (shape) {
+        case PartShape::Ball: return cut_by_round(s, origin, dir, half.x, false);
+        case PartShape::Cylinder: return cut_by_round(s, origin, dir, half.y, true);
+        case PartShape::Wedge:
+            // The slope runs from the bottom front edge (y = -half.y,
+            // z = -half.z) to the top back edge, so the solid is where
+            // y / half.y <= z / half.z.
+            return cut_by_plane(s, origin, dir, {0, half.z, -half.y}, 0);
+        case PartShape::CornerWedge:
+            // A pyramid on the bottom face with its tip at (+x, +y, -z).
+            // Two of its sides are the box's own +x and -z faces; the other
+            // two lean in from the bottom's -x edge and +z edge to the tip:
+            // y / half.y <= x / half.x and y / half.y <= -z / half.z.
+            return cut_by_plane(s, origin, dir, {-half.y, half.x, 0}, 0) &&
+                   cut_by_plane(s, origin, dir, {0, half.z, half.y}, 0);
+        default: return true;  // Block
+    }
+}
+
+// The nearest triangle of a union's mesh that the ray crosses within
+// [0, max_t), from either side. Tried only after the ray is known to cross
+// the union's box, so most unions in a scene are never looped over.
+bool nearest_triangle(const geometry::Mesh& mesh, Vec3 origin, Vec3 dir, float max_t, float* hit_t, Vec3* normal) {
+    // Let a ray that runs exactly along an edge between two triangles count
+    // as inside one of them, so it cannot slip between.
+    constexpr float kEdge = 1e-6f;
+    bool any = false;
+    for (size_t i = 0; i + 2 < mesh.indices.size(); i += 3) {
+        const Vec3 a = to_vec(mesh.positions[mesh.indices[i]]);
+        const Vec3 ab = to_vec(mesh.positions[mesh.indices[i + 1]]) - a;
+        const Vec3 ac = to_vec(mesh.positions[mesh.indices[i + 2]]) - a;
+        // Moller-Trumbore: write the crossing point as a + u * ab + v * ac
+        // and solve for u, v and the distance t in one go.
+        const Vec3 p = cross(dir, ac);
+        const float det = dot(ab, p);
+        if (std::abs(det) < 1e-12f) continue;  // edge-on, or a triangle with no area
+        const Vec3 from_a = origin - a;
+        const float u = dot(from_a, p) / det;
+        if (u < -kEdge || u > 1 + kEdge) continue;
+        const Vec3 q = cross(from_a, ab);
+        const float v = dot(dir, q) / det;
+        if (v < -kEdge || u + v > 1 + kEdge) continue;
+        const float t = dot(ac, q) / det;
+        if (t < 0 || t >= max_t) continue;
+        max_t = t;
+        *hit_t = t;
+        *normal = cross(ab, ac);  // outward: triangles wind counter-clockwise seen from outside
+        any = true;
+    }
+    return any;
+}
+
+}  // namespace
+
+const Instance* pick_part(const SceneParts& parts, const Ray& ray, float* hit_distance, Vec3* hit_normal) {
     const Instance* best = nullptr;
     float best_t = std::numeric_limits<float>::max();
+    Vec3 best_normal{};
     auto test = [&](const PartDraw& d) {
-        // Slab test in the part's own space: rotate the ray by the
-        // transpose of the part's rotation.
+        // Into the part's own frame: rotate by the transpose of its rotation.
         const auto& r = d.rotation;
         const Vec3 rel = ray.origin - d.position;
         const Vec3 o{r[0] * rel.x + r[3] * rel.y + r[6] * rel.z, r[1] * rel.x + r[4] * rel.y + r[7] * rel.z,
@@ -300,26 +435,39 @@ const Instance* pick_part(const SceneParts& parts, const Ray& ray, float* hit_di
         const Vec3 v = ray.direction;
         const Vec3 dir{r[0] * v.x + r[3] * v.y + r[6] * v.z, r[1] * v.x + r[4] * v.y + r[7] * v.z,
                        r[2] * v.x + r[5] * v.y + r[8] * v.z};
-        float t0 = 0, t1 = best_t;
-        const float oa[3] = {o.x, o.y, o.z}, da[3] = {dir.x, dir.y, dir.z},
-                    ha[3] = {d.size.x / 2, d.size.y / 2, d.size.z / 2};
-        for (int i = 0; i < 3; ++i) {
-            if (std::abs(da[i]) < 1e-8f) {
-                if (std::abs(oa[i]) > ha[i]) return;
-                continue;
-            }
-            float a = (-ha[i] - oa[i]) / da[i], b = (ha[i] - oa[i]) / da[i];
-            if (a > b) std::swap(a, b);
-            t0 = std::max(t0, a);
-            t1 = std::min(t1, b);
-            if (t0 > t1) return;
+        // Only what is nearer than the best hit so far matters.
+        Stretch s;
+        s.exit = best_t;
+        if (d.mesh && !d.skin) {
+            // A union: its box first, then its triangles. Start the
+            // triangle test where the ray enters the box, so its numbers
+            // are the size of the part however far away the camera is.
+            if (!cut_by_box(s, o, dir, d.size * 0.5f)) return;
+            float t = 0;
+            Vec3 n;
+            if (!nearest_triangle(*d.mesh, o + dir * s.enter, dir, s.exit - s.enter, &t, &n)) return;
+            s.enter += t;
+            s.normal = dot(n, dir) > 0 ? -n : n;  // seen from inside: face the viewer
+        } else if (d.skin) {
+            // A jointed body part bends with its bones on the GPU; its
+            // box is close enough for clicking on it.
+            if (!cut_by_box(s, o, dir, d.size * 0.5f)) return;
+        } else if (!cut_by_shape(s, d.shape, d.size, o, dir)) {
+            return;
         }
-        best_t = t0;
+        best_t = s.enter;
         best = d.source;
+        // Back to the world. A ray that starts inside the part has no
+        // surface to report, so it gets the direction back to the viewer.
+        const Vec3 n = s.normal;
+        best_normal = dot(n, n) > 0 ? normalize(Vec3{r[0] * n.x + r[1] * n.y + r[2] * n.z, r[3] * n.x + r[4] * n.y + r[5] * n.z,
+                                                     r[6] * n.x + r[7] * n.y + r[8] * n.z})
+                                    : -ray.direction;
     };
     for (const PartDraw& d : parts.opaque) test(d);
     for (const PartDraw& d : parts.transparent) test(d);
     if (best && hit_distance) *hit_distance = best_t;
+    if (best && hit_normal) *hit_normal = best_normal;
     return best;
 }
 

@@ -40,3 +40,4 @@ write a new note and set the old one's status to `Replaced by NNNN`.
 | [0003: Physics sleep](0003-physics-sleep.md) | Done |
 | [0005: Blocky and Jointed rig presets](0005-rig-presets.md) | Done |
 | [0006 Explorer selection and drag](0006-explorer-selection-and-drag.md) | Done |
+| [0011: Picking uses each part's real shape](0011-picking-real-shapes.md) | Done |
