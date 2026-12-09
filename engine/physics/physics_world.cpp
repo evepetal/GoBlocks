@@ -194,16 +194,30 @@ struct PhysicsWorld::Impl {
             update_gravity();
             return;
         }
-        if (is_joint(inst)) {
+        // Parts first: a moving part reports several changes a frame, and
+        // asking a part whether it is a joint walks its class chain twice.
+        // (No class is both, so the order does not change the answer.)
+        bool is_part = part_set.count(&inst) != 0;
+        if (!is_part && is_joint(inst)) {
             if (changes_joint(prop)) {
                 weld_offsets.erase(&inst);  // a changed weld recaptures its offset
                 dirty_joints.insert(&inst);
             }
             return;
         }
-        if (!part_set.count(&inst)) return;
-        if (rebuilds_body(prop)) {
+        if (!is_part) return;
+        if (prop == "Position" || prop == "Orientation") {
+            // Nothing to do: these two always arrive with a CFrame change,
+            // which is the one handled below. Every pose the simulation
+            // writes reports them, so they return before the lookups.
+        } else if (rebuilds_body(prop)) {
             mark_stale(&inst);
+        } else if (prop == "AssemblyMass" || prop == "AssemblyRootPart") {
+            // Something other than this world changed a value that the
+            // simulation no longer rewrites every frame (see
+            // write_assembly_properties). Write the true value back at the
+            // next sync.
+            if (auto b = body_of.find(&inst); b != body_of.end()) b->second->needs_write = true;
         } else if (prop == "CFrame") {
             if (running) {
                 pending_moves[&inst] = get_or<CFrame>(inst, "CFrame", {});
@@ -546,11 +560,18 @@ struct PhysicsWorld::Impl {
         for (BodyRecord* r : records) {
             if (!bodies.count(r)) continue;
             r->needs_write = false;
-            write_assembly_properties(*r, /*with_cframes=*/running, /*with_part_reports=*/true);
+            write_assembly_properties(*r, /*with_cframes=*/running, /*with_built_values=*/true);
         }
     }
 
-    void write_assembly_properties(BodyRecord& r, bool with_cframes, bool with_part_reports) {
+    // `with_built_values` also writes what only changes when the body is
+    // built: each part's Mass, CenterOfMass and CurrentPhysicalProperties,
+    // and the assembly's mass and root part. The simulation passes false:
+    // those values were written when the body was built (a new body starts
+    // with needs_write set), writing an unchanged value fires no event, and
+    // every write costs a property lookup and a compare for every moving
+    // part every frame.
+    void write_assembly_properties(BodyRecord& r, bool with_cframes, bool with_built_values) {
         if (r.id.IsInvalid()) return;
         JPH::BodyInterface& bi = system.GetBodyInterface();
         JPH::RVec3 pos;
@@ -569,7 +590,7 @@ struct PhysicsWorld::Impl {
         for (size_t i = 0; i < parts.size(); ++i) {
             Instance* part = parts[i];
             if (!owns(r, part)) continue;
-            if (with_part_reports) {
+            if (with_built_values) {
                 const PartReport& rep = r.built.reports[i];
                 write(*part, "Mass", rep.mass);
                 write(*part, "CenterOfMass", rep.centre);
@@ -580,9 +601,9 @@ struct PhysicsWorld::Impl {
             if (!owns(r, part)) continue;
             write(*part, "AssemblyLinearVelocity", linear);
             write(*part, "AssemblyAngularVelocity", angular);
-            write(*part, "AssemblyMass", static_cast<double>(r.built.mass));
+            if (with_built_values) write(*part, "AssemblyMass", static_cast<double>(r.built.mass));
             write(*part, "AssemblyCenterOfMass", com_world);
-            write(*part, "AssemblyRootPart", InstanceRef{r.assembly.root});
+            if (with_built_values) write(*part, "AssemblyRootPart", InstanceRef{r.assembly.root});
         }
     }
 

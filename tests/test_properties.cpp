@@ -41,7 +41,47 @@ static std::string throws(F&& f) {
     return "";
 }
 
+// find_property looks a name up in a table. Walking the class's list and
+// taking the first match is the slow, plainly right way: check that the two
+// agree for every property of every class, and for names that are not there.
+static void test_find_property_matches_a_walk() {
+    const Reflection& r = Reflection::get();
+    size_t checked = 0;
+    for (const api::ClassInfo& c : r.classes()) {
+        for (const api::PropInfo* p : r.properties(c)) {
+            const api::PropInfo* first = nullptr;
+            for (const api::PropInfo* q : r.properties(c))
+                if (!first && std::strcmp(q->name, p->name) == 0) first = q;
+            // Asked with a copy of the name, so the answer cannot depend on
+            // being handed the table's own pointer.
+            std::string name = p->name;
+            CHECK(r.find_property(c, name) == first);
+            // A space is in no property name, so neither of these exists.
+            CHECK(r.find_property(c, name + " ") == nullptr);
+            CHECK(r.find_property(c, name.substr(0, name.size() - 1) + " ") == nullptr);
+            ++checked;
+        }
+        CHECK(r.find_property(c, "") == nullptr);
+        CHECK(r.find_property(c, "NoSuchProperty") == nullptr);
+    }
+    CHECK(checked > 1000);  // the database was really walked
+    // A property is found on the class that has it and on classes below,
+    // not on the ones above.
+    const api::ClassInfo* instance = r.find_class("Instance");
+    const api::ClassInfo* base_part = r.find_class("BasePart");
+    const api::ClassInfo* part = r.find_class("Part");
+    CHECK(instance && base_part && part);
+    if (instance && base_part && part) {
+        CHECK(r.find_property(*instance, "Anchored") == nullptr);
+        CHECK(r.find_property(*base_part, "Anchored") != nullptr);
+        CHECK(r.find_property(*part, "Anchored") == r.find_property(*base_part, "Anchored"));
+        CHECK(r.find_property(*part, "Name") == r.find_property(*instance, "Name"));
+        CHECK(r.find_property(*part, "anchored") == nullptr);  // names are case-sensitive
+    }
+}
+
 int main() {
+    test_find_property_matches_a_walk();
     // Defaults from the database.
     auto part = Instance::create("Part");
     CHECK(part->name() == "Part");
