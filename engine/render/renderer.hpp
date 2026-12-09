@@ -22,6 +22,7 @@
 
 #include "camera.hpp"
 #include "engine/gui/gui_layout.hpp"
+#include "engine/gui/images.hpp"
 #include "engine/gui/text.hpp"
 #include "scene.hpp"
 #include "shadows.hpp"
@@ -51,6 +52,9 @@ struct FrameInput {
     // The letters text quads point into (engine/gui/text.hpp). Uploaded
     // again only when its version changes. Null: text quads draw nothing.
     const gui::GlyphAtlas* gui_atlas = nullptr;
+    // The images image quads name (engine/gui/images.hpp). Each is uploaded
+    // once. Null: image quads draw nothing.
+    const gui::ImageCache* gui_images = nullptr;
 };
 
 class Renderer {
@@ -160,6 +164,9 @@ private:
     SDL_GPUTexture* glyph_atlas_ = nullptr;   // R8, GlyphAtlas::kSize square
     SDL_GPUSampler* glyph_sampler_ = nullptr;
     uint64_t glyph_version_ = 0;              // the atlas version last uploaded
+    // One RGBA texture per interface image, by ImageCache id. Images never
+    // change, so each is uploaded once and kept while the renderer lives.
+    std::map<uint32_t, SDL_GPUTexture*> gui_images_;
 
     SDL_GPUBuffer* instances_ = nullptr;
     SDL_GPUTransferBuffer* instance_upload_ = nullptr;

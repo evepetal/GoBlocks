@@ -31,8 +31,10 @@ struct Box {
 // overlap.
 Box intersect(const Box& a, const Box& b);
 
-// One rectangle to draw: filled, or (textured) a letter whose shape is the
-// coverage in the glyph atlas (text.hpp) between u0,v0 and u1,v1. Pixels
+// One rectangle to draw: filled; or (textured) a letter whose shape is the
+// coverage in the glyph atlas (text.hpp) between u0,v0 and u1,v1; or
+// (image not 0) that part of an image from the ImageCache (images.hpp),
+// its colours multiplied by the quad's colour. Pixels
 // outside `clip` are not drawn, which is how ClipsDescendants and
 // ScrollingFrame windows cut their children.
 struct GuiQuad {
@@ -40,6 +42,7 @@ struct GuiQuad {
     float r = 1, g = 1, b = 1, a = 1;  // colour, 0..1 (sRGB, like Color3), a = opacity
     Box clip;
     bool textured = false;
+    uint32_t image = 0;  // ImageCache id; 0 for fills and letters
     float u0 = 0, v0 = 0, u1 = 0, v1 = 0;
 };
 
@@ -58,11 +61,14 @@ Box place(const UDim2& position, const UDim2& size, const Vector2& anchor, int32
           const Box& parent);
 
 class TextEngine;  // text.hpp
+class ImageCache;  // images.hpp
 
 // Lays out every enabled ScreenGui directly under root (a StarterGui or a
 // PlayerGui), lowest DisplayOrder first, over a screen of the given size,
 // and returns what to draw. Anything else under root is ignored. Without a
-// text engine, labels and buttons draw no text.
-GuiDrawList build_gui(const Instance& root, Vector2 screen_size, TextEngine* text = nullptr);
+// text engine, labels and buttons draw no text; without an image cache,
+// image labels and buttons draw no image.
+GuiDrawList build_gui(const Instance& root, Vector2 screen_size, TextEngine* text = nullptr,
+                      ImageCache* images = nullptr);
 
 }  // namespace goblocks::gui

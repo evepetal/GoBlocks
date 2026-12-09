@@ -12,7 +12,7 @@
 
 namespace goblocks::gui {
 
-// The built-in font, byte for byte (gui_font_data.cpp, made by cmake/Text.cmake).
+// The built-in font, byte for byte (gui_font_data.cpp, made by cmake/GuiDependencies.cmake).
 extern const unsigned char kFontData[];
 extern const size_t kFontSize;
 

@@ -3,11 +3,13 @@
 #include "gui_layout.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <string>
 #include <variant>
 
 #include "engine/core/instance.hpp"
+#include "images.hpp"
 #include "text.hpp"
 
 namespace goblocks::gui {
@@ -19,6 +21,8 @@ constexpr int32_t kSizeConstraintXX = 1, kSizeConstraintYY = 2;
 constexpr int32_t kBorderOutline = 0, kBorderMiddle = 1;
 constexpr int32_t kZIndexGlobal = 0;
 constexpr int32_t kScrollX = 1, kScrollY = 2, kScrollXY = 4;
+constexpr int32_t kScaleSlice = 1, kScaleTile = 2, kScaleFit = 3, kScaleCrop = 4;
+constexpr int kMaxTiles = 4096;  // a tiny TileSize must not flood the draw list
 
 template <typename T>
 T get_or(const Instance& inst, const char* prop, T fallback) {
@@ -79,7 +83,7 @@ struct Placed {
 
 class Builder {
 public:
-    Builder(GuiDrawList& out, TextEngine* text) : out_(out), text_(text) {}
+    Builder(GuiDrawList& out, TextEngine* text, ImageCache* images) : out_(out), text_(text), images_(images) {}
 
     void screen_gui(const Instance& sg, Vector2 screen) {
         placed_.clear();
@@ -134,6 +138,7 @@ private:
         std::stable_sort(kids.begin(), kids.end(), [&](size_t a, size_t b) { return placed_[a].z < placed_[b].z; });
         for (size_t i : kids) {
             draw_object(placed_[i]);
+            draw_image(placed_[i]);
             draw_text(placed_[i]);
             draw_sibling(placed_[i].children);
             draw_scroll_bars(placed_[i]);
@@ -150,6 +155,7 @@ private:
                          [&](size_t a, size_t b) { return placed_[a].z < placed_[b].z; });
         for (size_t i : order) {
             draw_object(placed_[i]);
+            draw_image(placed_[i]);
             draw_text(placed_[i]);
         }
         for (size_t i : order) draw_scroll_bars(placed_[i]);
@@ -182,6 +188,91 @@ private:
         add({outer.x, outer.bottom() - s, outer.w, s}, c, opacity, p.clip);
         add({outer.x, outer.y + s, s, outer.h - 2 * s}, c, opacity, p.clip);
         add({outer.right() - s, outer.y + s, s, outer.h - 2 * s}, c, opacity, p.clip);
+    }
+
+    // One quad showing the image between u0,v0 and u1,v1 (0..1 of the
+    // whole image), clipped by clip.
+    void add_image(uint32_t id, const Box& rect, float u0, float v0, float u1, float v1, Color3 c, float opacity,
+                   const Box& clip) {
+        if (empty(rect) || opacity <= 0 || empty(intersect(rect, clip))) return;
+        GuiQuad q;
+        q.rect = rect;
+        q.r = c.r, q.g = c.g, q.b = c.b, q.a = opacity;
+        q.clip = clip;
+        q.image = id;
+        q.u0 = u0, q.v0 = v0, q.u1 = u1, q.v1 = v1;
+        out_.quads.push_back(q);
+    }
+
+    // ImageLabels and ImageButtons draw their Image over their background,
+    // filling the object's box as ScaleType says. ImageRectOffset and
+    // ImageRectSize pick a part of the file (all of it when the size is 0).
+    void draw_image(const Placed& p) {
+        const Instance& o = *p.object;
+        if (!images_ || !(o.is_a("ImageLabel") || o.is_a("ImageButton"))) return;
+        const uint32_t id = images_->find(get_or<std::string>(o, "Image", ""));
+        const Image* img = images_->get(id);
+        if (!img) return;
+        const float iw = float(img->width), ih = float(img->height);
+        const Vector2 off = get_or<Vector2>(o, "ImageRectOffset", {});
+        Vector2 sub = get_or<Vector2>(o, "ImageRectSize", {});
+        if (sub.x <= 0 || sub.y <= 0) sub = {iw, ih};
+        const Color3 c = get_or<Color3>(o, "ImageColor3", Color3{1, 1, 1});
+        const float opacity = 1 - std::clamp(number(o, "ImageTransparency", 0), 0.0f, 1.0f);
+        const Box box = p.rect;
+        // Source pixels (sx..sx+sw, sy..sy+sh) to uv.
+        auto quad = [&](const Box& dst, float sx, float sy, float sw, float sh, const Box& clip) {
+            add_image(id, dst, sx / iw, sy / ih, (sx + sw) / iw, (sy + sh) / ih, c, opacity, clip);
+        };
+        switch (enum_value(o, "ScaleType", 0)) {
+            case kScaleFit: {  // all of the image, as large as fits, centred
+                const float s = std::min(box.w / sub.x, box.h / sub.y);
+                const float w = sub.x * s, h = sub.y * s;
+                quad({box.x + (box.w - w) / 2, box.y + (box.h - h) / 2, w, h}, off.x, off.y, sub.x, sub.y, p.clip);
+                break;
+            }
+            case kScaleCrop: {  // fills the box, the middle of the image kept
+                const float s = std::max(box.w / sub.x, box.h / sub.y);
+                const float sw = box.w / s, sh = box.h / s;
+                quad(box, off.x + (sub.x - sw) / 2, off.y + (sub.y - sh) / 2, sw, sh, p.clip);
+                break;
+            }
+            case kScaleTile: {  // repeated at TileSize from the top left, cut at the box
+                const UDim2 tile = get_or<UDim2>(o, "TileSize", UDim2{{1, 0}, {1, 0}});
+                const float tw = resolve(tile.x, box.w), th = resolve(tile.y, box.h);
+                if (tw <= 0 || th <= 0) break;
+                const int nx = int(std::ceil(box.w / tw)), ny = int(std::ceil(box.h / th));
+                if (nx * ny > kMaxTiles) break;
+                const Box clip = intersect(p.clip, box);
+                for (int y = 0; y < ny; ++y)
+                    for (int x = 0; x < nx; ++x)
+                        quad({box.x + float(x) * tw, box.y + float(y) * th, tw, th}, off.x, off.y, sub.x, sub.y,
+                             clip);
+                break;
+            }
+            case kScaleSlice: {  // nine-slice: corners keep their size, edges and middle stretch
+                const Rect centre = get_or<Rect>(o, "SliceCenter", Rect{});
+                const float s = std::max(0.0f, number(o, "SliceScale", 1));
+                if (centre.max.x <= centre.min.x || centre.max.y <= centre.min.y) {
+                    quad(box, off.x, off.y, sub.x, sub.y, p.clip);  // no centre given: stretch
+                    break;
+                }
+                // Source and destination edges along each axis.
+                const float sxs[4] = {0, centre.min.x, centre.max.x, sub.x};
+                const float sys[4] = {0, centre.min.y, centre.max.y, sub.y};
+                const float dxs[4] = {box.x, box.x + centre.min.x * s, box.right() - (sub.x - centre.max.x) * s,
+                                      box.right()};
+                const float dys[4] = {box.y, box.y + centre.min.y * s, box.bottom() - (sub.y - centre.max.y) * s,
+                                      box.bottom()};
+                for (int y = 0; y < 3; ++y)
+                    for (int x = 0; x < 3; ++x)
+                        quad({dxs[x], dys[y], dxs[x + 1] - dxs[x], dys[y + 1] - dys[y]}, off.x + sxs[x],
+                             off.y + sys[y], sxs[x + 1] - sxs[x], sys[y + 1] - sys[y], p.clip);
+                break;
+            }
+            default:  // Stretch
+                quad(box, off.x, off.y, sub.x, sub.y, p.clip);
+        }
     }
 
     // TextLabels, TextButtons and TextBoxes draw their Text inside their
@@ -236,7 +327,8 @@ private:
     }
 
     GuiDrawList& out_;
-    TextEngine* text_;  // null: no text
+    TextEngine* text_;     // null: no text
+    ImageCache* images_;   // null: no images
     std::vector<Placed> placed_;
     std::vector<size_t> top_;  // the ScreenGui's own GuiObject children
 };
@@ -267,7 +359,7 @@ Box place(const UDim2& position, const UDim2& size, const Vector2& anchor, int32
     return b;
 }
 
-GuiDrawList build_gui(const Instance& root, Vector2 screen_size, TextEngine* text) {
+GuiDrawList build_gui(const Instance& root, Vector2 screen_size, TextEngine* text, ImageCache* images) {
     std::vector<const Instance*> screens;
     for (const auto& c : root.children())
         if (c->is_a("ScreenGui") && get_or<bool>(*c, "Enabled", true)) screens.push_back(c.get());
@@ -275,7 +367,7 @@ GuiDrawList build_gui(const Instance& root, Vector2 screen_size, TextEngine* tex
         return number(*a, "DisplayOrder", 0) < number(*b, "DisplayOrder", 0);
     });
     GuiDrawList out;
-    Builder builder(out, text);
+    Builder builder(out, text, images);
     for (const Instance* sg : screens) builder.screen_gui(*sg, screen_size);
     return out;
 }

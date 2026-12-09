@@ -170,6 +170,7 @@ private:
     float view_scale_ = 1;                   // output pixels per GUI pixel (display density)
     gui::GuiDrawList gui_;                  // this frame's on-screen interface
     gui::TextEngine gui_text_;              // its font and glyph atlas, kept between frames
+    gui::ImageCache gui_images_;            // its images, loaded once each
     bool show_grid_ = true;
     bool looking_ = false, panning_ = false;  // a right / middle drag started in the view
     std::string layout_path_;

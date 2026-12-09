@@ -7,6 +7,8 @@
 #include <SDL3/SDL.h>
 
 #include <cstdlib>
+#include <filesystem>
+#include <string>
 #include <vector>
 
 #include "check.hpp"
@@ -14,6 +16,7 @@
 #include "engine/core/instance.hpp"
 #include "engine/geometry/cframe_math.hpp"
 #include "engine/gui/gui_layout.hpp"
+#include "engine/gui/images.hpp"
 #include "engine/gui/text.hpp"
 #include "engine/modeling/solid_modeling.hpp"
 #include "engine/render/render_scene.hpp"
@@ -121,6 +124,7 @@ int main() {
     // Renders one workspace and reads the picture back as RGBA rows.
     const gui::GuiDrawList* gui_override = nullptr;  // an interface to draw over the scene
     const gui::GlyphAtlas* gui_atlas_override = nullptr;  // its letters
+    const gui::ImageCache* gui_images_override = nullptr;  // and images
     auto draw = [&](Instance& workspace) {
         // Through the same path as the editor: a render scene, culled to the camera.
         RenderScene scene;
@@ -138,6 +142,7 @@ int main() {
         frame.casters = &casters;
         frame.gui = gui_override;
         frame.gui_atlas = gui_atlas_override;
+        frame.gui_images = gui_images_override;
         frame.gui_scale = 2;
 
         SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(device);
@@ -319,16 +324,34 @@ int main() {
         label->set("TextSize", 24.0, Access::Engine);
         label->set("TextColor3", Color3{0, 0, 0}, Access::Engine);
         label->set_parent(sg.get());
+        // An image: a 2 x 2 orange picture stretched over 40 x 40.
+        const std::string picture = (std::filesystem::temp_directory_path() / "goblocks_render_image.ppm").string();
+        if (FILE* f = std::fopen(picture.c_str(), "wb")) {
+            std::fprintf(f, "P6\n2 2\n255\n");
+            for (int i = 0; i < 4; ++i) std::fwrite("\xff\x80\x00", 1, 3, f);
+            std::fclose(f);
+        }
+        auto image = Instance::create("ImageLabel", Access::Engine);
+        image->set("Position", UDim2{{0, 40}, {0, 140}}, Access::Engine);
+        image->set("Size", UDim2{{0, 40}, {0, 40}}, Access::Engine);
+        image->set("BackgroundTransparency", 1.0, Access::Engine);
+        image->set("Image", picture, Access::Engine);
+        image->set_parent(sg.get());
         // Half-size GUI pixels: every GUI pixel covers two output pixels.
         gui::TextEngine text;
         text.set_raster_scale(2);
-        const gui::GuiDrawList list = gui::build_gui(*starter, {kWidth / 2.0f, kHeight / 2.0f}, &text);
-        CHECK(list.quads.size() == 6 + 5 + 8);  // frame and border, child, label and border, 8 letters
+        gui::ImageCache images;
+        const gui::GuiDrawList list =
+            gui::build_gui(*starter, {kWidth / 2.0f, kHeight / 2.0f}, &text, &images);
+        // frame and border, child, label and border, 8 letters, the image
+        CHECK(list.quads.size() == 6 + 5 + 8 + 1);
         gui_override = &list;
         gui_atlas_override = &text.atlas();
+        gui_images_override = &images;
         rgba = draw(*ws);
         gui_override = nullptr;
         gui_atlas_override = nullptr;
+        gui_images_override = nullptr;
         const Pixel magenta = pixel(2 * 50, 2 * 70);
         std::fprintf(stderr, "gui frame %d %d %d\n", magenta.r, magenta.g, magenta.b);
         CHECK(magenta.r > 220 && magenta.b > 220 && magenta.g < 40);
@@ -348,6 +371,9 @@ int main() {
             }
         std::fprintf(stderr, "gui label: %d dark, %d white pixels\n", dark, white);
         CHECK(dark > 300 && white > dark);
+        const Pixel orange = pixel(2 * 60, 2 * 160);
+        std::fprintf(stderr, "gui image %d %d %d\n", orange.r, orange.g, orange.b);
+        CHECK(orange.r > 240 && orange.g > 100 && orange.g < 160 && orange.b < 30);
         if (const char* out = std::getenv("GOBLOCKS_GUI_OUT")) {
             if (FILE* f = std::fopen(out, "wb")) {
                 std::fprintf(f, "P6\n%d %d\n255\n", kWidth, kHeight);

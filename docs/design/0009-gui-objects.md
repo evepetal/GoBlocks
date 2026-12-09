@@ -1,6 +1,6 @@
 # 0009: GUI objects drawn by GoBlocks
 
-- **Status:** Accepted (steps 1 and 2 done; 3 and 4 to come)
+- **Status:** Accepted (steps 1 to 3 done; 4 to come)
 - **Module:** `engine/gui` (new), drawn through `engine/render`, shown by `editor`
 - **Pull request:** the one that adds this note (step 1); later steps each get their own
 
@@ -22,9 +22,8 @@ keep the values already in `api/classes.gbapi`.
 
 ## How it fits
 
-- **Uses:** `engine/core` (instances and values), and from step 2
-  stb_truetype (one header) with the built-in font; images add stb_image
-  (step 3).
+- **Uses:** `engine/core` (instances and values), stb_truetype with the
+  built-in font (step 2) and stb_image (step 3), one header each.
 - **Used by:** `engine/render` (draws the list) and `editor` (picks the
   root and the screen size each frame).
 - **Public interface:** `engine/gui/gui_layout.hpp`:
@@ -87,7 +86,7 @@ while playing, otherwise `StarterGui` when `ShowDevelopmentGui` is on.
 2. Text (`text.hpp/.cpp`, done): stb_truetype and one built-in OFL font
    (Source Sans 3 Regular, which matches the look of Roblox's long-time
    default `SourceSans` and is not Roblox's own work), both fetched at
-   configure time by `cmake/Text.cmake` and checked by SHA-256; letters
+   configure time by `cmake/GuiDependencies.cmake` and checked by SHA-256; letters
    rasterised on demand into one 1024-pixel 8-bit atlas, at output pixels
    so they stay sharp on high-density screens. `TextSize`, `TextColor3`,
    `TextTransparency`, both alignments, `TextWrapped` (at spaces),
@@ -97,10 +96,19 @@ while playing, otherwise `StarterGui` when `ShowDevelopmentGui` is on.
    Not yet: `Font`/`FontFace` (one font for all), `RichText` tags (shown
    as typed), `TextStrokeColor3`/`TextStrokeTransparency`,
    `MaxVisibleGraphemes`, right-to-left and complex scripts (no shaping).
-3. Images: stb_image, `Image` from a local file path or `rbxasset://`
-   (mapped to a local content folder; `rbxassetid://` ids are online and
-   draw nothing), `ImageColor3`, `ImageTransparency`, `ScaleType`
-   (Stretch, Fit, Crop, Tile, Slice), `ImageRectOffset` / `ImageRectSize`.
+3. Images (`images.hpp/.cpp`, done): stb_image loads the file an
+   `Image` names, once, into an `ImageCache` the editor keeps; the
+   renderer uploads each image once as its own texture and draws runs of
+   quads per texture, in list order. Only files on this computer load (a
+   path, or `file://`); `rbxassetid://` and web ids are online and
+   `rbxasset://` names Roblox's own install, so those draw nothing
+   (flagged for a later local content folder). Larger than 4096 pixels a
+   side is refused. `ImageColor3`, `ImageTransparency`, `ScaleType`
+   (Stretch, Fit, Crop, Tile, Slice with `SliceCenter` and `SliceScale`),
+   `ImageRectOffset` / `ImageRectSize`. Tiles are separate quads (capped
+   at 4096), so tiling needs no repeating sampler and works with
+   `ImageRect*`. Not yet: `HoverImage` / `PressedImage` (need input,
+   step 4), `IsLoaded`, `ResampleMode`.
 4. Writing `AbsolutePosition`, `AbsoluteSize`, `AbsoluteCanvasSize` and
    `AbsoluteWindowSize` back for scripts, mouse-wheel scrolling, and
    `UICorner` / `UIStroke`.

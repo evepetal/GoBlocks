@@ -50,7 +50,7 @@ library manifold  manifold/
 library nanosvg   nanosvg.h nanosvgrast.h
 library lz4       lz4.h lz4hc.h
 library zstd      zstd.h
-library stb       stb_truetype.h
+library stb       stb_truetype.h stb_image.h
 
 module engine/core
   about The object model: values, reflection, instances, signals, attributes.
@@ -108,7 +108,7 @@ module engine/gui
   about The on-screen interface: lays out ScreenGuis into rectangles and text to draw.
   uses engine/core
   libraries stb
-  public gui_layout.hpp text.hpp
+  public gui_layout.hpp text.hpp images.hpp
   tests gui
 
 module engine/formats

@@ -4,6 +4,7 @@
 // ScrollingFrame canvases and bars.
 #include <algorithm>
 #include <cstdio>
+#include <filesystem>
 #include <utility>
 #include <memory>
 #include <string>
@@ -11,6 +12,7 @@
 #include "check.hpp"
 #include "engine/core/instance.hpp"
 #include "engine/gui/gui_layout.hpp"
+#include "engine/gui/images.hpp"
 #include "engine/gui/text.hpp"
 
 using namespace goblocks;
@@ -302,9 +304,91 @@ void test_labels_in_layout() {
     CHECK(text.atlas().version > 1);  // letters were rasterised into the atlas
 }
 
+// Writes a w x h binary PPM (which stb_image reads) of one colour and
+// returns its path.
+std::string write_ppm(const char* name, int w, int h, unsigned char r, unsigned char g, unsigned char b) {
+    const std::string path = (std::filesystem::temp_directory_path() / name).string();
+    if (FILE* f = std::fopen(path.c_str(), "wb")) {
+        std::fprintf(f, "P6\n%d %d\n255\n", w, h);
+        for (int i = 0; i < w * h; ++i) {
+            const unsigned char px[3] = {r, g, b};
+            std::fwrite(px, 1, 3, f);
+        }
+        std::fclose(f);
+    }
+    return path;
+}
+
+std::vector<const GuiQuad*> image_quads(const GuiDrawList& list) {
+    std::vector<const GuiQuad*> out;
+    for (const GuiQuad& q : list.quads)
+        if (q.image) out.push_back(&q);
+    return out;
+}
+
+void test_image_cache() {
+    CHECK(local_path("") == "");
+    CHECK(local_path("rbxassetid://12345") == "");
+    CHECK(local_path("rbxasset://textures/face.png") == "");
+    CHECK(local_path("https://example.com/a.png") == "");
+    CHECK(local_path("file:///tmp/a.png") == "/tmp/a.png");
+    CHECK(local_path("pictures/a.png") == "pictures/a.png");
+    ImageCache cache;
+    CHECK(cache.find("rbxassetid://1") == 0);
+    CHECK(cache.find("/no/such/file.png") == 0);
+    const std::string path = write_ppm("goblocks_test_image.ppm", 4, 2, 255, 0, 0);
+    const uint32_t id = cache.find(path);
+    CHECK(id == 1 && cache.find(path) == id && cache.find("file://" + path) == 2);
+    const Image* img = cache.get(id);
+    CHECK(img && img->width == 4 && img->height == 2 && img->rgba.size() == 32 && img->rgba[0] == 255);
+    CHECK(cache.get(0) == nullptr && cache.get(99) == nullptr);
+}
+
+// Each ScaleType through build_gui, with a 40 x 20 image in a 100 x 100 box.
+void test_image_scale_types() {
+    Place p;
+    ImageCache cache;
+    Instance* label = frame(p.gui, px(0, 0), px(100, 100), 0.1f, "ImageLabel");
+    label->set("Image", write_ppm("goblocks_test_wide.ppm", 40, 20, 0, 0, 255), Access::Engine);
+    auto scale = [&](int type) {
+        label->set("ScaleType", EnumValue{"ScaleType", type}, Access::Engine);
+        return build_gui(*p.starter, kScreen, nullptr, &cache);
+    };
+    GuiDrawList list = scale(0);  // Stretch: the whole image over the whole box
+    auto q = image_quads(list);
+    CHECK(q.size() == 1 && same(q[0]->rect, {0, 0, 100, 100}) && q[0]->u0 == 0 && q[0]->u1 == 1);
+    CHECK(order_of(list, 0.1f) == 0);  // over its background
+    list = scale(3);  // Fit: 100 x 50, centred
+    q = image_quads(list);
+    CHECK(q.size() == 1 && same(q[0]->rect, {0, 25, 100, 50}));
+    list = scale(4);  // Crop: the box, the middle half of the image across
+    q = image_quads(list);
+    CHECK(q.size() == 1 && same(q[0]->rect, {0, 0, 100, 100}));
+    CHECK(q.size() == 1 && std::fabs(q[0]->u0 - 0.25f) < 1e-4f && std::fabs(q[0]->u1 - 0.75f) < 1e-4f);
+    label->set("TileSize", UDim2{{0, 30}, {0, 50}}, Access::Engine);
+    list = scale(2);  // Tile: 4 x 2 tiles, cut at the box
+    q = image_quads(list);
+    CHECK(q.size() == 8 && same(q[0]->clip, {0, 0, 100, 100}));
+    label->set("SliceCenter", Rect{{10, 5}, {30, 15}}, Access::Engine);
+    list = scale(1);  // Slice: nine pieces, corners 10 x 5 at SliceScale 1
+    q = image_quads(list);
+    CHECK(q.size() == 9 && same(q[0]->rect, {0, 0, 10, 5}) && same(q[8]->rect, {90, 95, 10, 5}));
+    // ImageRectSize picks part of the file.
+    label->set("ImageRectOffset", Vector2{20, 0}, Access::Engine);
+    label->set("ImageRectSize", Vector2{20, 20}, Access::Engine);
+    list = scale(0);
+    q = image_quads(list);
+    CHECK(q.size() == 1 && std::fabs(q[0]->u0 - 0.5f) < 1e-4f && std::fabs(q[0]->u1 - 1) < 1e-4f);
+    // An online id draws nothing (the background stays).
+    label->set("Image", std::string("rbxassetid://1"), Access::Engine);
+    CHECK(image_quads(build_gui(*p.starter, kScreen, nullptr, &cache)).empty());
+}
+
 }  // namespace
 
 int main() {
+    test_image_cache();
+    test_image_scale_types();
     test_utf8();
     test_measure_and_wrap();
     test_text_alignment_scaling_and_truncation();

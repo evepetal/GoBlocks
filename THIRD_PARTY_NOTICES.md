@@ -5,7 +5,7 @@ its own licence, reproduced in full here and installed with every build
 (in the Flatpak at /app/share/licenses/io.github.evepetal.GoBlocks/).
 
 When a library is added (planned:
-stb_image, miniaudio), add a
+miniaudio), add a
 section for it with its name, version, source URL and full licence text in
 the same change.
 
@@ -469,9 +469,9 @@ Permission to use, copy, modify, and distribute this software is freely
 granted, provided that this notice is preserved.
 ```
 
-## stb_truetype
+## stb_truetype and stb_image
 
-stb_truetype v1.28 (commit 6b5799bae8a1fe3792691ef4b72ae26434c3e799), https://github.com/nothings/stb, by Sean Barrett. Offered under the MIT licence or as public domain; GoBlocks uses it under the MIT licence. It is compiled into the goblocks program (engine/gui/text.cpp) to draw interface text.
+stb_truetype v1.28 and stb_image v2.34 (commit 6b5799bae8a1fe3792691ef4b72ae26434c3e799), https://github.com/nothings/stb, by Sean Barrett and contributors. Offered under the MIT licence or as public domain; GoBlocks uses them under the MIT licence. They are compiled into the goblocks program (engine/gui/text.cpp draws interface text, engine/gui/images.cpp loads interface images).
 
 ```
 ALTERNATIVE A - MIT License

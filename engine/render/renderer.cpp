@@ -117,14 +117,16 @@ struct GuiInstance {
     float rect[4];   // x, y, width, height in GUI pixels
     float color[4];  // sRGB, a = opacity
     float clip[4];   // x0, y0, x1, y1 in GUI pixels
-    float uv[4];     // atlas u0, v0, u1, v1 for letters; u0 = -1 for filled rectangles
+    float uv[4];     // texture u0, v0, u1, v1 for letters and images
+    float kind[4];   // x: 0 filled, 1 letter, 2 image
 };
 
 GuiInstance make_gui_instance(const gui::GuiQuad& q) {
     return {{q.rect.x, q.rect.y, q.rect.w, q.rect.h},
             {q.r, q.g, q.b, q.a},
             {q.clip.x, q.clip.y, q.clip.right(), q.clip.bottom()},
-            {q.textured ? q.u0 : -1, q.v0, q.u1, q.v1}};
+            {q.u0, q.v0, q.u1, q.v1},
+            {q.image ? 2.0f : q.textured ? 1.0f : 0.0f, 0, 0, 0}};
 }
 
 // Uniform blocks, laid out as std140 in the shaders (vec4s and a mat4 only,
@@ -342,13 +344,13 @@ bool Renderer::init(SDL_GPUDevice* device, std::string* error) {
         gui_buffer.slot = 0;
         gui_buffer.pitch = sizeof(GuiInstance);
         gui_buffer.input_rate = SDL_GPU_VERTEXINPUTRATE_INSTANCE;
-        SDL_GPUVertexAttribute gui_attrs[4]{};
-        for (Uint32 i = 0; i < 4; ++i) gui_attrs[i] = {i, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, i * 16};
+        SDL_GPUVertexAttribute gui_attrs[5]{};
+        for (Uint32 i = 0; i < 5; ++i) gui_attrs[i] = {i, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, i * 16};
         SDL_GPUGraphicsPipelineCreateInfo gui = base_info(gui_vs, gui_fs, &blend_target);
         gui.vertex_input_state.vertex_buffer_descriptions = &gui_buffer;
         gui.vertex_input_state.num_vertex_buffers = 1;
         gui.vertex_input_state.vertex_attributes = gui_attrs;
-        gui.vertex_input_state.num_vertex_attributes = 4;
+        gui.vertex_input_state.num_vertex_attributes = 5;
         gui_pipeline_ = SDL_CreateGPUGraphicsPipeline(device, &gui);
     }
     for (SDL_GPUShader* s :
@@ -567,6 +569,8 @@ void Renderer::release() {
     if (shadow_sampler_) SDL_ReleaseGPUSampler(device_, shadow_sampler_), shadow_sampler_ = nullptr;
     if (glyph_atlas_) SDL_ReleaseGPUTexture(device_, glyph_atlas_), glyph_atlas_ = nullptr;
     if (glyph_sampler_) SDL_ReleaseGPUSampler(device_, glyph_sampler_), glyph_sampler_ = nullptr;
+    for (auto& [id, t] : gui_images_) SDL_ReleaseGPUTexture(device_, t);
+    gui_images_.clear();
     glyph_version_ = 0;
     for (SDL_GPUBuffer** b : {&mesh_vertices_, &mesh_indices_, &instances_, &bones_, &gui_instances_})
         if (*b) SDL_ReleaseGPUBuffer(device_, *b), *b = nullptr;
@@ -878,6 +882,44 @@ SDL_GPUTexture* Renderer::render(SDL_GPUCommandBuffer* cmd, int width, int heigh
                 }
                 if (up) SDL_ReleaseGPUTransferBuffer(device_, up);  // freed once the copy is done
             }
+            // Images seen for the first time.
+            for (size_t i = 0; i < gui_count && frame.gui_images; ++i) {
+                const uint32_t id = frame.gui->quads[i].image;
+                if (!id || gui_images_.count(id)) continue;
+                const gui::Image* img = frame.gui_images->get(id);
+                SDL_GPUTexture* t = nullptr;
+                if (img) {
+                    SDL_GPUTextureCreateInfo ti{};
+                    ti.type = SDL_GPU_TEXTURETYPE_2D;
+                    ti.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+                    ti.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
+                    ti.width = Uint32(img->width);
+                    ti.height = Uint32(img->height);
+                    ti.layer_count_or_depth = 1;
+                    ti.num_levels = 1;
+                    t = SDL_CreateGPUTexture(device_, &ti);
+                    const Uint32 bytes = Uint32(img->rgba.size());
+                    SDL_GPUTransferBufferCreateInfo tb{SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, bytes, 0};
+                    SDL_GPUTransferBuffer* up = t ? SDL_CreateGPUTransferBuffer(device_, &tb) : nullptr;
+                    void* p = up ? SDL_MapGPUTransferBuffer(device_, up, false) : nullptr;
+                    if (p) {
+                        std::memcpy(p, img->rgba.data(), bytes);
+                        SDL_UnmapGPUTransferBuffer(device_, up);
+                        SDL_GPUTextureTransferInfo from{up, 0, 0, 0};
+                        SDL_GPUTextureRegion to{};
+                        to.texture = t;
+                        to.w = ti.width;
+                        to.h = ti.height;
+                        to.d = 1;
+                        SDL_UploadToGPUTexture(copy, &from, &to, false);
+                    } else if (t) {  // out of memory: no texture, tried again next frame
+                        SDL_ReleaseGPUTexture(device_, t);
+                        t = nullptr;
+                    }
+                    if (up) SDL_ReleaseGPUTransferBuffer(device_, up);
+                }
+                if (t) gui_images_[id] = t;
+            }
             SDL_EndGPUCopyPass(copy);
         }
     }
@@ -1016,11 +1058,27 @@ SDL_GPUTexture* Renderer::render(SDL_GPUCommandBuffer* cmd, int width, int heigh
         const Vec4 screen{float(width) / scale, float(height) / scale, 0, 0};
         SDL_BindGPUGraphicsPipeline(pass, gui_pipeline_);
         SDL_PushGPUVertexUniformData(cmd, 0, &screen, sizeof screen);
-        const SDL_GPUTextureSamplerBinding glyphs{glyph_atlas_, glyph_sampler_};
-        SDL_BindGPUFragmentSamplers(pass, 0, &glyphs, 1);
         SDL_GPUBufferBinding gb{gui_instances_, 0};
         SDL_BindGPUVertexBuffers(pass, 0, &gb, 1);
-        SDL_DrawGPUPrimitives(pass, 6, Uint32(gui_count), 0, 0);
+        // One draw per run of quads that read the same texture: the glyph
+        // atlas for fills and letters, or one image. Runs keep list order.
+        auto texture_of = [&](size_t i) {
+            const uint32_t id = frame.gui->quads[i].image;
+            if (!id) return glyph_atlas_;
+            auto it = gui_images_.find(id);
+            return it == gui_images_.end() ? static_cast<SDL_GPUTexture*>(nullptr) : it->second;
+        };
+        for (size_t first = 0; first < gui_count;) {
+            SDL_GPUTexture* t = texture_of(first);
+            size_t last = first + 1;
+            while (last < gui_count && texture_of(last) == t) ++last;
+            if (t) {  // an image that failed to upload is skipped
+                const SDL_GPUTextureSamplerBinding b{t, glyph_sampler_};
+                SDL_BindGPUFragmentSamplers(pass, 0, &b, 1);
+                SDL_DrawGPUPrimitives(pass, 6, Uint32(last - first), 0, Uint32(first));
+            }
+            first = last;
+        }
     }
     SDL_EndGPURenderPass(pass);
     return color_;

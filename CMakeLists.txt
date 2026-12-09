@@ -126,8 +126,8 @@ endforeach()
 add_subdirectory(engine/characters)
 
 # The on-screen interface (ScreenGuis), with its text rasteriser and font.
-# See engine/gui/CMakeLists.txt and cmake/Text.cmake.
-include(cmake/Text.cmake)
+# See engine/gui/CMakeLists.txt and cmake/GuiDependencies.cmake.
+include(cmake/GuiDependencies.cmake)
 add_subdirectory(engine/gui)
 
 # Reading and writing place and model files (native formats, Roblox import).

@@ -1,11 +1,12 @@
-# What engine/gui needs to draw text: the stb_truetype glyph rasteriser and
-# one font, Source Sans 3 Regular. Both are single files, downloaded at
-# configure time from pinned commits and checked against their SHA-256, so
-# a changed upstream file stops the build instead of slipping in. Both are
-# listed with their licences in THIRD_PARTY_NOTICES.md.
+# What engine/gui needs to draw text and images: the stb_truetype glyph
+# rasteriser, the stb_image image loader, and one font, Source Sans 3
+# Regular. Each is a single file, downloaded at configure time from a
+# pinned commit and checked against its SHA-256, so a changed upstream file
+# stops the build instead of slipping in. All are listed with their
+# licences in THIRD_PARTY_NOTICES.md.
 #
 # Not part of the prebuilt dependency bundle: there is nothing to compile
-# ahead of time (a header and a font file).
+# ahead of time (two headers and a font file).
 #
 # The font is turned into a C++ array (gui_font_data.cpp in the build
 # folder) so the program needs no font file at run time, the same way the
@@ -13,11 +14,15 @@
 
 set(GOBLOCKS_TEXT_DIR ${CMAKE_BINARY_DIR}/third_party/text)
 
-# stb_truetype v1.28, https://github.com/nothings/stb (MIT or public domain).
+# stb_truetype v1.28 and stb_image v2.34, https://github.com/nothings/stb
+# (MIT or public domain).
 set(GOBLOCKS_STB_COMMIT 6b5799bae8a1fe3792691ef4b72ae26434c3e799)
 file(DOWNLOAD https://raw.githubusercontent.com/nothings/stb/${GOBLOCKS_STB_COMMIT}/stb_truetype.h
      ${GOBLOCKS_TEXT_DIR}/stb/stb_truetype.h
      EXPECTED_HASH SHA256=428cfe93520f2aed5e413a220b0db5bba5b17e2ebe5a64e4a8efa9eeeb67ec5f)
+file(DOWNLOAD https://raw.githubusercontent.com/nothings/stb/${GOBLOCKS_STB_COMMIT}/stb_image.h
+     ${GOBLOCKS_TEXT_DIR}/stb/stb_image.h
+     EXPECTED_HASH SHA256=dfc2aadda6295f67f677587773f25e5bf8c8ad427ed0db7c518525c91e72e020)
 
 # Source Sans 3 release 3.052R, https://github.com/adobe-fonts/source-sans
 # (SIL Open Font License 1.1). Used unmodified, so it keeps its name.
@@ -36,7 +41,7 @@ if(NOT EXISTS ${GOBLOCKS_FONT_CPP} OR ${GOBLOCKS_TEXT_DIR}/SourceSans3-Regular.t
     math(EXPR font_size "${font_hex_length} / 2")
     string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," font_bytes "${font_hex}")
     file(WRITE ${GOBLOCKS_FONT_CPP}
-         "// Made by cmake/Text.cmake from SourceSans3-Regular.ttf (Source Sans 3 ${GOBLOCKS_FONT_TAG}, OFL 1.1).\n"
+         "// Made by cmake/GuiDependencies.cmake from SourceSans3-Regular.ttf (Source Sans 3 ${GOBLOCKS_FONT_TAG}, OFL 1.1).\n"
          "#include <cstddef>\n"
          "namespace goblocks::gui {\n"
          "extern const unsigned char kFontData[] = {${font_bytes}};\n"

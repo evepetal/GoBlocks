@@ -2,7 +2,7 @@
 // Text of TextLabels, TextButtons and TextBoxes, and the glyph atlas the
 // renderer draws the letters from.
 //
-// One built-in font, Source Sans 3 Regular (cmake/Text.cmake), drawn with
+// One built-in font, Source Sans 3 Regular (cmake/GuiDependencies.cmake), drawn with
 // stb_truetype. Font and FontFace are not read yet: every object uses it.
 // Rules: docs/design/0009-gui-objects.md, step 2.
 #pragma once

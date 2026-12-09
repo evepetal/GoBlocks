@@ -1,11 +1,12 @@
 # On-screen interface: lays out ScreenGuis and their GuiObjects into
 # rectangles and glyphs for engine/render to draw. On top of engine/core,
 # with stb_truetype (header only) and the built-in font from
-# cmake/Text.cmake.
+# cmake/GuiDependencies.cmake.
 
 add_library(goblocks_gui STATIC
     gui_layout.cpp
     text.cpp
+    images.cpp
     ${GOBLOCKS_FONT_CPP})
 target_link_libraries(goblocks_gui PUBLIC goblocks_core)
 target_include_directories(goblocks_gui SYSTEM PRIVATE ${GOBLOCKS_TEXT_DIR}/stb)
