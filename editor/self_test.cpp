@@ -88,6 +88,30 @@ int Editor::run_self_test() {
     undo();
     check(extra && extra->parent() == ws, "undo camera delete");
 
+    // Explorer drag and drop: what a drop would move.
+    {
+        Instance* model = add_instance("Model", ws, false);
+        Instance* inner = add_instance("Part", model, false);
+        Instance* other = add_instance("Part", ws, false);
+        // Dragging an unselected row moves just that row.
+        selection_.clear();
+        check(drag_movers(other, model) == std::vector<Instance*>{other}, "drag moves the dragged row");
+        // A model cannot go inside itself or its own child; nothing moves for a row already there.
+        check(drag_movers(model, inner).empty(), "drag refuses to nest an object inside itself");
+        check(drag_movers(inner, model).empty(), "drag skips a row already under the target");
+        check(drag_movers(service("Lighting"), ws).empty(), "services cannot be dragged");
+        // Dragging a selected row moves the whole selection, but a child
+        // travels with its selected parent instead of moving on its own.
+        selection_ = {model, inner, other};
+        Instance* target = service("ReplicatedStorage");
+        check(drag_movers(other, target) == std::vector<Instance*>{model, other}, "drag moves the selection once");
+        selection_.clear();
+        model->set_parent(nullptr);
+        other->set_parent(nullptr);
+        checkpoint("Test cleanup");  // the scratch objects were never a step of their own
+        frame();
+    }
+
     // Solid modelling: two overlapping parts become one union, which
     // separates back into two parts; each is one undo step.
     {

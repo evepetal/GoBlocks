@@ -39,3 +39,4 @@ write a new note and set the old one's status to `Replaced by NNNN`.
 | [0002: Lazy union rebuild](0002-lazy-union-rebuild.md) | Done |
 | [0003: Physics sleep](0003-physics-sleep.md) | Done |
 | [0005: Blocky and Jointed rig presets](0005-rig-presets.md) | Done |
+| [0006 Explorer selection and drag](0006-explorer-selection-and-drag.md) | Done |

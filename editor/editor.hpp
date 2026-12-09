@@ -88,6 +88,7 @@ private:
     void draw_ribbon();
     void draw_explorer();
     void draw_explorer_node(Instance* inst);
+    std::vector<Instance*> drag_movers(Instance* dragged, Instance* target) const;
     void draw_properties();
     void draw_toolbox();
     void draw_output();
@@ -239,6 +240,13 @@ private:
     int log_filter_ = 0;
     char log_search_[128] = "";
     char explorer_search_[128] = "";
+    // Explorer state (explorer.cpp). These pointers are only compared, never
+    // followed, except explorer_reveal_ which is set and used within one frame.
+    std::vector<Instance*> explorer_rows_;            // rows drawn this frame, top to bottom
+    std::vector<Instance*> explorer_seen_selection_;  // selection_ as the Explorer last saw it
+    Instance* explorer_anchor_ = nullptr;             // last plain click: where Shift-click ranges start
+    Instance* explorer_range_to_ = nullptr;           // Shift-clicked this frame
+    Instance* explorer_reveal_ = nullptr;             // row to open the tree to and scroll into view
     char properties_search_[128] = "";
     char toolbox_search_[128] = "";
     char command_[512] = "";
