@@ -154,12 +154,14 @@ def unlisted_code_folders(modules):
     return problems
 
 
-def check_file(path, owner, uses, allowed_libraries, modules, libraries, problems):
+def check_file(path, owner, uses, allowed_libraries, modules, libraries, problems, see_private=(), own_public=None):
     """Check every #include in one file.
 
     owner is the module the file belongs to (its own includes are always
     fine), uses the modules it may include, allowed_libraries the
-    third-party libraries it may include."""
+    third-party libraries it may include, see_private the modules whose
+    private headers it may include anyway (a module's own unit tests),
+    own_public the owner's public headers when path is one of them."""
     with open(os.path.join(ROOT, path), encoding="utf-8", errors="replace") as f:
         for number, line in enumerate(f, start=1):
             match = INCLUDE.match(line)
@@ -184,13 +186,22 @@ def check_file(path, owner, uses, allowed_libraries, modules, libraries, problem
                 if target is None:
                     continue  # generated or third-party header, not GoBlocks source
             other = module_of(target, modules)
+            if other is not None and other == owner and own_public is not None:
+                # A public header that includes a private one makes that
+                # one part of the interface too, so every user of the
+                # module would rebuild when it changes.
+                name = target[len(other) + 1:]
+                if name not in own_public:
+                    problems.append(f"{where}: public header includes {target}, which is private to {owner}. "
+                                    f"Add it to the module's 'public' line, or move what is needed into the .cpp file.")
+                continue
             if other is None or other == owner:
                 continue
             if other not in uses:
                 problems.append(f"{where}: {owner} may not include {target} from {other}. "
                                 f"Allowed: {', '.join(uses) or 'nothing'}. If this dependency "
                                 f"is right, add it to the 'uses' line in modules.txt and say why in the PR.")
-            elif modules[other].public is not None:
+            elif modules[other].public is not None and other not in see_private:
                 name = target[len(other) + 1:]
                 if name not in modules[other].public:
                     problems.append(f"{where}: {target} is private to {other}. "
@@ -211,7 +222,9 @@ def check():
             if module_of(path, modules) != module.folder:
                 continue  # belongs to a more specific module, checked there
             checked += 1
-            check_file(path, module.folder, module.uses, module.libraries, modules, libraries, problems)
+            is_public = module.public is not None and path[len(module.folder) + 1:] in module.public
+            check_file(path, module.folder, module.uses, module.libraries, modules, libraries, problems,
+                       own_public=module.public if is_public else None)
 
     # A test listed under a module is skipped when that module is untouched,
     # so it must not reach code outside what the module itself can reach.
@@ -232,7 +245,8 @@ def check():
             allowed_libraries.update(module.libraries)
         checked += 1
         check_file(path, f"test '{test}' (listed under {', '.join(m.folder for m in listed_under)})",
-                   sorted(reach), sorted(allowed_libraries), modules, libraries, problems)
+                   sorted(reach), sorted(allowed_libraries), modules, libraries, problems,
+                   see_private=[m.folder for m in listed_under])
 
     for line in warnings + problems:
         print(line)

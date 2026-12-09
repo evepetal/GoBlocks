@@ -12,6 +12,12 @@ running them, and the Studio services they use.
   plugin in its own VM; `plugin_api.cpp` and `services_api.cpp` are what
   scripts see.
 
+Its interface is `plugin_host.hpp`, `plugin.hpp`, `plugin_mouse.hpp`,
+`selection.hpp`, `change_history.hpp`, `settings.hpp` and
+`luau/luau_runner.hpp`: the only headers other modules may
+include (the `public` line in `modules.txt`). Everything else here is
+private and can change freely.
+
 Nothing here draws UI or touches the network. The editor reads
 `PluginHost::plugins()` to draw toolbars and calls `press()` and
 `trigger()`. See the Plugins section of ARCHITECTURE.md.

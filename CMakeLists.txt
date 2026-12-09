@@ -231,7 +231,7 @@ add_subdirectory(editor/tools)
 
 if(GOBLOCKS_BUILD_EDITOR)
     add_library(goblocks_editor STATIC
-        editor/editor.cpp editor/actions.cpp editor/toolbar.cpp editor/style.cpp editor/icons.cpp
+        editor/editor.cpp editor/editor_main.cpp editor/actions.cpp editor/toolbar.cpp editor/style.cpp editor/icons.cpp
         editor/explorer.cpp editor/properties.cpp editor/toolbox.cpp editor/output.cpp editor/profiler.cpp editor/viewport.cpp
         editor/transform_tools.cpp editor/tools/overlay_imgui.cpp
         editor/self_test.cpp editor/files.cpp editor/modeling.cpp editor/play.cpp editor/plugins.cpp editor/plugin_input.cpp)

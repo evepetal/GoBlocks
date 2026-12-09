@@ -17,6 +17,11 @@ task scheduler, the instance API, the globals and the data types
 
 ## Rules
 
+- Its interface is `script_vm.hpp`, `scheduler.hpp` and `script_runner.hpp`, plus the
+  headers plugins need to expose their own objects to Luau the same way
+  scripts see them: `bindings.hpp`, `luau_util.hpp`, `signals.hpp`,
+  `tags.hpp`, `types/types.hpp`. These are the only headers other modules may include (the
+  `public` line in `modules.txt`). Everything else here is private.
 - Uses `engine/core` and Luau (`modules.txt`).
 - One thread only: a `ScriptVM` lives on the engine's main loop. The
   editor creates one when Play starts and drops it when Play stops, so no

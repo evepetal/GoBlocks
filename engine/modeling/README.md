@@ -17,6 +17,7 @@ editor can wrap the whole change in one undo step.
 
 ## Rules
 
+- Its interface is `solid_modeling.hpp` and `operation_data.hpp`: the only headers other modules may include (the `public` line in `modules.txt`). Everything else here is private and can change freely.
 - Uses `engine/core` and `engine/geometry` (`modules.txt`). It does not
   include Manifold itself; `engine/geometry/solid.hpp` hides it.
 - Tests: `tests/test_solid_modeling.cpp`.

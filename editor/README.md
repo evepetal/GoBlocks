@@ -14,6 +14,7 @@ find its `actions.cpp` call.
 
 ## Rules
 
+- Its interface is `editor_main.hpp` (`run_editor` and `run_editor_self_test`): the only header other modules may include (the `public` line in `modules.txt`). Everything else here is private and can change freely.
 - May use every engine module, plus SDL3, Dear ImGui and NanoSVG
   (`modules.txt`). No engine module may include anything from here.
 - Looks: colours and spacing live in `style.hpp/.cpp`; icons are Lucide,

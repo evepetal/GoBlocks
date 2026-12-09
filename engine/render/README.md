@@ -19,6 +19,7 @@ panel (`editor/viewport.cpp`) feeds it input and shows what it draws.
 
 ## Rules
 
+- Its interface is `scene.hpp`, `renderer.hpp`, `camera.hpp`, `render_math.hpp`, `render_scene.hpp`, `frustum.hpp` and `shadows.hpp`: the only headers other modules may include (the `public` line in `modules.txt`). Everything else here is private and can change freely.
 - Uses `engine/core`, `engine/geometry` (part shape meshes) and
   `engine/modeling` (union meshes), plus SDL3 in `renderer.*` only
   (`modules.txt`). Everything but `renderer.*` runs without a GPU.

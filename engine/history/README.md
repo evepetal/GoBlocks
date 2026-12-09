@@ -12,6 +12,7 @@ Plugins reach it as ChangeHistoryService.
 
 ## Rules
 
+- Its interface is `history.hpp`: the only headers other modules may include (the `public` line in `modules.txt`). Everything else here is private and can change freely.
 - Uses `engine/core` only (`modules.txt`).
 - Tests: `tests/test_history.cpp`.
 - What is and is not recorded, and why, is in `ARCHITECTURE.md` under

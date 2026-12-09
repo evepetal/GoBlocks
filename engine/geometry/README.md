@@ -13,6 +13,7 @@ the same before and after it is unioned.
 
 ## Rules
 
+- Its interface is `mesh.hpp`, `primitives.hpp`, `solid.hpp`, `cframe_math.hpp`: the only headers other modules may include (the `public` line in `modules.txt`). Everything else here is private and can change freely.
 - Uses `engine/core` (only `value.hpp`, for the CFrame and Vector3 types)
   and Manifold (`modules.txt`).
 - Only `solid.cpp` includes Manifold. `solid.hpp` hides it, so the library

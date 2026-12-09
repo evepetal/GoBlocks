@@ -19,6 +19,7 @@ the code together.
 
 ## Rules
 
+- Its interface is `files.hpp`, `document.hpp`, `format_error.hpp`: the only headers other modules may include (the `public` line in `modules.txt`). Everything else here is private and can change freely.
 - Uses `engine/core` only (`modules.txt`). The editor and the plugin host
   reach files through `files.hpp`.
 - Tests: `tests/test_formats.cpp`, with sample files in `tests/data/`.

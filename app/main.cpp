@@ -10,7 +10,7 @@
 #include "engine/formats/files.hpp"
 #include "engine/formats/format_error.hpp"
 #ifdef GOBLOCKS_HAS_EDITOR
-#include "editor/editor.hpp"
+#include "editor/editor_main.hpp"
 #endif
 
 #ifndef GOBLOCKS_VERSION
@@ -110,7 +110,7 @@ static int convert_file(const char* in, const char* out) {
 int main(int argc, char** argv) {
     if (argc < 2) {
 #ifdef GOBLOCKS_HAS_EDITOR
-        return goblocks::editor::Editor().run();
+        return goblocks::editor::run_editor();
 #else
         usage();
         return 0;
@@ -120,7 +120,7 @@ int main(int argc, char** argv) {
 #ifdef GOBLOCKS_HAS_EDITOR
     // `goblocks place.gbpx` opens a file in the editor (the desktop file
     // passes files this way).
-    if (!a.starts_with("-")) return goblocks::editor::Editor().run(argv[1]);
+    if (!a.starts_with("-")) return goblocks::editor::run_editor(argv[1]);
 #endif
     try {
         if (a == "--help" || a == "-h") { usage(); return 0; }
@@ -132,7 +132,7 @@ int main(int argc, char** argv) {
         if (a == "--check" && argc > 2) return check_file(argv[2]);
         if (a == "--convert" && argc > 3) return convert_file(argv[2], argv[3]);
 #ifdef GOBLOCKS_HAS_EDITOR
-        if (a == "--editor-test") return goblocks::editor::Editor().run_self_test();
+        if (a == "--editor-test") return goblocks::editor::run_editor_self_test();
 #endif
     } catch (const formats::FormatError& e) {
         std::fprintf(stderr, "error: %s\n", e.message.c_str());

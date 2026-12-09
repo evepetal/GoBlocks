@@ -18,6 +18,7 @@ assemblies move, and anchored parts stay static.
 
 ## Rules
 
+- Its interface is `physics_world.hpp`: the only header other modules may include (the `public` line in `modules.txt`). Everything else here is private and can change freely.
 - Uses `engine/core`, `engine/geometry` (for CFrame maths in
   `engine/geometry/cframe_math.hpp`) and Jolt (`cmake/Jolt.cmake`). Only this folder
   includes Jolt headers.

@@ -46,9 +46,12 @@ The rules, in plain words:
    in `solid.cpp`), Luau in `script` and `plugins`, SDL in
    `render` and `editor`, LZ4 and Zstandard only in `formats`, Dear ImGui
    and NanoSVG only in `editor`.
-4. **Modules talk through their headers.** A module may include another
-   module's headers only if its `uses` line in `modules.txt` names that
-   module.
+4. **Modules talk through small public headers.** A module may include
+   another module only if its `uses` line in `modules.txt` names it, and
+   then only the headers on that module's `public` line. Everything else is
+   private to the module, so it can be rewritten without touching, or
+   rebuilding, any other module. A module's own tests may include its
+   private headers.
 
 `modules.txt` is the exact form of these rules: one block per module with
 what it is for, what it uses, which libraries it includes and which tests

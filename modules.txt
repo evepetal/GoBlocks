@@ -17,10 +17,14 @@
 #     about <text>            one line on what the module is for
 #     uses <folder> ...       other modules whose headers it may include
 #     libraries <name> ...    third-party libraries it may include (below)
-#     public <file> ...       optional: the only headers other modules may
-#                             include. Without this line any header may be
-#                             included; add it once the module has a small
-#                             public interface.
+#     public <file> ...       the module's interface: the only headers other
+#                             modules may include. Every other header is
+#                             private, so it can change without other
+#                             modules noticing. A module's own tests may
+#                             include its private headers; contract tests
+#                             (tests/contracts/) may not. A public header
+#                             may include only public headers of its own
+#                             module, so this line is the whole interface.
 #     tests <name> ...        CTest test names that check this module. A test
 #                             named <name> lives in tests/test_<name>.cpp when
 #                             it has its own file; tools/modules.py relies on
@@ -48,6 +52,7 @@ library zstd      zstd.h
 
 module engine/core
   about The object model: values, reflection, instances, signals, attributes.
+  public value.hpp instance.hpp reflection.hpp signal.hpp error.hpp brickcolor.hpp instance_id.hpp preserved.hpp
   tests properties signals
 
 module engine/profile
@@ -57,54 +62,63 @@ module engine/profile
 module engine/history
   about Undo and redo for one place.
   uses engine/core
+  public history.hpp
   tests history
 
 module engine/geometry
   about Part shapes as triangle meshes, and the CFrame maths they need.
   uses engine/core
   libraries manifold
+  public mesh.hpp primitives.hpp solid.hpp cframe_math.hpp
   tests geometry
 
 module engine/modeling
   about Solid modelling: Union, Intersect, Negate and Separate.
   uses engine/core engine/geometry
   libraries manifold
+  public solid_modeling.hpp operation_data.hpp
   tests solid_modeling
 
 module engine/formats
   about Reading and writing place and model files.
   uses engine/core engine/modeling
   libraries lz4 zstd
+  public files.hpp document.hpp format_error.hpp
   tests formats
 
 module engine/script
   about Luau scripting: the sandboxed VM, scheduler, bindings and data types.
   uses engine/core
   libraries luau
+  public script_vm.hpp scheduler.hpp bindings.hpp luau_util.hpp signals.hpp tags.hpp types/types.hpp script_runner.hpp
   tests script
 
 module engine/physics
   about Jolt physics for unanchored parts during Play.
   uses engine/core engine/geometry
   libraries jolt
+  public physics_world.hpp
   tests physics
 
 module engine/render
   about Drawing the place on the GPU: parts, camera, stud grid.
   uses engine/core engine/geometry engine/modeling
   libraries sdl3
+  public scene.hpp renderer.hpp camera.hpp render_math.hpp render_scene.hpp frustum.hpp shadows.hpp
   tests render camera scene render_scene
 
 module engine/plugins
   about Hosting Studio plugins: Selection, ChangeHistoryService, toolbars.
   uses engine/core engine/history engine/script
   libraries luau
+  public plugin_host.hpp plugin.hpp selection.hpp change_history.hpp settings.hpp plugin_mouse.hpp luau/luau_runner.hpp
   tests plugins plugins_luau
 
 module editor
   about The editor window: panels, ribbon, tools and the 3D view.
   uses engine/core engine/history engine/geometry engine/modeling engine/formats engine/script engine/physics engine/render engine/plugins engine/profile
   libraries sdl3 imgui nanosvg
+  public editor_main.hpp
   tests tools editor_headless
 
 module app
