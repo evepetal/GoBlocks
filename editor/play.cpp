@@ -176,12 +176,15 @@ void Editor::step_play(double dt) {
     // server's changes reach the client, whose scripts run last.
     // Remotes are delivered after the sender's scripts have run, so a Fire
     // call is never received in the same step it was made.
+    client_scripts_->pre_render(dt);
+    server_scripts_->pre_simulation(dt);
     physics_->step(dt);
     server_scripts_->step(dt);
     replicator_->flush();
     remote_bus_->deliver_to_client(*replicator_, [this](const replication::RemoteMessage& m) {
         script::deliver_remote(client_scripts_->vm(), to_script(m));
     });
+    client_scripts_->pre_simulation(dt);  // the client has no physics of its own yet
     client_scripts_->step(dt);
     remote_bus_->deliver_to_server(*replicator_, [this](const replication::RemoteMessage& m) {
         script::deliver_remote(server_scripts_->vm(), to_script(m));

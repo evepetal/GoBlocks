@@ -242,6 +242,13 @@ How it fits together:
   scripts have run, delivers them into the other world's VM with
   `deliver_remote`, with instances swapped for their twins
   (`docs/design/0010-server-and-client-worlds.md`).
+- **RunService.** `run_service.cpp` gives RunService its events and
+  methods. A played frame goes: client `pre_render` (BindToRenderStep
+  functions by priority, then PreRender/RenderStepped), server
+  `pre_simulation` (PreAnimation, PreSimulation, Stepped), physics, server
+  `step` (PostSimulation/Heartbeat, then waiting threads), replication and
+  remotes, then the client's `pre_simulation` and `step`. IsClient and
+  IsServer follow the runner's side; edit mode counts as the server.
 - **Data stores.** `datastore_api.cpp` gives `DataStoreService` and
   `DataStore` their methods. Values go through `pack.hpp` and
   `codec::to_json` into `engine/datastore`'s `LocalStore`: one JSON file
@@ -510,7 +517,7 @@ Jolt is linked privately; no header outside this folder includes it.
 - **Frame order** (`step(dt)`): PreSimulation → apply pending edits →
   fixed 240 Hz steps (at most 8 a frame) → write CFrames and velocities
   back → PostSimulation. PreAnimation runs before and Heartbeat after;
-  the caller (play mode, later) owns those. The write-back covers only
+  the caller (`editor/play.cpp`, through the script runners) owns those. The write-back covers only
   what moves (CFrame, the two velocities, AssemblyCenterOfMass); what a
   rebuild fixes (Mass, AssemblyMass, AssemblyRootPart and the like) is
   written when the body is built, and again if something overwrites it.
@@ -687,7 +694,8 @@ Files do not store skins yet. Design: `docs/design/0005-rig-presets.md`.
 `StarterGui` or `PlayerGui` into a `GuiDrawList`: filled rectangles in GUI
 pixels, back to front, each with the clip rectangle it must stay inside.
 It places each `GuiObject` from `Position`, `Size`, `AnchorPoint` and
-`SizeConstraint`, then `UISizeConstraint` and `UIAspectRatioConstraint`;
+`SizeConstraint`, grows it for `AutomaticSize`, then applies
+`UISizeConstraint` and `UIAspectRatioConstraint`;
 a `UIListLayout` or `UIGridLayout` then moves its siblings into a list or
 grid. It applies `UIPadding`, `ClipsDescendants` and
 `ScrollingFrame` canvases and bars, and orders by `ZIndexBehavior`. It

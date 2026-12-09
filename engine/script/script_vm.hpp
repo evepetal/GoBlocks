@@ -29,7 +29,12 @@ class LocalStore;
 
 namespace goblocks::script {
 
-struct RemoteState;  // remotes.cpp
+struct RemoteState;      // remotes.cpp
+struct RunServiceState;  // run_service.cpp
+
+// Which world a VM plays in Play (docs/design/0010-server-and-client-worlds.md).
+// Both: one world plays both sides (tests).
+enum class Side { Both, Server, Client };
 
 // What print, warn and script errors write to. The editor routes these to the
 // Output panel; tests collect them.
@@ -143,6 +148,17 @@ public:
     // RemoteEvent state: the sink, the side, and each remote's event
     // signals. Made by remotes.cpp on first use.
     std::shared_ptr<RemoteState>& remote_state() { return remote_state_; }
+    std::shared_ptr<RunServiceState>& run_service_state() { return run_service_state_; }
+
+    // Whether this VM runs a playing place, and for which side. A VM that
+    // is not playing is the edit-mode command bar or a plugin. RunService's
+    // IsClient, IsServer, IsRunning and IsEdit answer from these.
+    void set_playing(Side side) {
+        playing_ = true;
+        side_ = side;
+    }
+    bool playing() const { return playing_; }
+    Side side() const { return side_; }
 
     // How many event handlers are running inside one another (signals.cpp
     // limits it).
@@ -179,6 +195,9 @@ private:
     void* context_ = nullptr;
     std::shared_ptr<datastore::LocalStore> data_stores_;
     std::shared_ptr<RemoteState> remote_state_;
+    std::shared_ptr<RunServiceState> run_service_state_;
+    bool playing_ = false;
+    Side side_ = Side::Both;
     int event_depth_ = 0;
     struct Tracked {
         RunId run;
