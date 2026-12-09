@@ -1,0 +1,13 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(gh pr merge:*)",
+      "Bash(gh pr view:*)",
+      "Bash(gh pr checks:*)",
+      "Bash(gh api -X PUT repos/evepetal/GoBlocks/pulls/*/merge:*)",
+      "Bash(gh api -X PUT repos/evepetal/goblocks/pulls/*/merge:*)",
+      "Bash(gh api --method PUT repos/evepetal/GoBlocks/pulls/*/merge:*)",
+      "Bash(gh api --method PUT repos/evepetal/goblocks/pulls/*/merge:*)"
+    ]
+  }
+}
