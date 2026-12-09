@@ -16,9 +16,7 @@ tools::HandleKind handles_for(Tool t) {
         case Tool::Move: return tools::HandleKind::Move;
         case Tool::Scale: return tools::HandleKind::Scale;
         case Tool::Rotate: return tools::HandleKind::Rotate;
-        // The combined Transform tool is not built yet; until then it acts
-        // as Move so the button still does something useful.
-        case Tool::Transform: return tools::HandleKind::Move;
+        case Tool::Transform: return tools::HandleKind::Transform;
         case Tool::Select: break;
     }
     return tools::HandleKind::None;
