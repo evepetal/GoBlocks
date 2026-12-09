@@ -514,6 +514,45 @@ static void test_union_collision_fidelity() {
     CHECK(position(rounded).y > 1 && position(rounded).y < 4);
 }
 
+// Hollow unions collide as hollow. A cube dropped over a cup (a block with
+// a pocket cut down into it from the top) comes to rest on the pocket's
+// floor, and a cube dropped over a frame lying flat (a block with a hole
+// right through it) falls through to the floor below. Both used to stay
+// on top: every cut round a hollow looked no better than no cut, so the
+// union was left as one solid piece.
+static double drop_onto_hollow(Vector3 body_size, Vector3 hole_size, float hole_y, int fidelity) {
+    auto ws = make("Workspace");
+    auto floor = part(ws.get(), {0, 0, 0}, {64, 2, 64});
+    floor->set("Anchored", true);
+    auto body = part(nullptr, {0, 6, 0}, body_size);
+    body->set("Anchored", true);
+    auto hole = part(nullptr, {0, hole_y, 0}, hole_size);
+    auto negated = modeling::negate(*hole).result;
+    auto u = modeling::union_parts({body.get(), negated.get()}).result;
+    CHECK(u != nullptr);
+    if (!u) return 0;
+    u->set("CollisionFidelity", EnumValue{"CollisionFidelity", fidelity});
+    u->set_parent(ws.get());
+    auto cube = part(ws.get(), {0, 12, 0}, {1, 1, 1});
+    PhysicsWorld world(ws);
+    world.set_running(true);
+    run(world, 3.0);
+    return position(cube).y;
+}
+
+static void test_hollow_union_collision() {
+    // The cup: y from 4 to 8, with a pocket 4 wide from y = 5 up.
+    const Vector3 cup{6, 4, 6}, pocket{4, 4, 4};
+    CHECK_NEAR(drop_onto_hollow(cup, pocket, 7, 0), 5.5, 0.1);  // Default: on the pocket's floor
+    CHECK_NEAR(drop_onto_hollow(cup, pocket, 7, 3), 5.5, 0.1);  // PreciseConvexDecomposition
+    CHECK_NEAR(drop_onto_hollow(cup, pocket, 7, 1), 8.5, 0.1);  // Hull: covered over
+    // The frame: a slab from y = 5.5 to 6.5 with a hole 4 wide through it.
+    const Vector3 slab{6, 1, 6}, through{4, 2, 4};
+    CHECK_NEAR(drop_onto_hollow(slab, through, 6, 0), 1.5, 0.1);  // Default: through, onto the floor (top at y = 1)
+    CHECK_NEAR(drop_onto_hollow(slab, through, 6, 3), 1.5, 0.1);  // PreciseConvexDecomposition
+    CHECK_NEAR(drop_onto_hollow(slab, through, 6, 1), 7.0, 0.1);  // Hull: lands on the slab
+}
+
 int main() {
     test_materials();
     test_assemblies();
@@ -530,6 +569,7 @@ int main() {
     test_fast_falls();
     test_sleep_and_wake();
     test_union_collision_fidelity();
+    test_hollow_union_collision();
     if (failures) {
         std::fprintf(stderr, "%d physics check(s) failed\n", failures);
         return 1;

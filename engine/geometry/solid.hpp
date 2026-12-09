@@ -64,9 +64,11 @@ public:
     //   concavity   a piece is done once its hull is at most this fraction
     //               bigger than the piece (0.01 = 1%)
     //   max_pieces  stop splitting here
-    // A piece can stay concave, and then collides as its hull, when
-    // max_pieces is reached or no single face-plane cut improves it (a
-    // hollow shell, or a good cut that was not among the planes tried).
+    // Hollows made of flat faces (a doorway, a window frame, a cup or a
+    // sealed box) come apart exactly, in a handful of pieces. A piece can
+    // stay concave, and then collides as its hull, when max_pieces is
+    // reached first: that leaves part of a round hole or of the inside of
+    // a ball filled in near its wall.
     std::vector<std::vector<Vector3>> convex_pieces(double concavity, int max_pieces) const;
 
     struct Impl;
