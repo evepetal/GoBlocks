@@ -153,7 +153,19 @@ void Editor::frame() {
     // No shortcuts mid-drag: a Delete or Group would land inside the
     // drag's undo recording, and cancelling the drag would undo it too.
     if (!io.WantTextInput && !tools_.dragging()) {
-        if (ImGui::IsKeyPressed(ImGuiKey_Delete)) delete_selection();
+        if (ImGui::IsKeyPressed(ImGuiKey_Delete) || ImGui::IsKeyPressed(ImGuiKey_Backspace)) delete_selection();
+        // Keys from Studio's shortcut list.
+        const bool ctrl_only = io.KeyCtrl && !io.KeyShift && !io.KeyAlt;
+        if (ctrl_only && ImGui::IsKeyPressed(ImGuiKey_C)) copy_selection();
+        if (ctrl_only && ImGui::IsKeyPressed(ImGuiKey_X)) cut_selection();
+        if (io.KeyCtrl && !io.KeyAlt && ImGui::IsKeyPressed(ImGuiKey_V)) paste(io.KeyShift);
+        if (ctrl_only && ImGui::IsKeyPressed(ImGuiKey_D)) duplicate_selection();
+        if (ctrl_only && ImGui::IsKeyPressed(ImGuiKey_A)) select_all();
+        if (ctrl_only && ImGui::IsKeyPressed(ImGuiKey_U)) ungroup_selection();
+        if (io.KeyCtrl && io.KeyAlt && ImGui::IsKeyPressed(ImGuiKey_G)) group_selection("Folder");
+        if (io.KeyAlt && !io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_A, false)) toggle_on_selection("Anchored");
+        if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) && !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel))
+            selection_.clear();
         if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_K)) log_.clear();
         if (io.KeyCtrl && !io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_N)) leave_place(Leave::NewPlace);
         if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_O)) leave_place(Leave::OpenDialog);
@@ -163,7 +175,7 @@ void Editor::frame() {
         if (io.KeyAlt && !io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_S, false)) show_settings_ = true;
         if (io.KeyCtrl && !io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_Z)) undo();
         if (io.KeyCtrl && (ImGui::IsKeyPressed(ImGuiKey_Y) || (io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_Z)))) redo();
-        if (io.KeyCtrl && !io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_G)) group_selection();
+        if (ctrl_only && ImGui::IsKeyPressed(ImGuiKey_G)) group_selection();
         // Studio's solid modelling shortcuts.
         if (io.KeyCtrl && io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_G)) combine_selection(false);
         if (io.KeyCtrl && io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_I)) combine_selection(true);

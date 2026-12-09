@@ -89,6 +89,24 @@ int Editor::run_self_test() {
     check(count_parts(ws) == parts + 1, "redo insert");
     check(selection_.size() <= 1, "selection pruned after undo and redo");
 
+    // Clipboard actions: duplicate, copy and paste, group and ungroup.
+    {
+        const int before = count_parts(ws);
+        select(ws->find_first_child("SpawnLocation"), false);
+        duplicate_selection();
+        check(count_parts(ws) == before + 1 && selection_.size() == 1, "duplicate");
+        copy_selection();
+        paste(false);
+        check(count_parts(ws) == before + 2, "paste");
+        select_all();
+        group_selection("Folder");
+        check(selection_.size() == 1 && selection_[0]->is_a("Folder"), "group as folder");
+        ungroup_selection();
+        check(count_parts(ws) == before + 2 && !selection_.empty() && selection_[0]->parent() == ws, "ungroup");
+        undo(); undo(); undo(); undo();
+        check(count_parts(ws) == before, "undo clipboard steps");
+    }
+
     select(ws->find_first_child("SpawnLocation"), false);
     frame();  // draws the Properties rows for a real part
     delete_selection();

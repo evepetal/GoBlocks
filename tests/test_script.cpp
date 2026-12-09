@@ -28,6 +28,8 @@
 #include "../engine/script/script_runner.hpp"
 #include "../engine/script/script_vm.hpp"
 #include "../engine/script/signals.hpp"
+#include "../engine/script/touch_events.hpp"
+#include "../engine/core/collision_groups.hpp"
 
 using namespace goblocks;
 using namespace goblocks::script;
@@ -684,7 +686,9 @@ static void test_pack_rules() {
 // can check what was saved.
 static void test_data_stores() {
     namespace fs = std::filesystem;
-    fs::path root = fs::temp_directory_path() / "goblocks_test_script_datastore";
+    // Unique per run: CI runners share one /tmp, and two runs sharing a store
+    // directory overwrote each other's saved values.
+    fs::path root = fs::temp_directory_path() / ("goblocks_test_script_datastore_" + InstanceId::generate().to_string());
     fs::remove_all(root);
     Log log;
     ScriptVM vm(make_place(), log.sink());
@@ -988,6 +992,59 @@ static void test_run_service() {
     }
 }
 
+// part.Touched and TouchEnded pass the other part; without signals from
+// physics they exist but never fire. The collision group methods edit
+// Workspace's table, through Workspace or PhysicsService.
+static void test_touch_events_and_collision_groups() {
+    Log log;
+    auto game = make_full_place();
+    Instance* ws = game->find_first_child("Workspace");
+    auto a = Instance::create("Part");
+    a->set("Name", std::string("A"));
+    a->set_parent(ws);
+    auto b = Instance::create("Part");
+    b->set("Name", std::string("B"));
+    b->set_parent(ws);
+    {
+        ScriptVM plain(game, log.sink());
+        CHECK(plain.run_source("workspace.A.Touched:Connect(function() end) print('connected')"));
+        CHECK(log.last_print() == "connected");
+    }
+    TouchSignal touched, ended;
+    ScriptVM vm(game, log.sink());
+    set_touch_events(vm, touched, ended);
+    CHECK(vm.run_source(R"(
+        workspace.A.Touched:Connect(function(hit) print("A touched " .. hit.Name) end)
+        workspace.B.TouchEnded:Connect(function(hit) print("B ended " .. hit.Name) end)
+    )"));
+    touched.fire(a.get(), b.get());
+    CHECK(log.last_print() == "A touched B");
+    touched.fire(b.get(), a.get());  // B has no Touched handler
+    CHECK(log.last_print() == "A touched B");
+    ended.fire(b.get(), a.get());
+    CHECK(log.last_print() == "B ended A");
+
+    CHECK(vm.run_source(R"(
+        local ps = game:GetService("PhysicsService")
+        workspace:RegisterCollisionGroup("Red")
+        ps:RegisterCollisionGroup("Blue")
+        workspace:CollisionGroupSetCollidable("Red", "Blue", false)
+        local list = {}
+        for _, g in ps:GetRegisteredCollisionGroups() do table.insert(list, g.id .. g.name) end
+        print(table.concat(list, ","), workspace:CollisionGroupsAreCollidable("Blue", "Red"),
+              ps:IsCollisionGroupRegistered("Red"), ps:GetMaxCollisionGroups())
+    )"));
+    CHECK(log.last_print() == "0Default,1Red,2Blue false true 32");
+    CHECK(vm.run_source(R"(
+        print(pcall(workspace.UnregisterCollisionGroup, workspace, "Default"))
+    )"));
+    CHECK(log.last_print() == "false Cannot unregister the Default collision group");
+    CHECK(vm.run_source(R"(print(pcall(function() return workspace.CollisionGroups end)))"));
+    CHECK(log.last_print().rfind("false", 0) == 0);  // the table is not a script property
+    Value text = ws->get("CollisionGroups", Access::Engine);
+    CHECK(CollisionGroups::parse(std::get<std::string>(text)).id_of("Blue") == 2);
+}
+
 // CollectionService finds tagged instances and reports them entering and
 // leaving the place; Instance has the same tag methods.
 static void test_collection_service() {
@@ -1028,6 +1085,9 @@ static bool run_file(const std::filesystem::path& path) {
     Log log;
     auto game = make_place();
     ScriptVM vm(game, log.sink());
+    // The wall-clock limit is off here: a loaded CI runner under ASan can take
+    // over 10 s for references.luau's 200,000-deep loop. test_timeout covers the limit.
+    vm.set_timeout(0);
     auto script = Instance::create("Script");
     script->set("Name", path.stem().string());
     script->set("Source", ss.str());
@@ -1136,6 +1196,7 @@ int main(int argc, char** argv) {
     test_remote_functions();
     test_humanoid_events();
     test_run_service();
+    test_touch_events_and_collision_groups();
     test_collection_service();
     if (argc > 1) test_animation_api(std::filesystem::path(argv[1]).parent_path() / "data" / "animation" / "rise.gbmx");
 
