@@ -8,6 +8,7 @@
 #include <optional>
 #include <string>
 #include <variant>
+#include <vector>
 
 namespace goblocks {
 
@@ -29,6 +30,14 @@ struct PhysicalProperties {
     float density = 0.7f, friction = 0.3f, elasticity = 0.5f,
           friction_weight = 1, elasticity_weight = 1;
 };
+// Particle and beam settings. A range is picked from at random; a sequence
+// changes over a particle's life (time 0 to 1), with keypoints in time order
+// from 0 to 1 and an envelope that adds random spread around each value.
+struct NumberRange { float min = 0, max = 0; };
+struct NumberSequenceKeypoint { float time = 0, value = 0, envelope = 0; };
+struct NumberSequence { std::vector<NumberSequenceKeypoint> keys; };
+struct ColorSequenceKeypoint { float time = 0; Color3 value; };
+struct ColorSequence { std::vector<ColorSequenceKeypoint> keys; };
 struct EnumValue { const char* enum_name = nullptr; int32_t value = 0; };
 // A reference from a property (Parent, PrimaryPart, ObjectValue.Value) to an
 // instance. Weak on purpose: a property must not keep an instance alive, and
@@ -57,7 +66,7 @@ struct Nil {};
 using Value = std::variant<
     Nil, bool, int64_t, double, std::string, Color3, Vector2, Vector3, UDim,
     UDim2, Rect, BrickColor, Faces, CFrame, std::optional<PhysicalProperties>,
-    EnumValue, InstanceRef>;
+    EnumValue, InstanceRef, NumberRange, NumberSequence, ColorSequence>;
 
 // True when two values hold the same type and the same contents. Doubles
 // differ by at most `tolerance`. Writes compare exactly (the default), so a

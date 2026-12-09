@@ -36,10 +36,11 @@ layers, and each layer only uses the layers below it:
   │        │  uses gui (the interface it draws over the 3D view)
   ├── engine/gui         lays out ScreenGuis (frames, scrolling frames) into rectangles
   ├── engine/physics     Jolt physics, only during Play and only on unanchored parts
+  ├── engine/sound       Sounds in Play: time, looping, distance, pan; miniaudio plays them
   ├── engine/modeling    Union, Intersect, Negate, Separate on parts
   ├── engine/characters  Blocky and Jointed rigs; Jointed bodies bend at joints
   │        │  render, physics, modeling and characters all use geometry
-  ├── engine/geometry    shapes as triangle meshes, and booleans on solids
+  ├── engine/geometry    shapes as triangle meshes, mesh files (OBJ, glTF), booleans on solids
   │
  engine/core         the object model: values, classes, instances, signals
  engine/profile      frame profiler: named zones per frame (uses nothing, like core)
@@ -55,10 +56,10 @@ The rules, in plain words:
 2. **`engine/core` uses nothing.** No other module and no third-party
    library, so the object model can be read and tested on its own.
 3. **Each third-party library stays in the modules that need it.** Jolt only
-   in `engine/physics`, Manifold only in `engine/geometry` (and there only
+   in `engine/physics`, cgltf only in `engine/geometry/mesh_file.cpp`, Manifold only in `engine/geometry` (and there only
    in `solid.cpp`), Luau in `script`, `plugins` and `codeedit` (its parser only), SDL in
-   `render` and `editor`, LZ4 and Zstandard only in `formats`, Dear ImGui
-   and NanoSVG only in `editor`.
+   `render` and `editor`, LZ4 and Zstandard only in `formats`, miniaudio
+   only in `engine/sound`, Dear ImGui and NanoSVG only in `editor`.
 4. **Modules talk through small public headers.** A module may include
    another module only if its `uses` line in `modules.txt` names it, and
    then only the headers on that module's `public` line. Everything else is
@@ -293,6 +294,14 @@ How it fits together:
   `combine` unions or intersects the positive inputs, then subtracts the
   negated ones. Results over 20,000 triangles are simplified until they fit,
   or the operation fails.
+- **Mesh files** (`mesh_file.*`, `docs/design/0015-mesh-import.md`): OBJ
+  (our own reader) and glTF (cgltf) become one Mesh centred on its box, one
+  file unit per stud. MeshPart stretches it to Size; a SpecialMesh child
+  reshapes its parent (a file mesh at its own size times Scale, or a
+  built-in shape at Size times Scale). Only local files load, read once
+  and cached. Physics gives a MeshPart the hull of its mesh unless its
+  CollisionFidelity is Box. The Import button (`editor/files.cpp`) makes a
+  MeshPart from a file.
 - **Operations** (`modeling`): the result sits at the centre of the
   solid's bounding box, turned like the main part (the first part that is not
   negated), and copies its look and behaviour. It keeps its solid in its own
@@ -609,6 +618,7 @@ Jolt is linked privately; no header outside this folder includes it.
 | `files.cpp` | File > New, Open, Save and Save As, and `goblocks FILE`. Uses the system file dialogs; reading and writing is `engine/formats`. A place replaces the open one (with a fresh undo history), a model is inserted as one undo step, and a Roblox import report goes to Output. `.gbp` saves fall back to `.gbpx` until binary lands in M4. |
 | `modeling.cpp` | Model tab Union, Intersect, Negate and Separate (Ctrl+Shift+G, I, N, U). `engine/modeling` builds the new instances; this file swaps them in for the selection as one undo step each. |
 | `clipboard.cpp` | Copy, Cut, Paste (Ctrl+Shift+V pastes into the selection), Duplicate, Ungroup and Select All. The clipboard is a list of clones held by the editor. |
+| `context_menu.cpp` | The right-click menu (3D view and Explorer rows share `draw_object_menu_items`), Select Parent/Children, Zoom to, and the Insert Object picker (Ctrl+I). |
 | `plugins.cpp` | The plugin host with its Luau runner (each plugin in its own VM, print and errors to Output, stepped every frame), the Selection service shared with plugins (kept in step with `selection_` once per frame; empty to plugins during Play), plugin toolbars on the Plugins tab (Click handlers run after drawing) and the Manage Plugins window. |
 | `plugin_input.cpp` | The active plugin's mouse and keys in the viewport (picking through its TargetFilter, Up events to the plugin that got the Down), and how plugin tools and the editor's own tools take turns. |
 | `toolbar.cpp` | Menu bar, ribbon tabs and buttons, command bar (runs Luau on the open place, or on the world shown during Play), status bar. |
@@ -681,9 +691,10 @@ drive them with a scripted pointer (`tests/test_tools.cpp`).
 
 | File | Job |
 | --- | --- |
-| `scene.hpp/.cpp` | The only file that reads instances. Turns Workspace into `PartDraw` lists (opaque and transparent; unions and other operations carry their own mesh from `modeling::mesh_for`, cached in `MeshCache` until they change, with simpler meshes for far-away unions by RenderFidelity; NegateOperations are see-through red; Jointed body parts carry their skin and their bones' current moves, `read_skin_pose`), finds the grid plane (top of the part named Baseplate), reads Lighting with its Sky and Atmosphere children (`read_lighting`: the sun and moon from `engine/core/lighting.hpp`, fog, exposure; design note 0021), and does click picking (`pick_part`: a ray against each part's real shape, see design note 0011) and focus bounds. Also the size rule for round shapes (`part_render_size`). |
+| `scene.hpp/.cpp` | The only file that reads instances. Turns Workspace into `PartDraw` lists (opaque and transparent; unions and other operations carry their own mesh from `modeling::mesh_for`, cached in `MeshCache` until they change, with simpler meshes for far-away unions by RenderFidelity; NegateOperations are see-through red; Jointed body parts carry their skin and their bones' current moves, `read_skin_pose`), finds the grid plane (top of the part named Baseplate), reads Lighting with its Sky and Atmosphere children (`read_lighting`: the sun and moon from `engine/core/lighting.hpp`, fog, exposure; design note 0017), and does click picking (`pick_part`: a ray against each part's real shape, see design note 0011) and focus bounds. Also the size rule for round shapes (`part_render_size`). |
 | `render_scene.hpp/.cpp` | `RenderScene`: the Workspace's parts kept between frames. It follows the tree through ChildAdded, ChildRemoved and Changed and re-reads only the parts that changed (with `read_part` from `scene.cpp`). Parts are filed in `SpatialGrid`, a hash map of 64-stud cells, and `cull` tests whole cells against the camera frustum (`frustum.hpp`) and only tests single parts in cells across the edge. Skinned parts are re-posed every `update()`, since their bones are other parts. The editor draws the culled list and clicks against the full list. |
 | `frustum.hpp` | The six view planes from a view-projection matrix, and the box-against-frustum test. |
+| `particles.hpp/.cpp` | `ParticleSystem`: ParticleEmitter particles, spawned, moved and aged on the CPU from plain `EmitterDraw` settings (read by `read_emitter` in `scene.cpp`; `RenderScene::emitters()` lists them each update), and turned into camera-facing quads sorted back to front. The renderer draws the quads after the transparent parts with `particle.vert/.frag`. Design note 0020. |
 | `shadows.hpp/.cpp` | Fits the sun's orthographic shadow view around the camera's view out to 250 studs, snapped to texels. The editor culls the render scene against it to get the casters (opaque parts with CastShadow on); the renderer draws them into a depth map and `part.frag` reads it with hardware comparison. Lighting.GlobalShadows turns it off. |
 | `materials.hpp/.cpp` | One row per `Enum.Material`: which procedural pattern, its scale, contrast, roughness, highlight and glow. |
 | `camera.hpp/.cpp` | The Studio-style editor camera: WASD/QE, right-drag look, middle-drag pan, wheel zoom to the pointer, F focus, `,` `.` orbit. |
@@ -788,6 +799,25 @@ renderer draws them with the same shader through a matrix, after the
 scene. Design: `docs/design/0009-gui-objects.md`, layouts
 `docs/design/0014-gui-layouts.md`, world interfaces
 `docs/design/0017-world-gui.md`.
+
+## Sound (`engine/sound`)
+
+A `SoundWorld` plays the Sounds of one world during Play. Each step it
+walks `Workspace`, `SoundService` and `Players`, loads a Sound's file the
+first time its `SoundId` names a local one (`IsLoaded`, `TimeLength`,
+the `Loaded` event), and for a playing Sound moves `TimePosition` on by
+`dt * PlaybackSpeed`, looping (`DidLoop`) or stopping and rewinding it at
+the end (`Ended`). The editor runs two: the server's, silent, so server
+scripts get `Ended`; and the client's, which also plays through the sound
+card with miniaudio (`audio_output.cpp`, the only file that includes it).
+`TimePosition` is the truth; the speakers are moved back to it when they
+drift more than 0.1 s. A Sound inside a `BasePart` or `Attachment` is
+heard from there: its volume falls with distance from the view camera by
+`RollOffMode` (`rolloff.hpp`) and it is panned left or right. Others play
+at the same volume everywhere. Script methods and events (`Play`,
+`Ended`...) are in `engine/script/sound_api.cpp`; the editor passes
+`SoundWorld::step`'s events to it. Nothing plays while editing. Design:
+`docs/design/0015-sound.md`.
 
 ## Player input (`engine/input`)
 

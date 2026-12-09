@@ -19,6 +19,7 @@
 #
 # Types: bool int float double string Source Content Color3 BrickColor
 #        Vector2 Vector3 CFrame UDim UDim2 Rect Faces PhysicalProperties
+#        NumberRange NumberSequence ColorSequence (default: one constant value)
 #        Ref<Class> Enum.<Name>
 #
 # Offline rule: nothing in this file may reach a network service. Content
@@ -162,12 +163,43 @@ class PartOperation : TriangleMeshPart
   @Data
   TriangleCount int !ro !nosave
 
+# A part drawn as a mesh from a model file (docs/design/0015-mesh-import.md).
+# MeshId is a local file path: the Import button sets it.
+class MeshPart : TriangleMeshPart
+  # The Studio probe: a new MeshPart collides as its box.
+  CollisionFidelity = Box
+  @Appearance
+  MeshId Content = "" !ro
+  TextureID Content = ""
+  DoubleSided bool = false
+  RenderFidelity Enum.RenderFidelity = Automatic
+  @Data
+  # The mesh's own size; Size stretches it. Set on import.
+  MeshSize Vector3 = 0,0,0 !ro
+
 class UnionOperation : PartOperation
 class IntersectOperation : PartOperation
 class NegateOperation : PartOperation
   Anchored = true
   CanCollide = false
   Transparency = 0.1
+
+# Meshes that change how their parent part is drawn (never its collision).
+class DataModelMesh : Instance abstract
+  @Transform
+  Offset Vector3 = 0,0,0
+  Scale Vector3 = 1,1,1
+  @Appearance
+  VertexColor Vector3 = 1,1,1
+
+class FileMesh : DataModelMesh
+  @Appearance
+  MeshId Content = ""
+  TextureId Content = ""
+
+class SpecialMesh : FileMesh
+  @Appearance
+  MeshType Enum.MeshType = Head
 
 class Model : PVInstance
   @Data
@@ -365,6 +397,53 @@ class Attachment : Instance
   WorldPosition Vector3 !nosave
   @Appearance
   Visible bool = false
+
+# Sprites that stream out of a part's volume or surface, or from an
+# attachment's point, and change size, colour and transparency over their
+# life. engine/render simulates and draws them; they never collide.
+# Defaults from the Studio probe (studio-probes/results/class-defaults.md),
+# except Texture: Studio's default is one of its own images, which GoBlocks
+# cannot ship, so empty draws GoBlocks' own soft round sprite.
+class ParticleEmitter : Instance
+  @Appearance
+  Brightness float = 1
+  Color ColorSequence = 255,255,255
+  LightEmission float = 0
+  LightInfluence float = 0
+  Orientation Enum.ParticleOrientation = FacingCamera
+  Size NumberSequence = 1
+  Squash NumberSequence = 0
+  Texture Content = ""
+  Transparency NumberSequence = 0
+  ZOffset float = 0
+  LocalTransparencyModifier float = 0 !hidden !nosave
+  @Data
+  EmissionDirection Enum.NormalId = Top
+  Enabled bool = true
+  Lifetime NumberRange = 5,10
+  Rate float = 20
+  Rotation NumberRange = 0,0
+  RotSpeed NumberRange = 0,0
+  Speed NumberRange = 5,5
+  SpreadAngle Vector2 = 0,0
+  @Emission
+  Shape Enum.ParticleEmitterShape = Box
+  ShapeInOut Enum.ParticleEmitterShapeInOut = Outward
+  ShapePartial float = 1
+  ShapeStyle Enum.ParticleEmitterShapeStyle = Volume
+  @Flipbook
+  FlipbookFramerate NumberRange = 1,1
+  FlipbookLayout Enum.ParticleFlipbookLayout = None
+  FlipbookMode Enum.ParticleFlipbookMode = Loop
+  FlipbookStartRandom bool = false
+  @Motion
+  Acceleration Vector3 = 0,0,0
+  @Particles
+  Drag float = 0
+  LockedToPart bool = false
+  TimeScale float = 1
+  VelocityInheritance float = 0
+  WindAffectsDrag bool = false
 
 # Joints that hold two parts at a fixed offset, given by C0 and C1:
 # Part1.CFrame = Part0.CFrame * C0 * C1:Inverse(). engine/physics joins the
@@ -736,12 +815,18 @@ class SoundService : Instance service nocreate
   DopplerScale float = 1
   RolloffScale float = 1
 
+# A group of Sounds whose loudness changes together (Sound.SoundGroup).
+class SoundGroup : Instance
+  @Behavior
+  Volume float = 0.5
+
 class Sound : Instance
   @Data
   SoundId Content = ""
-  IsPlaying bool !ro !nosave
-  IsLoaded bool !ro !nosave
-  TimeLength double !ro !nosave
+  SoundGroup Ref<SoundGroup> = nil
+  IsPlaying bool = false !ro !nosave
+  IsLoaded bool = false !ro !nosave
+  TimeLength double = 0 !ro !nosave
   TimePosition double = 0 !nosave
   @Behavior
   Looped bool = false

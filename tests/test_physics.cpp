@@ -4,6 +4,8 @@
 #include <stdexcept>
 #include <numbers>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
 #include <limits>
 #include <string>
 #include <vector>
@@ -746,6 +748,29 @@ static void test_hollow_union_collision() {
     CHECK_NEAR(drop_onto_hollow(slab, through, 6, 1), 7.0, 0.1);  // Hull: lands on the slab
 }
 
+// A MeshPart collides as the hull of its mesh stretched to Size, or as its
+// box with CollisionFidelity Box. The mesh is a corner tetrahedron, whose
+// hull fills a sixth of its box, so its mass shows which shape it got.
+static void test_mesh_part_collision() {
+    const std::string obj = (std::filesystem::temp_directory_path() / "goblocks_physics_tet.obj").string();
+    std::ofstream(obj) << "v 0 0 0\nv 1 0 0\nv 0 1 0\nv 0 0 1\nf 1 3 2\nf 1 2 4\nf 1 4 3\nf 2 3 4\n";
+    auto ws = make("Workspace");
+    auto mesh = part(ws.get(), {0, 10, 0}, {4, 4, 4}, "MeshPart");
+    mesh->set("MeshId", obj, Access::Engine);
+    mesh->set("CollisionFidelity", EnumValue{"CollisionFidelity", 0});  // Default: a hull
+    auto block = part(ws.get(), {20, 10, 0}, {4, 4, 4});
+    auto boxed = part(ws.get(), {40, 10, 0}, {4, 4, 4}, "MeshPart");  // a new MeshPart collides as a Box
+    boxed->set("MeshId", obj, Access::Engine);
+    auto missing = part(ws.get(), {60, 10, 0}, {4, 4, 4}, "MeshPart");  // no file: a box
+    missing->set("MeshId", std::string("rbxassetid://1"), Access::Engine);
+    PhysicsWorld world(ws);
+    world.sync();
+    // Jolt rounds hull corners a little, so allow a few percent.
+    CHECK_NEAR(number(mesh, "Mass") / number(block, "Mass"), 1.0 / 6, 0.02);
+    CHECK_NEAR(number(boxed, "Mass") / number(block, "Mass"), 1.0, 0.01);
+    CHECK_NEAR(number(missing, "Mass") / number(block, "Mass"), 1.0, 0.01);
+}
+
 // Records touch events as "part>other" names, in order.
 struct TouchLog {
     std::vector<std::string> began, ended;
@@ -952,6 +977,7 @@ int main() {
     test_sleep_and_wake();
     test_union_collision_fidelity();
     test_hollow_union_collision();
+    test_mesh_part_collision();
     test_motor_transform();
     if (failures) {
         std::fprintf(stderr, "%d physics check(s) failed\n", failures);

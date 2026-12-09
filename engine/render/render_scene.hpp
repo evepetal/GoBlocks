@@ -98,6 +98,11 @@ public:
     // The parts the camera can see, given its view-projection matrix.
     void cull(const Mat4& view_projection, SceneParts* out) const;
 
+    // The ParticleEmitters in Workspace with somewhere to emit from, re-read
+    // every update() (a handful of property reads each), since they follow
+    // their parent part, which fires no Changed on them.
+    const std::vector<EmitterDraw>& emitters() const { return emitter_draws_; }
+
     struct Stats {
         size_t parts = 0;   // parts drawn before culling
         size_t tested = 0;  // parts that needed a box test of their own
@@ -122,6 +127,7 @@ private:
     void watch_one(const Instance& node);
     void watch_subtree(const Instance& root);
     void forget_subtree(const Instance& root);
+    void mark_dirty(const Instance* node);  // re-read a tracked instance at the next update
     void refresh(uint32_t id);
     void rebuild_lists();
 
@@ -138,6 +144,9 @@ private:
     // Parts with a skin (Jointed bodies), re-posed every update because
     // their bones are other parts, whose moves fire no Changed on this one.
     std::unordered_set<uint32_t> skinned_;
+    // ParticleEmitters, by id.
+    std::unordered_set<uint32_t> emitters_;
+    std::vector<EmitterDraw> emitter_draws_;
     bool lists_dirty_ = true;
     std::optional<Vec3> detail_origin_;
     MeshCache meshes_;

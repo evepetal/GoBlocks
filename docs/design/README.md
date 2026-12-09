@@ -50,5 +50,6 @@ write a new note and set the old one's status to `Replaced by NNNN`.
 | [0021: Script editor](0021-script-editor.md) | Accepted |
 | [0019: The wider script services](0019-wider-services.md) | Accepted |
 | [0017: Animation playback](0017-animation-playback.md) | Accepted |
-| [0017: Humanoid states, death and respawn](0017-humanoid-states.md) | Accepted |
+| [0017: Humanoid states, death and respawn](0017-humanoid-states.md) | Done |
 | [0018: Touched, TouchEnded and collision groups](0018-touched-and-collision-groups.md) | Done |
+| [0020: Particle emitters](0020-particle-emitters.md) | Accepted |

@@ -71,6 +71,11 @@ void Editor::draw_explorer_node(Instance* inst) {
         if (!ImGui::IsItemVisible()) ImGui::SetScrollHereY();
         explorer_reveal_ = nullptr;
     }
+    if (ImGui::IsItemClicked(ImGuiMouseButton_Right) && !is_selected(inst)) select(inst, false);
+    if (ImGui::BeginPopupContextItem()) {
+        draw_object_menu_items();
+        ImGui::EndPopup();
+    }
     if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen()) {
         if (ImGui::GetIO().KeyShift && explorer_anchor_) explorer_range_to_ = inst;  // resolved once all rows are known
         else {

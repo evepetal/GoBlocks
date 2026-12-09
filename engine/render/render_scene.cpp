@@ -115,6 +115,8 @@ void RenderScene::detach() {
     workspace_.reset();
     operations_.clear();
     skinned_.clear();
+    emitters_.clear();
+    emitter_draws_.clear();
     meshes_ = MeshCache{};
     all_ = {};
     lists_dirty_ = false;
@@ -128,8 +130,10 @@ void RenderScene::hook_children(const Instance& parent, std::vector<Connection>&
         watch_one(*child);
         watch_subtree(*child);
     }));
-    into.push_back(p.child_removed().connect([this](Instance* child) {
-        if (child) forget_subtree(*child);
+    into.push_back(p.child_removed().connect([this, &parent](Instance* child) {
+        if (!child) return;
+        forget_subtree(*child);
+        if (child->is_a("DataModelMesh")) mark_dirty(&parent);  // the part loses its SpecialMesh
     }));
 }
 
@@ -150,10 +154,23 @@ void RenderScene::watch_one(const Instance& node) {
     e.alive = node.shared_from_this();
     e.is_operation = node.is_a("PartOperation");
     if (e.is_operation) operations_.insert(id);
+    if (node.is_a("ParticleEmitter")) emitters_.insert(id);
     Instance& n = const_cast<Instance&>(node);
-    e.connections.push_back(n.changed().connect([this, id](const std::string&) { dirty_.insert(id); }));
+    // A SpecialMesh changes how its parent part is drawn, so a change to
+    // one (or its arrival) re-reads the part too.
+    const bool is_mesh = node.is_a("DataModelMesh");
+    e.connections.push_back(n.changed().connect([this, id, is_mesh, &node](const std::string&) {
+        dirty_.insert(id);
+        if (is_mesh) mark_dirty(node.parent());
+    }));
     hook_children(node, e.connections);
     dirty_.insert(id);
+    if (is_mesh) mark_dirty(node.parent());
+}
+
+void RenderScene::mark_dirty(const Instance* node) {
+    auto it = node ? ids_.find(node) : ids_.end();
+    if (it != ids_.end()) dirty_.insert(it->second);
 }
 
 // Tracks every descendant of root that is not tracked yet. Root itself is
@@ -181,11 +198,10 @@ void RenderScene::forget_subtree(const Instance& root) {
         Entry& e = entries_[id];
         for (Connection& c : e.connections) c.disconnect();
         if (e.drawn) lists_dirty_ = true;
-        if (e.is_operation) {
-            meshes_.forget(&node);
-            operations_.erase(id);
-        }
+        if (e.is_operation || e.draw.mesh) meshes_.forget(&node);
+        operations_.erase(id);
         skinned_.erase(id);
+        emitters_.erase(id);
         e = Entry{};
         grid_.remove(id);
         dirty_.erase(id);
@@ -224,6 +240,12 @@ void RenderScene::update() {
         if (read_skin_pose(*e.instance, &e.draw)) lists_dirty_ = true;
     }
     if (lists_dirty_) rebuild_lists();
+    emitter_draws_.clear();
+    for (uint32_t id : emitters_) {
+        const Entry& e = entries_[id];
+        EmitterDraw d;
+        if (e.instance && !e.alive.expired() && read_emitter(*e.instance, &d)) emitter_draws_.push_back(std::move(d));
+    }
 }
 
 void RenderScene::refresh(uint32_t id) {

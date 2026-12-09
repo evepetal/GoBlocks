@@ -14,6 +14,7 @@
 
 #include "camera.hpp"
 #include "engine/geometry/primitives.hpp"
+#include "particles.hpp"
 
 namespace goblocks {
 class Instance;
@@ -263,5 +264,10 @@ const Instance* pick_part(const SceneParts& parts, const Ray& ray, float* hit_di
 // Centre and radius of a sphere around the given parts' boxes, for F
 // (focus). Returns false when no part is given.
 bool bounding_sphere(const std::vector<const Instance*>& parts, Vec3* centre, float* radius);
+
+// Reads a ParticleEmitter: its settings and the frame it emits from, which
+// is its parent part's box or its parent attachment's point. False when it
+// is not a ParticleEmitter or its parent is neither (it then emits nothing).
+bool read_emitter(const Instance& emitter, EmitterDraw* out);
 
 }  // namespace goblocks::render

@@ -62,6 +62,8 @@ void Editor::draw_menu_bar() {
         if (ImGui::MenuItem("Group", "Ctrl+G", false, has_sel)) group_selection();
         if (ImGui::MenuItem("Group as Folder", "Ctrl+Alt+G", false, has_sel)) group_selection("Folder");
         if (ImGui::MenuItem("Ungroup", "Ctrl+U", false, has_sel)) ungroup_selection();
+        ImGui::Separator();
+        if (ImGui::MenuItem("Insert Object...", "Ctrl+I")) insert_object_requested_ = true;
         if (ImGui::MenuItem("Delete", "Del", false, !selection_.empty())) delete_selection();
         ImGui::EndMenu();
     }
@@ -207,7 +209,7 @@ void Editor::draw_ribbon() {
                 Instance* parent = has_sel ? selection_.front() : service("ServerScriptService");
                 insert("Script", parent);
             }
-            if (ribbon_button("home.import", "Import")) later("Importing local model files", "M4");
+            if (ribbon_button("home.import", "Import")) import_dialog();
             divider();
             if (ribbon_button("home.material", "Material", false, has_sel)) ImGui::OpenPopup("material");
             if (ribbon_button("home.color", "Color", false, has_sel)) ImGui::OpenPopup("color");

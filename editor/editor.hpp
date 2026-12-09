@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "engine/characters/follow_camera.hpp"
+#include "engine/characters/respawn.hpp"
 #include "engine/core/instance.hpp"
 #include "engine/render/camera.hpp"
 #include "engine/render/render_scene.hpp"
@@ -36,6 +37,7 @@
 #include "engine/input/input.hpp"
 #include "../engine/backpack/backpack.hpp"
 #include "engine/physics/physics_world.hpp"
+#include "engine/sound/sound_world.hpp"
 #include "engine/plugins/luau/luau_runner.hpp"
 #include "engine/plugins/plugin_host.hpp"
 #include "engine/plugins/selection.hpp"
@@ -85,6 +87,8 @@ private:
     void save_dialog();
     void poll_dialogs();  // handles answers from the system file dialogs
     void handle_dialog_answer(bool save, const std::string& path);  // empty path: cancelled
+    void import_dialog();
+    bool import_mesh(const std::filesystem::path& path);  // the Import button: a MeshPart from an OBJ or glTF file
     void update_title();
     // Leaving the place (New, Open, Quit) asks first when it has unsaved
     // changes; the prompt is drawn by draw_unsaved_prompt().
@@ -161,6 +165,7 @@ private:
     Instance* insert(const char* class_name, Instance* parent, bool select = true);
     Instance* add_instance(const char* class_name, Instance* parent, bool select);
     void insert_part(int shape);
+    void rest_in_view(Instance* part);  // moves a new part onto what the middle of the view looks at
     void insert_gui(const char* class_name);
     void delete_selection();
     // Solid modelling on the selection, one undo step each (modeling.cpp).
@@ -175,6 +180,12 @@ private:
     void duplicate_selection();
     void ungroup_selection();
     void select_all();
+    // Right-click menus and Insert Object (context_menu.cpp).
+    void draw_object_menu_items();
+    void draw_insert_object();
+    void focus_selection();
+    void select_parents();
+    void select_children();
     void toggle_on_selection(const char* prop);
     void set_on_selection(const char* prop, const Value& v);
     Instance* service(const char* name) const;
@@ -199,6 +210,9 @@ private:
     render::SceneParts casters_;    // parts in the sun's shadow map view, likewise
     int view_width_ = 0, view_height_ = 0;  // pixels, set while drawing the panel
     float view_scale_ = 1;                   // output pixels per GUI pixel (display density)
+    render::ParticleSystem particles_;      // ParticleEmitter particles, stepped in Edit and Play
+    std::vector<render::ParticleQuad> particle_quads_;  // this frame's, reused
+    Uint64 particle_ticks_ = 0;             // when particles last stepped
     gui::GuiDrawList gui_;                  // this frame's on-screen interface
     std::vector<gui::WorldGui> world_gui_;  // this frame's BillboardGuis and SurfaceGuis
     gui::TextEngine gui_text_;              // its font and glyph atlas, kept between frames
@@ -291,11 +305,22 @@ private:
     // plugged in before Play is there when Play starts.
     std::array<SDL_Gamepad*, input::kMaxGamepads> gamepads_{};
     std::shared_ptr<Instance> server_game_;
+    // Sounds in each world. Both keep time and fire Ended; only the
+    // client's is heard, as the player hears it.
+    std::unique_ptr<sound::SoundWorld> server_sounds_;
+    std::unique_ptr<sound::SoundWorld> client_sounds_;
+    characters::Respawner respawner_;  // brings dead players back while playing
     bool show_server_ = false;
     // The default camera while a character is followed (viewport.cpp), and
     // whether it has been pointed behind the character yet.
     characters::FollowCamera follow_camera_;
     bool following_ = false;
+    // The copy of inst in the world being shown: inst itself, or its twin
+    // in the other Play world (nullptr when it has none). For Emit and
+    // Clear called from the world that is not shown.
+    const Instance* shown_twin(Instance& inst) const;
+    // Lets Play's scripts reach particles_ (ParticleEmitter Emit, Clear).
+    script::ScriptVM::ParticleHooks particle_hooks();
     // Switches the shown world between client and server while playing.
     void show_play_side(bool server);
     // The runner of the world being shown, for the command bar.
@@ -340,6 +365,8 @@ private:
     Instance* explorer_reveal_ = nullptr;             // row to open the tree to and scroll into view
     char properties_search_[128] = "";
     char toolbox_search_[128] = "";
+    char insert_object_search_[128] = "";
+    bool insert_object_requested_ = false;  // Ctrl+I or a menu: open the picker this frame
     char command_[512] = "";
     std::vector<std::string> command_history_;  // command bar, Up/Down
     int toolbox_tab_ = 0;

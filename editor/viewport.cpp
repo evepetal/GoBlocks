@@ -6,6 +6,7 @@
 // the texture. The drawing itself lives in engine/render.
 #include <imgui.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <vector>
@@ -68,6 +69,12 @@ void Editor::draw_viewport() {
         scene_.attach(ws);  // free when it is the same Workspace as last frame
         scene_.set_detail_origin(camera_.position());  // far unions get simpler meshes (RenderFidelity)
         scene_.update();
+        // Particles run in Edit too, as in Studio, so emitters can be tuned
+        // without playing; a paused Play freezes them.
+        const Uint64 now = SDL_GetTicks();
+        const float dt = particle_ticks_ ? std::min(float(now - particle_ticks_) / 1000.0f, 0.1f) : 0.0f;
+        particle_ticks_ = now;
+        particles_.step(playing() && play_paused_ ? 0.0f : dt, scene_.emitters());
 
         if (SDL_GPUTexture* tex = renderer_.prepare(view_width_, view_height_)) {
             ImGui::Image(ImTextureRef(ImTextureID(tex)), size);
@@ -172,15 +179,22 @@ void Editor::viewport_input(float width, float height, float origin_x, float ori
         in.slow = io.KeyShift;
         if (ImGui::IsKeyPressed(ImGuiKey_Comma)) in.turn = -1;
         if (ImGui::IsKeyPressed(ImGuiKey_Period)) in.turn = 1;
-        if (ImGui::IsKeyPressed(ImGuiKey_F, false)) {
-            render::Vec3 centre;
-            float radius = 0;
-            std::vector<const Instance*> sel(selection_.begin(), selection_.end());
-            if (render::bounding_sphere(sel, &centre, &radius)) camera_.focus_on(centre, radius);
-        }
+        if (ImGui::IsKeyPressed(ImGuiKey_F, false)) focus_selection();
     }
     if (!update_follow_camera(in, (focused || looking_) && !io.WantTextInput && !io.KeyCtrl)) camera_.update(in);
     if (playing()) play_input(origin_x, origin_y, hovered, focused);
+
+    // A right click that did not turn the camera opens the object menu; it
+    // selects the part under the pointer first, unless that is already selected.
+    if (hovered && !used && ImGui::IsMouseReleased(ImGuiMouseButton_Right) && !ImGui::IsMouseDragging(ImGuiMouseButton_Right, 4)) {
+        const Instance* hit = render::pick_part(scene_.parts(), pointer_ray());
+        if (hit && !is_locked(hit) && !is_selected(const_cast<Instance*>(hit))) select(const_cast<Instance*>(hit), false);
+        ImGui::OpenPopup("##object_menu");
+    }
+    if (ImGui::BeginPopup("##object_menu")) {
+        draw_object_menu_items();
+        ImGui::EndPopup();
+    }
 
     // A left click that did not drag picks the part under the pointer, as
     // in Studio: locked parts (the baseplate) cannot be clicked, and Shift
@@ -295,6 +309,8 @@ void Editor::render_viewport(SDL_GPUCommandBuffer* cmd) {
         scene_.cull(frame.shadow.view_projection, &casters_);
         frame.casters = &casters_;
     }
+    particles_.quads({camera_.position(), camera_.right_vector(), camera_.up_vector()}, &particle_quads_);
+    frame.particles = &particle_quads_;
     frame.camera = &camera_;
     frame.time = float(SDL_GetTicks() - start_ticks_) / 1000.0f;
     // The interfaces: BillboardGuis and SurfaceGuis in the Workspace or

@@ -5,6 +5,7 @@
 #include <imgui.h>
 #include <misc/cpp/imgui_stdlib.h>
 
+#include <algorithm>
 #include <map>
 
 #include "style.hpp"
@@ -12,6 +13,14 @@
 namespace goblocks::editor {
 
 namespace {
+
+// True when two keypoints hold the same value, whatever their times.
+bool same_key(const NumberSequenceKeypoint& a, const NumberSequenceKeypoint& b) {
+    return a.value == b.value && a.envelope == b.envelope;
+}
+bool same_key(const ColorSequenceKeypoint& a, const ColorSequenceKeypoint& b) {
+    return a.value.r == b.value.r && a.value.g == b.value.g && a.value.b == b.value.b;
+}
 const char* enum_item_name(const api::EnumInfo* e, int32_t value) {
     for (uint16_t i = 0; e && i < e->count; ++i)
         if (e->items[i].value == value) return e->items[i].name;
@@ -121,6 +130,23 @@ void Editor::draw_properties() {
                         ImGui::TextUnformatted(target ? target->name().c_str() : "nil");
                     } else if constexpr (std::is_same_v<X, std::optional<PhysicalProperties>>) {
                         ImGui::TextUnformatted(x ? "Custom" : "Default");
+                    } else if constexpr (std::is_same_v<X, NumberRange>) {
+                        changed = ImGui::DragFloat2("##v", &x.min, 0.1f);
+                    } else if constexpr (std::is_same_v<X, NumberSequence> || std::is_same_v<X, ColorSequence>) {
+                        // shortcut: only a constant sequence (all keypoints equal) can be edited here;
+                        // add a keypoint graph editor when people need curves from the panel.
+                        bool constant = std::all_of(x.keys.begin(), x.keys.end(), [&](const auto& k) {
+                            return same_key(k, x.keys.front());
+                        });
+                        if (!constant || x.keys.empty()) {
+                            ImGui::TextColored(kTextDim, "%zu keypoints", x.keys.size());
+                        } else if constexpr (std::is_same_v<X, NumberSequence>) {
+                            float f = x.keys.front().value;
+                            if ((changed = ImGui::DragFloat("##v", &f, 0.05f))) x.keys = {{0, f, 0}, {1, f, 0}};
+                        } else {
+                            Color3 c = x.keys.front().value;
+                            if ((changed = ImGui::ColorEdit3("##v", &c.r, ImGuiColorEditFlags_Uint8))) x.keys = {{0, c}, {1, c}};
+                        }
                     } else {
                         ImGui::TextColored(kTextDim, "-");
                     }

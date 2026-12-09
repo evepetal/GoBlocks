@@ -31,6 +31,7 @@ namespace goblocks::script {
 
 struct RemoteState;      // remotes.cpp
 struct RunServiceState;  // run_service.cpp
+struct SoundState;       // sound_api.cpp
 struct CollectionState;  // collection_service.cpp
 struct AnimationState;   // animation_api.cpp
 
@@ -152,6 +153,17 @@ public:
     // With none (the client, plugins), LoadCharacter fails.
     std::function<void(Instance& player)>& character_loader() { return character_loader_; }
 
+    // ParticleEmitter:Emit and :Clear reach the drawn particles through
+    // these, since the particles live in engine/render, which this module
+    // cannot include. The editor sets them on Play's VMs; without them the
+    // calls do nothing (tests, plugins, the command bar).
+    struct ParticleHooks {
+        std::function<void(Instance& emitter, int count)> emit;
+        std::function<void(Instance& emitter)> clear;
+    };
+    void set_particle_hooks(ParticleHooks hooks) { particle_hooks_ = std::move(hooks); }
+    const ParticleHooks& particle_hooks() const { return particle_hooks_; }
+
     // RemoteEvent state: the sink, the side, and each remote's event
     // signals. Made by remotes.cpp on first use.
     std::shared_ptr<RemoteState>& remote_state() { return remote_state_; }
@@ -168,6 +180,9 @@ public:
     }
     bool playing() const { return playing_; }
     Side side() const { return side_; }
+
+    // Each Sound's event signals. Made by sound_api.cpp on first use.
+    std::shared_ptr<SoundState>& sound_state() { return sound_state_; }
 
     // How many event handlers are running inside one another (signals.cpp
     // limits it).
@@ -204,6 +219,7 @@ private:
     void* context_ = nullptr;
     std::shared_ptr<datastore::LocalStore> data_stores_;
     std::shared_ptr<RemoteState> remote_state_;
+    std::shared_ptr<SoundState> sound_state_;
     std::function<void(Instance& player)> character_loader_;
     std::shared_ptr<RunServiceState> run_service_state_;
     std::shared_ptr<CollectionState> collection_state_;
@@ -220,6 +236,7 @@ private:
     RunId next_run_ = 1;
     std::shared_ptr<Instance> game_;
     OutputSink sink_;
+    ParticleHooks particle_hooks_;
     VMLimits limits_;
     size_t memory_used_ = 0;
     lua_State* L_ = nullptr;

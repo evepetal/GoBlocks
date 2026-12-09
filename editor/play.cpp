@@ -10,6 +10,7 @@
 #include "engine/characters/spawn.hpp"
 #include "engine/datastore/local_store.hpp"
 #include "engine/script/remotes.hpp"
+#include "engine/script/sound_api.hpp"
 #include "engine/script/touch_events.hpp"
 #include "tools/targets.hpp"
 
@@ -35,6 +36,16 @@ replication::RemoteMessage to_bus(script::RemoteCall c, std::shared_ptr<Instance
     return m;
 }
 
+// Hands what a world's Sounds did this step to that world's scripts.
+void deliver_sound_events(sound::SoundWorld& sounds, script::ScriptVM& vm, double dt) {
+    for (const sound::SoundEvent& e : sounds.step(dt)) {
+        const char* name = e.kind == sound::SoundEvent::Kind::Ended     ? "Ended"
+                           : e.kind == sound::SoundEvent::Kind::DidLoop ? "DidLoop"
+                                                                        : "Loaded";
+        script::fire_sound_event(vm, e.sound, name, e.loop_count);
+    }
+}
+
 script::RemoteCall to_script(const replication::RemoteMessage& m) {
     script::RemoteCall c;
     c.kind = static_cast<script::RemoteCall::Kind>(m.kind);
@@ -52,6 +63,7 @@ void Editor::start_play() {
     if (playing()) {  // Play while paused resumes
         if (play_paused_) log(LogLine::Info, "Resumed.");
         play_paused_ = false;
+        client_sounds_->set_paused(false);
         return;
     }
     tools_.cancel();             // a drag in progress belongs to the edit place
@@ -92,6 +104,11 @@ void Editor::start_play() {
     server_game_ = copy;
     remote_bus_ = std::make_unique<replication::RemoteBus>();
     server_scripts_ = std::make_unique<script::ScriptRunner>(copy, sink, script::VMLimits{}, script::Side::Server);
+    // Player:LoadCharacter on the server, and respawns (respawn.hpp).
+    respawner_ = {};
+    server_scripts_->vm().character_loader() = [this](Instance& player) {
+        characters::load_character(player, [this](Instance& p) { characters::spawn_character(*server_game_, p); });
+    };
     server_input_ = input::InputHost::install(server_scripts_->vm());
     server_tools_ = backpack::ToolHost::install(server_scripts_->vm());
     // With one client, FireClient and FireAllClients both reach it.
@@ -108,13 +125,15 @@ void Editor::start_play() {
     // Touched and TouchEnded come from the server's physics. The client
     // has no physics yet, so its parts' touch events never fire.
     script::set_touch_events(server_scripts_->vm(), physics_->touched(), physics_->touch_ended());
+    server_scripts_->vm().set_particle_hooks(particle_hooks());
     server_scripts_->start();
     // The player's character joins the server world before the client world
     // is copied from it. Jointed, the smooth-bending rig, is the default
     // until the Avatar Settings panel lets the user choose.
     for (const auto& players : copy->children()) {
         if (!players->is_a("Players") || players->children().empty()) continue;
-        characters::spawn_character(*copy, *players->children().back());
+        if (std::get<bool>(players->get("CharacterAutoLoads", Access::Engine)))
+            characters::spawn_character(*copy, *players->children().back());
     }
     following_ = false;
 
@@ -138,7 +157,12 @@ void Editor::start_play() {
         // The server learns who sent it: the client's own player.
         remote_bus_->send_to_server(to_bus(std::move(call), client_player_.lock()));
     });
+    client_scripts_->vm().set_particle_hooks(particle_hooks());
     client_scripts_->start();
+    server_sounds_ = std::make_unique<sound::SoundWorld>(copy, sound::SoundWorld::Output::Silent);
+    client_sounds_ = std::make_unique<sound::SoundWorld>(client, sound::SoundWorld::Output::Speakers);
+    if (!client_sounds_->why_silent().empty())
+        log(LogLine::Warning, "Sounds are silent: " + client_sounds_->why_silent() + ".");
     show_server_ = false;
     game_ = client;
 }
@@ -155,6 +179,7 @@ void Editor::show_play_side(bool server) {
 void Editor::pause_play() {
     if (!playing()) return;
     play_paused_ = !play_paused_;
+    client_sounds_->set_paused(play_paused_);
     log(LogLine::Info, play_paused_ ? "Paused." : "Resumed.");
 }
 
@@ -162,7 +187,10 @@ void Editor::stop_play() {
     if (!playing()) return;
     tools_.cancel();
     selection_.clear();
-    // Scripts stop before their worlds go: the client first, then the server.
+    // Sounds go quiet first. Scripts stop before their worlds go: the
+    // client first, then the server.
+    client_sounds_.reset();
+    server_sounds_.reset();
     client_scripts_.reset();
     client_input_.reset();  // after its VM (engine/input/input.hpp)
     client_tools_.reset();
@@ -200,6 +228,9 @@ void Editor::step_play(double dt) {
     for (const auto& child : server_game_->children())
         if (child->is_a("Workspace")) characters::step_humanoids(*child, dt);
     physics_->step(dt);
+    for (const auto& child : server_game_->children())
+        if (child->is_a("Players"))
+            respawner_.step(*child, dt, [this](Instance& p) { characters::spawn_character(*server_game_, p); });
     server_scripts_->step(dt);
     replicator_->flush();
     remote_bus_->deliver_to_client(*replicator_, [this](const replication::RemoteMessage& m) {
@@ -211,6 +242,13 @@ void Editor::step_play(double dt) {
         script::deliver_remote(server_scripts_->vm(), to_script(m));
     });
     script::expire_remote_calls(server_scripts_->vm());
+    // Sounds last, so a Play call this step is heard this frame. The
+    // listener is the view camera (the server's sounds are silent, so it
+    // needs none).
+    const render::Vec3 eye = camera_.position();
+    client_sounds_->set_listener(CFrame{{eye.x, eye.y, eye.z}, camera_.rotation_rows()});
+    deliver_sound_events(*server_sounds_, server_scripts_->vm(), dt);
+    deliver_sound_events(*client_sounds_, client_scripts_->vm(), dt);
 }
 
 void Editor::add_awake_parts(const tools::ViewInfo& view, tools::Overlay& out) {
@@ -225,6 +263,23 @@ void Editor::add_awake_parts(const tools::ViewInfo& view, tools::Overlay& out) {
         Instance* shown = show_server_ ? awake[i] : replicator_->client_twin(*awake[i]);
         if (shown) tools::draw_box({tools::part_cframe(*shown), tools::part_size(*shown)}, view, kAwakeColor, 1.0f, out);
     }
+}
+
+const Instance* Editor::shown_twin(Instance& inst) const {
+    if (!replicator_) return &inst;
+    const Instance* root = &inst;
+    while (root->parent()) root = root->parent();
+    if (root == game_.get()) return &inst;
+    return show_server_ ? replicator_->server_twin(inst) : replicator_->client_twin(inst);
+}
+
+script::ScriptVM::ParticleHooks Editor::particle_hooks() {
+    return {[this](Instance& emitter, int count) {
+                if (const Instance* shown = shown_twin(emitter)) particles_.emit(shown, count);
+            },
+            [this](Instance& emitter) {
+                if (const Instance* shown = shown_twin(emitter)) particles_.clear(shown);
+            }};
 }
 
 }  // namespace goblocks::editor

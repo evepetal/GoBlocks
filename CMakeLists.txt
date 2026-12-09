@@ -96,6 +96,7 @@ add_library(goblocks_script STATIC
     engine/script/datastore_api.cpp
     engine/script/lighting_api.cpp
     engine/script/remotes.cpp
+    engine/script/sound_api.cpp
     engine/script/humanoid_api.cpp
     engine/script/run_service.cpp
     engine/script/touch_events.cpp
@@ -118,10 +119,13 @@ add_subdirectory(engine/backpack)
 # sees Manifold) and the Union/Intersect/Negate/Separate tools on instances
 # (engine/modeling).
 include(cmake/Manifold.cmake)
+include(cmake/MeshDependencies.cmake)
 add_library(goblocks_geometry STATIC
+    engine/geometry/mesh_file.cpp
     engine/geometry/primitives.cpp
     engine/geometry/solid.cpp)
 target_link_libraries(goblocks_geometry PUBLIC goblocks_core PRIVATE manifold)
+target_include_directories(goblocks_geometry SYSTEM PRIVATE ${GOBLOCKS_MESH_DIR}/cgltf)
 add_library(goblocks_modeling STATIC
     engine/modeling/operation_data.cpp
     engine/modeling/solid_modeling.cpp)
@@ -148,6 +152,11 @@ add_subdirectory(engine/codeedit)
 # See engine/gui/CMakeLists.txt and cmake/GuiDependencies.cmake.
 include(cmake/GuiDependencies.cmake)
 add_subdirectory(engine/gui)
+
+# Sound playback (miniaudio). See engine/sound/CMakeLists.txt and
+# cmake/SoundDependencies.cmake, which reuses the stb commit pinned above.
+include(cmake/SoundDependencies.cmake)
+add_subdirectory(engine/sound)
 
 # Reading and writing place and model files (native formats, Roblox import).
 add_library(goblocks_formats STATIC
@@ -295,7 +304,8 @@ if(GOBLOCKS_BUILD_EDITOR)
         editor/transform_tools.cpp editor/tools/overlay_imgui.cpp
         editor/settings_dialog.cpp editor/self_test.cpp editor/files.cpp editor/modeling.cpp editor/play.cpp editor/play_input.cpp editor/plugins.cpp editor/plugin_input.cpp)
     target_link_libraries(goblocks_editor PUBLIC goblocks_core goblocks_profile goblocks_history goblocks_formats goblocks_modeling goblocks_plugins goblocks_plugins_luau goblocks_renderer goblocks_tools goblocks_settings goblocks_script imgui nanosvg Luau.VM Luau.Compiler goblocks_physics goblocks_replication goblocks_characters goblocks_input goblocks_backpack)
-    target_sources(goblocks_editor PRIVATE editor/clipboard.cpp)  # own line: keeps merges with the list above clean
+    target_sources(goblocks_editor PRIVATE editor/clipboard.cpp editor/context_menu.cpp)  # own line: keeps merges with the list above clean
+    target_link_libraries(goblocks_editor PUBLIC goblocks_sound)  # own line, for the same reason
     # Script tabs (own lines, for clean merges like clipboard.cpp above).
     target_sources(goblocks_editor PRIVATE editor/script_editor.cpp editor/code_view.cpp)
     target_link_libraries(goblocks_editor PUBLIC goblocks_codeedit)
@@ -371,8 +381,12 @@ if(GOBLOCKS_BUILD_TESTS)
     target_link_libraries(test_gui PRIVATE goblocks_gui)
     goblocks_warnings(test_gui)
     add_test(NAME gui COMMAND test_gui)
+    add_executable(test_sound tests/test_sound.cpp)
+    target_link_libraries(test_sound PRIVATE goblocks_sound)
+    goblocks_warnings(test_sound)
+    add_test(NAME sound COMMAND test_sound)
 
-    foreach(t camera scene render_scene)
+    foreach(t camera scene render_scene particles)
         add_executable(test_${t} tests/test_${t}.cpp)
         target_link_libraries(test_${t} PRIVATE goblocks_render)
         goblocks_warnings(test_${t})
