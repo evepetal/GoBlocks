@@ -230,6 +230,13 @@ How it fits together:
   data stores (JSON-shaped values only, saved with `codec::to_json`).
   `push_packed` builds a fresh Luau value back. One packer serves both, so
   one test suite covers both (`docs/design/0008-value-codec.md`).
+- **Remotes.** `remotes.cpp` gives RemoteEvent and UnreliableRemoteEvent
+  their Fire methods and events. A Fire call packs its arguments
+  (`PackRules::Remote`) and hands them to the VM's remote sink. The editor
+  puts them on `engine/replication`'s `RemoteBus`, and after the sender's
+  scripts have run, delivers them into the other world's VM with
+  `deliver_remote`, with instances swapped for their twins
+  (`docs/design/0010-server-and-client-worlds.md`).
 - **Data stores.** `datastore_api.cpp` gives `DataStoreService` and
   `DataStore` their methods. Values go through `pack.hpp` and
   `codec::to_json` into `engine/datastore`'s `LocalStore`: one JSON file
@@ -570,7 +577,8 @@ Jolt is linked privately; no header outside this folder includes it.
 | `paths.hpp` | Where bundled data (`share/goblocks` or the source tree's `assets/`) and user settings (the layout file) live. |
 
 Each frame: SDL events → Dear ImGui new frame → play step (while playing:
-physics, server scripts, replication to the client, client scripts) → bars → dock space →
+physics, server scripts, replication to the client, remotes to the
+client, client scripts, remotes to the server) → bars → dock space →
 panels (the Viewport reads the scene and sizes the 3D texture) → the 3D
 pass into that texture → the UI pass into the swapchain. Panels read the place directly and call
 actions to change it.

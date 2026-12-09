@@ -7,6 +7,7 @@
 #include <algorithm>
 
 #include "engine/datastore/local_store.hpp"
+#include "engine/script/remotes.hpp"
 #include "tools/targets.hpp"
 
 namespace goblocks::editor {
@@ -53,7 +54,12 @@ void Editor::start_play() {
     // The server starts first and the player joins it, as in the reference
     // engine. Scripts run before the first physics step.
     server_game_ = copy;
+    remote_bus_ = std::make_unique<replication::RemoteBus>();
     server_scripts_ = std::make_unique<script::ScriptRunner>(copy, sink, script::VMLimits{}, script::Side::Server);
+    // With one client, FireClient and FireAllClients both reach it.
+    script::set_remote_sink(server_scripts_->vm(), script::RemoteSide::Server, [this](script::RemoteCall call) {
+        remote_bus_->send_to_client(*call.remote, std::move(call.args));
+    });
     // Data stores read what is saved beside the place; what scripts save
     // while playing goes to an overlay that is dropped with the VM on Stop.
     // Only the server has them, as in the reference engine.
@@ -69,11 +75,16 @@ void Editor::start_play() {
     std::shared_ptr<Instance> client = replicator_->client();
     for (const auto& players : copy->children()) {
         if (!players->is_a("Players") || players->children().empty()) continue;
+        // The player the server just added is its last child.
         Instance* twin = replicator_->client_twin(*players->children().back());
         for (const auto& c : client->children())
             if (c->is_a("Players")) c->set("LocalPlayer", InstanceRef(twin), Access::Engine);
+        if (twin) client_player_ = twin->weak_from_this();
     }
     client_scripts_ = std::make_unique<script::ScriptRunner>(client, sink, script::VMLimits{}, script::Side::Client);
+    script::set_remote_sink(client_scripts_->vm(), script::RemoteSide::Client, [this](script::RemoteCall call) {
+        if (auto player = client_player_.lock()) remote_bus_->send_to_server(*call.remote, *player, std::move(call.args));
+    });
     client_scripts_->start();
     show_server_ = false;
     game_ = client;
@@ -102,6 +113,7 @@ void Editor::stop_play() {
     client_scripts_.reset();
     replicator_.reset();
     server_scripts_.reset();
+    remote_bus_.reset();
     physics_.reset();
     server_game_.reset();
     show_server_ = false;
@@ -123,10 +135,18 @@ void Editor::step_play(double dt) {
     dt = std::clamp(dt, 0.0, 0.1);
     // Server: physics, then scripts at the Heartbeat point. Then the
     // server's changes reach the client, whose scripts run last.
+    // Remotes are delivered after the sender's scripts have run, so a Fire
+    // call is never received in the same step it was made.
     physics_->step(dt);
     server_scripts_->step(dt);
     replicator_->flush();
+    remote_bus_->deliver_to_client(*replicator_, [this](const replication::RemoteMessage& m) {
+        script::deliver_remote(client_scripts_->vm(), m.remote, m.player, m.args);
+    });
     client_scripts_->step(dt);
+    remote_bus_->deliver_to_server(*replicator_, [this](const replication::RemoteMessage& m) {
+        script::deliver_remote(server_scripts_->vm(), m.remote, m.player, m.args);
+    });
 }
 
 void Editor::add_awake_parts(const tools::ViewInfo& view, tools::Overlay& out) {

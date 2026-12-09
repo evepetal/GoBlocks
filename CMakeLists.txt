@@ -91,6 +91,7 @@ add_library(goblocks_script STATIC
     engine/script/local_player.cpp
     engine/script/pack.cpp
     engine/script/datastore_api.cpp
+    engine/script/remotes.cpp
     ${GOBLOCKS_SCRIPT_TYPE_SOURCES})
 target_link_libraries(goblocks_script PUBLIC goblocks_core goblocks_codec goblocks_datastore Luau.VM Luau.Compiler PRIVATE goblocks_profile)
 target_compile_definitions(goblocks_script PRIVATE GOBLOCKS_VERSION="${PROJECT_VERSION}")
@@ -186,8 +187,8 @@ endif()
 goblocks_warnings(goblocks_datastore)
 
 # Play's server and client worlds: server-to-client replication.
-add_library(goblocks_replication STATIC engine/replication/replicator.cpp)
-target_link_libraries(goblocks_replication PUBLIC goblocks_core)
+add_library(goblocks_replication STATIC engine/replication/replicator.cpp engine/replication/remote_bus.cpp)
+target_link_libraries(goblocks_replication PUBLIC goblocks_core goblocks_codec)
 if(MSVC)
     target_compile_options(goblocks_replication PRIVATE /W4)
 else()

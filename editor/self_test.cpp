@@ -357,6 +357,19 @@ int Editor::run_self_test() {
         script->set("Source", std::string("local p = Instance.new('Part') p.Name = 'FromScript' p.Parent = workspace "
                                           "print('script ran in play')"));
         script->set_parent(service("ServerScriptService"));
+        // A remote round trip: the client fires, the server answers.
+        auto ping = Instance::create("RemoteEvent");
+        ping->set("Name", std::string("Ping"));
+        ping->set_parent(service("ReplicatedStorage"));
+        auto answer = Instance::create("Script");
+        answer->set("Source", std::string("game.ReplicatedStorage.Ping.OnServerEvent:Connect(function(p, x) "
+                                          "game.ReplicatedStorage.Ping:FireClient(p, x + 1) end)"));
+        answer->set_parent(service("ServerScriptService"));
+        auto ask = Instance::create("LocalScript");
+        ask->set("Source", std::string("local r = game.ReplicatedStorage:WaitForChild('Ping') "
+                                       "r.OnClientEvent:Connect(function(v) print('remote round trip ' .. v) end) "
+                                       "r:FireServer(1)"));
+        ask->set_parent(service("ReplicatedFirst"));
         checkpoint("Add script");
         insert_part(1);
         Instance* falling = selection_.front();
@@ -374,6 +387,11 @@ int Editor::run_self_test() {
         check(service("Workspace")->find_first_child("FromScript") != nullptr, "scripts run when play starts");
         check(ws->find_first_child("FromScript") == nullptr, "scripts change only the copy");
         for (int i = 0; i < 30; ++i) step_play(1.0 / 60);
+        {
+            bool round_trip = false;
+            for (const LogLine& l : log_) round_trip |= l.text == "remote round trip 2";
+            check(round_trip, "a RemoteEvent goes from client to server and back");
+        }
         show_awake_parts_ = true;  // this frame also draws the Awake Parts outlines
         frame();
         show_awake_parts_ = false;

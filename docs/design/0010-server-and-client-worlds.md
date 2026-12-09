@@ -1,6 +1,6 @@
 # 0010: Server and client worlds in Play
 
-- **Status:** Accepted (worlds, scripts per side and the editor view are built; remotes are next)
+- **Status:** Accepted (worlds, scripts per side, the editor view and RemoteEvent are built; RemoteFunction is next)
 - **Module:** new `engine/replication`, with changes to `engine/script` and `editor/play.cpp`
 - **Pull request:** the one that adds this note. The code follows in later PRs.
 
@@ -97,6 +97,12 @@ one client world, like Studio's Start Server and Player with one player
   edit place unchanged.
 
 ## Open questions
+
+- Built after this note: remote events that arrive before anything is
+  connected wait for the first handler (at most 256 per event, our
+  number), as the reference engine queues them. UnreliableRemoteEvent
+  behaves like RemoteEvent for now: the 1000-byte limit from probe 07 is
+  not enforced yet.
 
 - The exact frame order between Heartbeat, Stepped and replication. The
   docs give the order of RunService events but not where replication

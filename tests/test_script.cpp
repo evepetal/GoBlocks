@@ -23,6 +23,7 @@
 #include "../engine/datastore/local_store.hpp"
 #include "../engine/script/local_player.hpp"
 #include "../engine/script/pack.hpp"
+#include "../engine/script/remotes.hpp"
 #include "../engine/script/script_runner.hpp"
 #include "../engine/script/script_vm.hpp"
 #include "../engine/script/signals.hpp"
@@ -750,6 +751,67 @@ static void test_data_stores() {
     fs::remove_all(root);
 }
 
+// RemoteEvent in two VMs standing for the server and the client. Here both
+// see one place, so the "bus" hands calls across unchanged.
+static void test_remote_events() {
+    Log log;
+    auto game = make_place();
+    auto player = Instance::create("Player", Access::Engine);
+    auto remote = Instance::create("RemoteEvent", Access::Engine);
+    remote->set("Name", std::string("Ping"), Access::Engine);
+    remote->set_parent(game->find_first_child("ReplicatedStorage"));
+    ScriptVM server(game, log.sink()), client(game, log.sink());
+    server.set_timeout(0);
+    client.set_timeout(0);
+
+    // Without Play's two worlds, Fire calls fail clearly.
+    CHECK(!server.run_source("game.ReplicatedStorage.Ping:FireAllClients()"));
+    CHECK(log.contains(OutputKind::Error, "needs Play's server and client worlds"));
+
+    std::vector<RemoteCall> to_server, to_client;
+    set_remote_sink(server, RemoteSide::Server, [&](RemoteCall c) { to_client.push_back(std::move(c)); });
+    set_remote_sink(client, RemoteSide::Client, [&](RemoteCall c) { to_server.push_back(std::move(c)); });
+
+    // Each side may only fire its own way.
+    log.lines.clear();
+    CHECK(!server.run_source("game.ReplicatedStorage.Ping:FireServer()"));
+    CHECK(log.contains(OutputKind::Error, "FireServer can only be called from the client"));
+    CHECK(!client.run_source("game.ReplicatedStorage.Ping:FireAllClients()"));
+    CHECK(log.contains(OutputKind::Error, "FireAllClients can only be called from the server"));
+    CHECK(!server.run_source("game.ReplicatedStorage.Ping:FireClient(workspace)"));
+    CHECK(log.contains(OutputKind::Error, "must be a Player"));
+
+    // Client to server: the count is kept, trailing nil included, and the
+    // handler gets the player first.
+    CHECK(server.run_source(R"(
+        game.ReplicatedStorage.Ping.OnServerEvent:Connect(function(player, ...)
+            print("server got", player.ClassName, select("#", ...), (...))
+        end)
+    )"));
+    CHECK(client.run_source("game.ReplicatedStorage.Ping:FireServer('hi', nil)"));
+    CHECK(to_server.size() == 1 && to_server[0].args.size() == 2);
+    CHECK(log.last_print() != "server got Player 2 hi");  // not delivered yet
+    deliver_remote(server, to_server[0].remote, player, to_server[0].args);
+    server.step(0);
+    CHECK(log.last_print() == "server got Player 2 hi");
+
+    // Server to client: events sent before anything connects wait for the
+    // first handler.
+    CHECK(server.run_source("game.ReplicatedStorage.Ping:FireAllClients({n = 1}) "
+                            "game.ReplicatedStorage.Ping:FireAllClients({n = 2})"));
+    CHECK(to_client.size() == 2 && to_client[0].to == RemoteCall::To::AllClients);
+    for (auto& c : to_client) deliver_remote(client, c.remote, nullptr, c.args);
+    CHECK(client.run_source(R"(
+        local got = {}
+        game.ReplicatedStorage.Ping.OnClientEvent:Connect(function(t) table.insert(got, t.n) end)
+        task.wait()
+        print("client got " .. table.concat(got, ","))
+    )"));
+    client.step(1);
+    CHECK(log.last_print() == "client got 1,2");
+    if (failures) log.dump();
+}
+
 // ---- 2. Luau files
 
 static bool run_file(const std::filesystem::path& path) {
@@ -802,6 +864,7 @@ int main(int argc, char** argv) {
     test_profile_zones();
     test_pack_rules();
     test_data_stores();
+    test_remote_events();
 
     if (argc > 1) {
         std::vector<std::filesystem::path> files;

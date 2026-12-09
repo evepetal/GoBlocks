@@ -33,6 +33,12 @@ class Instance abstract
 
 class Folder : Instance
 
+# Remotes: messages between Play's server world and client world, over a
+# loopback queue inside one process (engine/replication/remote_bus.hpp).
+class BaseRemoteEvent : Instance abstract
+class RemoteEvent : BaseRemoteEvent
+class UnreliableRemoteEvent : BaseRemoteEvent
+
 # GoBlocks only. Stands in for an instance whose class a file names but
 # GoBlocks does not implement yet (or leaves out, for online services). It
 # keeps the original class name and properties and writes them back on save.

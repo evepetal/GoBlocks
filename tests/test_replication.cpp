@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <string>
 
+#include "../engine/replication/remote_bus.hpp"
 #include "../engine/replication/replicator.hpp"
 
 using namespace goblocks;
@@ -115,6 +116,54 @@ int main() {
     secret->set("Transparency", 1.0, Access::Engine);
     rep.flush();
     CHECK(!rep.client_twin(*secret));
+
+    // The remote bus: messages wait for delivery, and instances become
+    // their twins in the receiving world, or nil.
+    {
+        auto remote = add(rs, "RemoteEvent", "Ping");
+        auto player = add(add(server.get(), "Players", "Players").get(), "Player", "Player1");
+        rep.flush();
+        Instance* cremote = rep.client_twin(*remote);
+        Instance* cplayer = rep.client_twin(*player);
+        CHECK(cremote && cplayer);
+        auto ref = [](Instance* i) { return codec::Packed{Value{InstanceRef{i}}}; };
+        codec::PackedTable t;
+        t.fields.push_back({"part", ref(part)});
+        t.fields.push_back({"secret", ref(secret)});
+
+        RemoteBus bus;
+        bus.send_to_client(*remote, {ref(part), ref(secret), codec::Packed{t}});
+        std::vector<RemoteMessage> got;
+        bus.deliver_to_client(rep, [&](const RemoteMessage& m) {
+            got.push_back(m);
+            bus.send_to_client(*remote, {});  // sent while delivering: waits
+        });
+        CHECK(got.size() == 1 && got[0].remote.get() == cremote && !got[0].player);
+        CHECK(got.size() == 1 && got[0].args.size() == 3);
+        if (got.size() == 1 && got[0].args.size() == 3) {
+            auto* v = std::get_if<Value>(&got[0].args[0].data);
+            CHECK(v && std::get<InstanceRef>(*v).get() == rep.client_twin(*part));
+            CHECK(std::holds_alternative<Nil>(got[0].args[1].data));
+            auto& table = std::get<codec::PackedTable>(got[0].args[2].data);
+            CHECK(table.fields.size() == 1 && table.fields[0].first == "part");
+        }
+        got.clear();
+        bus.deliver_to_client(rep, [&](const RemoteMessage& m) { got.push_back(m); });
+        CHECK(got.size() == 1);
+
+        // Client to server: the player comes along; a client-only instance
+        // arrives as nil.
+        auto local_only = add(rep.client_twin(*ws), "Part", "LocalOnly");
+        bus.send_to_server(*cremote, *cplayer, {ref(local_only.get()), ref(rep.client_twin(*part))});
+        got.clear();
+        bus.deliver_to_server(rep, [&](const RemoteMessage& m) { got.push_back(m); });
+        CHECK(got.size() == 1 && got[0].remote == remote && got[0].player == player);
+        if (got.size() == 1 && got[0].args.size() == 2) {
+            CHECK(std::holds_alternative<Nil>(got[0].args[0].data));
+            auto* v = std::get_if<Value>(&got[0].args[1].data);
+            CHECK(v && std::get<InstanceRef>(*v).get() == part);
+        }
+    }
 
     if (failures) std::fprintf(stderr, "%d failure(s)\n", failures);
     return failures ? 1 : 0;

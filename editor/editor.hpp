@@ -31,6 +31,7 @@
 #include "engine/plugins/luau/luau_runner.hpp"
 #include "engine/plugins/plugin_host.hpp"
 #include "engine/plugins/selection.hpp"
+#include "engine/replication/remote_bus.hpp"
 #include "engine/replication/replicator.hpp"
 #include "engine/script/script_runner.hpp"
 #include "icons.hpp"
@@ -231,7 +232,9 @@ private:
     std::unique_ptr<physics::PhysicsWorld> physics_;  // only while playing
     // Server first: it is made first and dropped last. Only while playing.
     std::unique_ptr<script::ScriptRunner> server_scripts_;
+    std::unique_ptr<replication::RemoteBus> remote_bus_;   // made before any script runs
     std::unique_ptr<replication::Replicator> replicator_;  // owns the client world
+    std::weak_ptr<Instance> client_player_;                // the client's LocalPlayer
     std::unique_ptr<script::ScriptRunner> client_scripts_;
     std::shared_ptr<Instance> server_game_;
     bool show_server_ = false;
