@@ -356,6 +356,24 @@ static void test_should_run() {
     CHECK(gui && should_run(*add(gui, "LocalScript"), *game));
     Instance* players = game->find_first_child("Players");
     CHECK(std::get<InstanceRef>(players->get("LocalPlayer", Access::Engine)).get() == player.get());
+
+    // With separate worlds, each side runs only its own scripts.
+    const Side S = Side::Server, C = Side::Client;
+    Instance* legacy = script_in("Workspace");
+    CHECK(should_run(*legacy, *game, S) && !should_run(*legacy, *game, C));
+    Instance* server = script_in("ReplicatedStorage", "Script", 1);
+    CHECK(should_run(*server, *game, S) && !should_run(*server, *game, C));
+    Instance* client = script_in("ReplicatedStorage", "Script", 2);
+    CHECK(!should_run(*client, *game, S) && should_run(*client, *game, C));
+    Instance* local = script_in("ReplicatedFirst", "LocalScript");
+    CHECK(!should_run(*local, *game, S) && should_run(*local, *game, C));
+
+    // A server world's player is not its local player.
+    auto server_game = make_full_place();
+    auto joined = add_local_player(*server_game, false);
+    Instance* server_players = server_game->find_first_child("Players");
+    Value local_player = server_players->get("LocalPlayer", Access::Engine);
+    CHECK(joined && joined->parent() == server_players && !std::get_if<InstanceRef>(&local_player));
 }
 
 static void test_runner_starts_and_stops() {
@@ -672,7 +690,7 @@ static void test_data_stores() {
 
     // Without a store (plugins, edit mode) the calls fail clearly.
     CHECK(!vm.run_source("game:GetService('DataStoreService'):GetDataStore('x'):GetAsync('k')"));
-    CHECK(log.contains(OutputKind::Error, "only available while a place is playing"));
+    CHECK(log.contains(OutputKind::Error, "only works in server scripts"));
 
     auto store = std::make_shared<datastore::LocalStore>(root, datastore::LocalStore::Writes::ToFiles);
     vm.set_data_stores(store);

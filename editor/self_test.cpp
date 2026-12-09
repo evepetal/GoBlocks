@@ -367,7 +367,7 @@ int Editor::run_self_test() {
         const int edit_parts = count_parts(ws);
 
         start_play();
-        check(playing() && game_ != edit_place, "play runs on a copy of the place");
+        check(playing() && game_ != edit_place && game_ == replicator_->client(), "play shows the client world");
         Instance* copy = service("Workspace")->find_first_child("FallingPart");
         check(copy && copy != falling, "the copy has its own parts");
         check(service("Workspace")->find_first_child("FromScript") != nullptr, "scripts run when play starts");
@@ -379,13 +379,21 @@ int Editor::run_self_test() {
         check(copy && std::get<CFrame>(copy->get("CFrame")).pos.y < 90, "an unanchored part falls while playing");
         {
             std::vector<Instance*> awake = physics_->awake_parts();
-            check(std::find(awake.begin(), awake.end(), copy) != awake.end(), "a falling part counts as awake");
+            // Physics runs on the server world; the client shows its twin.
+            Instance* server_copy = replicator_->server_twin(*copy);
+            check(server_copy && server_copy != copy && std::find(awake.begin(), awake.end(), server_copy) != awake.end(),
+                  "a falling part counts as awake on the server");
         }
         check(std::get<CFrame>(falling->get("CFrame")).pos.y == 100, "the edit place does not move while playing");
         pause_play();
         const float paused_at = copy ? std::get<CFrame>(copy->get("CFrame")).pos.y : 0;
         for (int i = 0; i < 10; ++i) step_play(1.0 / 60);
         check(copy && std::get<CFrame>(copy->get("CFrame")).pos.y == paused_at, "pause freezes physics");
+        show_play_side(true);
+        check(game_ == server_game_ && service("ServerScriptService") != nullptr, "the server world can be shown");
+        show_play_side(false);
+        check(game_ == replicator_->client() && service("ServerScriptService") == nullptr,
+              "the client world has no server-only containers");
         insert_part(1);  // an edit during play: goes to the copy, and is announced once
         check(count_parts(ws) == edit_parts, "edits while playing do not reach the edit place");
 

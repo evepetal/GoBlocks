@@ -134,6 +134,11 @@ void Editor::draw_ribbon() {
     ImGui::SameLine();
     if (icon_button("stop", "play.stop", "Stop", kError))
         stop_play();
+    if (playing()) {
+        // Which world the view, Explorer and command bar show while playing.
+        ImGui::SameLine();
+        if (ImGui::Button(show_server_ ? "Current: Server" : "Current: Client")) show_play_side(!show_server_);
+    }
     static const char* tabs[] = {"Home", "Model", "Avatar", "UI", "Script", "Plugins"};
     float tabs_w = 0;
     for (const char* t : tabs) tabs_w += ImGui::CalcTextSize(t).x + 28;
@@ -289,7 +294,7 @@ void Editor::run_command(const std::string& source) {
         log(level, std::string(text));
     };
     if (playing()) {
-        scripts_->vm().run_source(source);  // errors reach the Output through the runner's sink
+        shown_scripts().vm().run_source(source);  // errors reach the Output through the runner's sink
         return;
     }
     if (!command_vm_) {

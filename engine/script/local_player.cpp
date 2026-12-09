@@ -20,7 +20,7 @@ void copy_children(const Instance* from, Instance& to) {
 
 }  // namespace
 
-std::shared_ptr<Instance> add_local_player(Instance& game) {
+std::shared_ptr<Instance> add_local_player(Instance& game, bool make_local) {
     Instance* players = child_of_class(game, "Players");
     if (!players) return nullptr;
 
@@ -47,7 +47,7 @@ std::shared_ptr<Instance> add_local_player(Instance& game) {
 
     // LocalPlayer is set first so code watching Players (the script runner)
     // already knows this is the local player when it arrives.
-    players->set("LocalPlayer", InstanceRef(player), Access::Engine);
+    if (make_local) players->set("LocalPlayer", InstanceRef(player), Access::Engine);
     player->set_parent(players);
     return player;
 }

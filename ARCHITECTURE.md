@@ -172,15 +172,17 @@ change is needed for it to appear in the Properties panel.
 ## Scripting (`engine/script`)
 
 One `ScriptVM` runs the scripts of one place. In play mode a `ScriptRunner`
-owns it: the editor makes one when play starts and drops it when play
-stops, so nothing a script did survives into edit mode. Library: `goblocks_script` (links `goblocks_core`, `Luau.VM`,
+owns it: the editor makes one for the server world and one for the client
+world when play starts (`Side::Server` and `Side::Client`; each runs only
+its side's scripts) and drops them when play stops, so nothing a script
+did survives into edit mode. Library: `goblocks_script` (links `goblocks_core`, `Luau.VM`,
 `Luau.Compiler`; Luau is pinned in `cmake/Luau.cmake`).
 
 | File | Job |
 | --- | --- |
 | `script_vm.hpp/.cpp` | Creates the `lua_State`, installs everything below, applies the sandbox, enforces the memory budget (custom allocator) and the per-resume time limit (interrupt callback). `run_script` starts a Script; `run_source` runs command-bar code; `step(now)` is called once per frame. |
 | `script_runner.hpp/.cpp` | Play mode's scripts. `should_run` says whether a Script or LocalScript runs where it is (service, RunContext, enabled; the rules are in its header comment). `ScriptRunner` starts the ones that should when play starts, then watches the place: a script that arrives where scripts run starts, one that is disabled or leaves the place stops, and a RunContext change restarts it. ModuleScripts run only when required; a module's code belongs to the script that required it first, and stops with it (a load cut short that way fails for every other requirer). |
-| `local_player.hpp/.cpp` | Adds the local player (Player1, with PlayerScripts, PlayerGui and Backpack filled from the Starter containers) so LocalScripts have somewhere to run. One world plays both sides until separate server and client worlds arrive (plan, M7). |
+| `local_player.hpp/.cpp` | Adds the player (Player1, with PlayerScripts, PlayerGui and Backpack filled from the Starter containers) so LocalScripts have somewhere to run. The server world's player is not its LocalPlayer; the client gets the player by replication and makes it its LocalPlayer. |
 | `scheduler.hpp/.cpp` | `TaskScheduler`: which suspended thread runs when. Backs `task.*`, legacy `wait/spawn/delay`, and `require` of a module that yields. |
 | `bindings.hpp` | The functions every binding file shares: push/read values, instances and enum items, and the `register_*` entry points. |
 | `instance_api.cpp` | Instances in Luau: property get/set through Reflection, the Instance and DataModel methods, `Instance.new`, `Clone`, `Destroy`. |
@@ -550,13 +552,13 @@ Jolt is linked privately; no header outside this folder includes it.
 | `modeling.cpp` | Model tab Union, Intersect, Negate and Separate (Ctrl+Shift+G, I, N, U). `engine/modeling` builds the new instances; this file swaps them in for the selection as one undo step each. |
 | `plugins.cpp` | The plugin host with its Luau runner (each plugin in its own VM, print and errors to Output, stepped every frame), the Selection service shared with plugins (kept in step with `selection_` once per frame; empty to plugins during Play), plugin toolbars on the Plugins tab (Click handlers run after drawing) and the Manage Plugins window. |
 | `plugin_input.cpp` | The active plugin's mouse and keys in the viewport (picking through its TargetFilter, Up events to the plugin that got the Down), and how plugin tools and the editor's own tools take turns. |
-| `toolbar.cpp` | Menu bar, ribbon tabs and buttons, command bar (runs Luau on the open place, or on the play copy during Play), status bar. |
+| `toolbar.cpp` | Menu bar, ribbon tabs and buttons, command bar (runs Luau on the open place, or on the world shown during Play), status bar. |
 | `explorer.cpp` | Explorer panel: the instance tree, search, Shift-click ranges, drag the selection to reparent, open to a selected row. |
 | `properties.cpp` | Properties panel: one widget per value type, grouped by category. With several objects selected, the shared properties, edited on all at once. |
 | `toolbox.cpp` | Toolbox panel: parts, materials and My Models (saved `.gbm` files); local only, no online store. |
 | `output.cpp` | Output panel: the log with filters. |
 | `profiler.cpp` | Profiler panel (View > Profiler, Ctrl+Alt+F6): a frame-time graph of recent frames (click a bar to inspect it), a timeline of that frame's zones, and per-zone totals. Data comes from `engine/profile`. |
-| `play.cpp` | Play, Pause and Stop (also F5 and Shift+F5). Play copies the place with `Instance::clone` (references inside it move to the copies), swaps it in as `game_`, and runs `engine/physics` and the place's scripts (`engine/script/script_runner`) on it; Stop throws the copy away, so nothing done while playing reaches the place being edited. Undo and redo are off while playing; Save writes the edit place, and opening or starting a place stops play. |
+| `play.cpp` | Play, Pause and Stop (also F5 and Shift+F5). Play copies the place with `Instance::clone` (references inside it move to the copies) into the server world, which runs `engine/physics` and the server's scripts; `engine/replication` makes the client world from it, which runs the LocalScripts and is shown as `game_` (the "Current: Client/Server" button switches; note 0010). Stop throws both worlds away, so nothing done while playing reaches the place being edited. Undo and redo are off while playing; Save writes the edit place, and opening or starting a place stops play. |
 | `viewport.cpp` | The Viewport panel: shows the renderer's texture, turns mouse and keys into camera moves, clicks into selection, and records the 3D pass each frame. |
 | `transform_tools.cpp` | Connects `editor/tools` to the editor: fills a `ToolFrame` from Dear ImGui input, applies a requested selection, draws the overlay. Called first in `viewport_input`, so a tool that takes the mouse blocks camera drags and clicks. |
 | `self_test.cpp` | `goblocks --editor-test`: opens the real editor offscreen, draws frames, runs the main actions and checks every panel drew. CTest runs it as `editor_headless`; CI runs it on software Vulkan (lavapipe) and fails if it cannot start. |
@@ -564,8 +566,8 @@ Jolt is linked privately; no header outside this folder includes it.
 | `icons.hpp/.cpp` | Loads `icons.map`, rasterises Lucide SVGs with NanoSVG and uploads them as GPU textures. |
 | `paths.hpp` | Where bundled data (`share/goblocks` or the source tree's `assets/`) and user settings (the layout file) live. |
 
-Each frame: SDL events → Dear ImGui new frame → play step (physics, then
-scripts, while playing) → bars → dock space →
+Each frame: SDL events → Dear ImGui new frame → play step (while playing:
+physics, server scripts, replication to the client, client scripts) → bars → dock space →
 panels (the Viewport reads the scene and sizes the 3D texture) → the 3D
 pass into that texture → the UI pass into the swapchain. Panels read the place directly and call
 actions to change it.

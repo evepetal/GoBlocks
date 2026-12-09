@@ -1,7 +1,6 @@
-// The local player that play mode adds to the running copy of a place, so
-// LocalScripts have somewhere to run. Until play mode gets separate server
-// and client worlds (plan, M7), one world plays both sides and this is its
-// only player.
+// The player that play mode adds when it starts, so LocalScripts have
+// somewhere to run. Play adds it to the server world, and the client world
+// gets it by replication (docs/design/0010-server-and-client-worlds.md).
 #pragma once
 
 #include <memory>
@@ -21,6 +20,7 @@ namespace goblocks::script {
 // with the default character task. The reference engine copies StarterGui
 // and StarterPack again on each respawn; with no character there is no
 // respawn, so they are copied once, when the player joins.
-std::shared_ptr<Instance> add_local_player(Instance& game);
+// With make_local false (a server world), Players.LocalPlayer stays nil.
+std::shared_ptr<Instance> add_local_player(Instance& game, bool make_local = true);
 
 }  // namespace goblocks::script

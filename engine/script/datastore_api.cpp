@@ -55,7 +55,7 @@ std::string check_key(lua_State* L, int idx) {
 
 datastore::LocalStore& files(lua_State* L) {
     datastore::LocalStore* store = ScriptVM::from(L).data_stores();
-    if (!store) luaL_error(L, "DataStoreService is only available while a place is playing");
+    if (!store) luaL_error(L, "DataStoreService only works in server scripts while a place is playing");
     return *store;
 }
 

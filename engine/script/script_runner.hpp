@@ -5,9 +5,8 @@
 // leaves the place stops, and a change of RunContext restarts it.
 // ModuleScripts never start by themselves; they run when required.
 //
-// One world plays both the server and the local player's side until play
-// mode gets separate server and client worlds (plan, M7), so Scripts and
-// LocalScripts share one VM here.
+// Play runs one runner for the server world and one for the client world
+// (Side). Side::Both lets one world play both sides, as tests do.
 #pragma once
 
 #include <deque>
@@ -37,12 +36,23 @@ namespace goblocks::script {
 // Unverified: whether a running script stops when it is moved somewhere
 // scripts do not run. GoBlocks keeps it running and only stops a script
 // that is disabled or leaves the place (Destroy, Parent = nil).
-bool should_run(const Instance& script, const Instance& game);
+//
+// `side` says which world `game` is. Play runs a server world and a client
+// world (docs/design/0010-server-and-client-worlds.md): the server runs
+// Scripts with RunContext Legacy or Server, the client runs LocalScripts
+// and RunContext Client. Both runs everything, for one world playing both
+// sides (tests, and anything that has no client world).
+enum class Side { Both, Server, Client };
+bool should_run(const Instance& script, const Instance& game, Side side = Side::Both);
 
 class ScriptRunner {
 public:
     // Watches `game` from now on. Nothing runs until start().
-    ScriptRunner(std::shared_ptr<Instance> game, OutputSink sink, VMLimits limits = {});
+    // On the Server side, start() adds the player without making it the
+    // local player. On the Client side start() adds no player: it arrives
+    // from the server, and the caller sets Players.LocalPlayer before
+    // start().
+    ScriptRunner(std::shared_ptr<Instance> game, OutputSink sink, VMLimits limits = {}, Side side = Side::Both);
     ~ScriptRunner();
     ScriptRunner(const ScriptRunner&) = delete;
     ScriptRunner& operator=(const ScriptRunner&) = delete;
@@ -79,6 +89,7 @@ private:
     bool in_game(const Instance* inst) const;
 
     std::shared_ptr<Instance> game_;
+    Side side_;
     ScriptVM vm_;
     bool started_ = false;
     double now_ = 0;

@@ -50,7 +50,7 @@ bool in_local_player(const Instance& script, const Instance& game) {
 
 }  // namespace
 
-bool should_run(const Instance& script, const Instance& game) {
+bool should_run(const Instance& script, const Instance& game, Side side) {
     if (!script.is_a("Script") || !enabled(script)) return false;
     // The service the script is under: the ancestor that is a child of game.
     const Instance* service = nullptr;
@@ -60,18 +60,19 @@ bool should_run(const Instance& script, const Instance& game) {
     if (service->is_a("ServerStorage")) return false;
 
     if (script.is_a("LocalScript"))
-        return service->is_a("ReplicatedFirst") || in_local_player(script, game);
+        return side != Side::Server && (service->is_a("ReplicatedFirst") || in_local_player(script, game));
     switch (run_context(script)) {
-        case Legacy: return service->is_a("Workspace") || service->is_a("ServerScriptService");
-        case Server: return true;
-        case Client: return !service->is_a("ServerScriptService");
+        case Legacy:
+            return side != Side::Client && (service->is_a("Workspace") || service->is_a("ServerScriptService"));
+        case Server: return side != Side::Client;
+        case Client: return side != Side::Server && !service->is_a("ServerScriptService");
         case Plugin: return false;
     }
     return false;
 }
 
-ScriptRunner::ScriptRunner(std::shared_ptr<Instance> game, OutputSink sink, VMLimits limits)
-    : game_(std::move(game)), vm_(game_, std::move(sink), limits) {
+ScriptRunner::ScriptRunner(std::shared_ptr<Instance> game, OutputSink sink, VMLimits limits, Side side)
+    : game_(std::move(game)), side_(side), vm_(game_, std::move(sink), limits) {
     watch(*game_);
 }
 
@@ -84,7 +85,9 @@ void ScriptRunner::start() {
     if (started_) return;
     started_ = true;
     update(*game_);
-    add_local_player(*game_);  // its LocalScripts queue through ChildAdded
+    // Its LocalScripts queue through ChildAdded. A client gets its player
+    // from the server world instead.
+    if (side_ != Side::Client) add_local_player(*game_, side_ == Side::Both);
     start_queued();
 }
 
@@ -105,7 +108,7 @@ void ScriptRunner::start_queued() {
         queue_.pop_front();
         // Things may have changed since it was queued: check again.
         if (!script || !in_game(script.get()) || vm_.has_run(script.get()) ||
-            !should_run(*script, *game_))
+            !should_run(*script, *game_, side_))
             continue;
         vm_.run_script(script);
         ++started;
@@ -166,7 +169,7 @@ void ScriptRunner::update_script(Instance& script) {
     bool running = vm_.has_run(&script);
     if (running && !enabled(script)) {
         vm_.stop_script(&script);
-    } else if (!running && should_run(script, *game_)) {
+    } else if (!running && should_run(script, *game_, side_)) {
         queue_.push_back(script.weak_from_this());  // see queue_
     }
 }

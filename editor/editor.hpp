@@ -31,6 +31,7 @@
 #include "engine/plugins/luau/luau_runner.hpp"
 #include "engine/plugins/plugin_host.hpp"
 #include "engine/plugins/selection.hpp"
+#include "engine/replication/replicator.hpp"
 #include "engine/script/script_runner.hpp"
 #include "icons.hpp"
 #include "tools/tool_controller.hpp"
@@ -210,8 +211,10 @@ private:
     float last_mouse_x_ = -1, last_mouse_y_ = -1;
 
     // ---- Play mode (play.cpp) ----
-    // While playing, game_ is a throwaway copy of the place and edit_game_
-    // holds the place being edited; Stop swaps them back.
+    // While playing, edit_game_ holds the place being edited and game_ is
+    // the world shown: the client world, or the server world when
+    // show_server_ is on (docs/design/0010-server-and-client-worlds.md).
+    // Both are throwaway copies; Stop swaps the edit place back.
     void start_play();   // Play, or resume when paused
     void pause_play();   // toggles pause
     void stop_play();
@@ -225,7 +228,16 @@ private:
     void add_awake_parts(const tools::ViewInfo& view, tools::Overlay& out);
     std::shared_ptr<Instance> edit_game_;
     std::unique_ptr<physics::PhysicsWorld> physics_;  // only while playing
-    std::unique_ptr<script::ScriptRunner> scripts_;   // only while playing
+    // Server first: it is made first and dropped last. Only while playing.
+    std::unique_ptr<script::ScriptRunner> server_scripts_;
+    std::unique_ptr<replication::Replicator> replicator_;  // owns the client world
+    std::unique_ptr<script::ScriptRunner> client_scripts_;
+    std::shared_ptr<Instance> server_game_;
+    bool show_server_ = false;
+    // Switches the shown world between client and server while playing.
+    void show_play_side(bool server);
+    // The runner of the world being shown, for the command bar.
+    script::ScriptRunner& shown_scripts() { return show_server_ ? *server_scripts_ : *client_scripts_; }
     // While editing, the command bar runs Luau on the open place in this VM,
     // made on the first command and dropped when the place changes or Play
     // starts. command_clock_ is its script clock (seconds since it was made).

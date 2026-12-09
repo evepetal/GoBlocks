@@ -31,35 +31,61 @@ void Editor::start_play() {
         log(LogLine::Error, "Cannot play: the place has no Workspace.");
         return;
     }
-    command_vm_.reset();  // it points at the edit place; the command bar uses the play copy now
+    command_vm_.reset();  // it points at the edit place; the command bar uses the play worlds now
     edit_game_ = game_;
-    game_ = copy;
     // History watches the edit place, which nothing changes while playing;
     // disabled anyway so nothing during play can land in the undo list.
     history_->set_enabled(false);
 
-    physics_ = std::make_unique<physics::PhysicsWorld>(workspace);
+    physics_ = std::make_unique<physics::PhysicsWorld>(workspace);  // the server's parts
     physics_->messages().connect([this](const std::string& text) { log(LogLine::Warning, text); });
     physics_->set_running(true);
     play_paused_ = false;
     play_edit_noted_ = false;
     log(LogLine::Info, "Playing. Changes made while playing are discarded on Stop.");
 
-    // Scripts start last, so the first thing they see is a running place.
-    // They run before the first physics step, as in the reference engine.
-    scripts_ = std::make_unique<script::ScriptRunner>(copy, [this](script::OutputKind kind, std::string_view text) {
+    auto sink = [this](script::OutputKind kind, std::string_view text) {
         LogLine::Level level = kind == script::OutputKind::Warning ? LogLine::Warning
                                : kind == script::OutputKind::Error ? LogLine::Error
                                                                    : LogLine::Info;
         log(level, std::string(text));
-    });
+    };
+    // The server starts first and the player joins it, as in the reference
+    // engine. Scripts run before the first physics step.
+    server_game_ = copy;
+    server_scripts_ = std::make_unique<script::ScriptRunner>(copy, sink, script::VMLimits{}, script::Side::Server);
     // Data stores read what is saved beside the place; what scripts save
     // while playing goes to an overlay that is dropped with the VM on Stop.
+    // Only the server has them, as in the reference engine.
     using datastore::LocalStore;
-    scripts_->vm().set_data_stores(std::make_shared<LocalStore>(
+    server_scripts_->vm().set_data_stores(std::make_shared<LocalStore>(
         place_path_.empty() ? std::filesystem::path() : LocalStore::folder_for_place(place_path_),
         LocalStore::Writes::ToOverlay));
-    scripts_->start();
+    server_scripts_->start();
+
+    // Then the client world: a copy of the server world as it is now, with
+    // the joined player as its local player.
+    replicator_ = std::make_unique<replication::Replicator>(copy);
+    std::shared_ptr<Instance> client = replicator_->client();
+    for (const auto& players : copy->children()) {
+        if (!players->is_a("Players") || players->children().empty()) continue;
+        Instance* twin = replicator_->client_twin(*players->children().back());
+        for (const auto& c : client->children())
+            if (c->is_a("Players")) c->set("LocalPlayer", InstanceRef(twin), Access::Engine);
+    }
+    client_scripts_ = std::make_unique<script::ScriptRunner>(client, sink, script::VMLimits{}, script::Side::Client);
+    client_scripts_->start();
+    show_server_ = false;
+    game_ = client;
+}
+
+void Editor::show_play_side(bool server) {
+    if (!playing() || server == show_server_) return;
+    tools_.cancel();
+    selection_.clear();  // selected instances belong to the other world
+    show_server_ = server;
+    game_ = server ? server_game_ : replicator_->client();
+    log(LogLine::Info, server ? "Showing the server world." : "Showing the client world.");
 }
 
 void Editor::pause_play() {
@@ -72,8 +98,13 @@ void Editor::stop_play() {
     if (!playing()) return;
     tools_.cancel();
     selection_.clear();
-    scripts_.reset();  // stops every script before the copy goes away
+    // Scripts stop before their worlds go: the client first, then the server.
+    client_scripts_.reset();
+    replicator_.reset();
+    server_scripts_.reset();
     physics_.reset();
+    server_game_.reset();
+    show_server_ = false;
     game_ = edit_game_;
     edit_game_.reset();
     history_->set_enabled(true);
@@ -90,10 +121,12 @@ void Editor::step_play(double dt) {
     // A long stall (a breakpoint, a dragged window) must not turn into one
     // huge physics step; PhysicsWorld also caps steps per frame.
     dt = std::clamp(dt, 0.0, 0.1);
+    // Server: physics, then scripts at the Heartbeat point. Then the
+    // server's changes reach the client, whose scripts run last.
     physics_->step(dt);
-    // After physics, where the reference engine resumes waiting threads
-    // (Heartbeat).
-    scripts_->step(dt);
+    server_scripts_->step(dt);
+    replicator_->flush();
+    client_scripts_->step(dt);
 }
 
 void Editor::add_awake_parts(const tools::ViewInfo& view, tools::Overlay& out) {
@@ -103,9 +136,11 @@ void Editor::add_awake_parts(const tools::ViewInfo& view, tools::Overlay& out) {
     // Thousands of tumbling parts would make the outline itself the slow
     // part of the frame; past this many only the first are drawn.
     constexpr size_t kMaxAwakeOutlines = 2000;
-    std::vector<Instance*> awake = physics_->awake_parts();
-    for (size_t i = 0; i < awake.size() && i < kMaxAwakeOutlines; ++i)
-        tools::draw_box({tools::part_cframe(*awake[i]), tools::part_size(*awake[i])}, view, kAwakeColor, 1.0f, out);
+    std::vector<Instance*> awake = physics_->awake_parts();  // server parts
+    for (size_t i = 0; i < awake.size() && i < kMaxAwakeOutlines; ++i) {
+        Instance* shown = show_server_ ? awake[i] : replicator_->client_twin(*awake[i]);
+        if (shown) tools::draw_box({tools::part_cframe(*shown), tools::part_size(*shown)}, view, kAwakeColor, 1.0f, out);
+    }
 }
 
 }  // namespace goblocks::editor
