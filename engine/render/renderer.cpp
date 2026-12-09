@@ -179,7 +179,9 @@ bool Renderer::init(SDL_GPUDevice* device, std::string* error) {
     }
     device_ = device;
 
-    // Depth and multisampling: take the best the GPU offers.
+    // Depth and multisampling: take the best the GPU offers. Reversed depth
+    // (render_math.hpp) only pays off in a float format; in the 24-bit
+    // fallback it is neither better nor worse than ordinary depth.
     depth_format_ = SDL_GPUTextureSupportsFormat(device, SDL_GPU_TEXTUREFORMAT_D32_FLOAT, SDL_GPU_TEXTURETYPE_2D,
                                                  SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET)
                         ? SDL_GPU_TEXTUREFORMAT_D32_FLOAT
@@ -265,9 +267,13 @@ bool Renderer::init(SDL_GPUDevice* device, std::string* error) {
         part.vertex_input_state.vertex_attributes = attrs;
         part.vertex_input_state.num_vertex_attributes = 10;
         part.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_BACK;
+        // The camera's depth is reversed (near is 1, far is 0; see
+        // perspective() in render_math.hpp), so the nearer surface is the
+        // one with the greater depth. The blended and skinned pipelines
+        // below copy this one.
         part.depth_stencil_state.enable_depth_test = true;
         part.depth_stencil_state.enable_depth_write = true;
-        part.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_LESS;
+        part.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_GREATER;
         part_pipeline_ = SDL_CreateGPUGraphicsPipeline(device, &part);
 
         // Transparent parts: blended, tested against but not written to depth.
@@ -281,7 +287,7 @@ bool Renderer::init(SDL_GPUDevice* device, std::string* error) {
         SDL_GPUGraphicsPipelineCreateInfo grid = base_info(grid_vs, grid_fs, &blend_target);
         grid.depth_stencil_state.enable_depth_test = true;
         grid.depth_stencil_state.enable_depth_write = false;
-        grid.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_LESS_OR_EQUAL;
+        grid.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_GREATER_OR_EQUAL;  // reversed depth
         grid_pipeline_ = SDL_CreateGPUGraphicsPipeline(device, &grid);
 
         // Shadow casters: the part vertex layout, position only, depth only.
@@ -301,6 +307,8 @@ bool Renderer::init(SDL_GPUDevice* device, std::string* error) {
         sh.rasterizer_state.enable_depth_bias = true;
         sh.rasterizer_state.depth_bias_constant_factor = 2.0f;
         sh.rasterizer_state.depth_bias_slope_factor = 2.0f;
+        // The shadow map keeps ordinary depth (nearer the sun is less): its
+        // view is orthographic, so its depth is already spread evenly.
         sh.depth_stencil_state.enable_depth_test = true;
         sh.depth_stencil_state.enable_depth_write = true;
         sh.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_LESS;
@@ -967,7 +975,7 @@ SDL_GPUTexture* Renderer::render(SDL_GPUCommandBuffer* cmd, int width, int heigh
     }
     SDL_GPUDepthStencilTargetInfo depth{};
     depth.texture = depth_;
-    depth.clear_depth = 1.0f;
+    depth.clear_depth = 0.0f;  // reversed depth: 0 is the far plane
     depth.load_op = SDL_GPU_LOADOP_CLEAR;
     depth.store_op = SDL_GPU_STOREOP_DONT_CARE;
     depth.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;

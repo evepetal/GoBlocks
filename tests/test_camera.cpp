@@ -1,10 +1,91 @@
 // Checks the viewport camera's maths and Studio-style controls.
+#include <cmath>
+#include <cstdio>
+
 #include "check.hpp"
 #include "engine/render/camera.hpp"
 
 using namespace goblocks::render;
 
+// The projection the renderer used before depth was reversed (near plane at
+// depth 0, far plane at 1), kept here so the test below shows what the
+// reversal buys and would notice it being undone.
+static Mat4 ordinary_depth_perspective(float fov_y, float aspect, float near_z, float far_z) {
+    Mat4 p;
+    const float f = 1.0f / std::tan(fov_y / 2);
+    p.at(0, 0) = f / aspect;
+    p.at(1, 1) = f;
+    p.at(2, 2) = far_z / (near_z - far_z);
+    p.at(2, 3) = near_z * far_z / (near_z - far_z);
+    p.at(3, 2) = -1;
+    p.at(3, 3) = 0;
+    return p;
+}
+
+// Depth runs from 1 at the near plane to 0 at the far plane, and follows
+// near * (far - d) / (d * (far - near)) in between (worked out by hand from
+// the similar triangles, not from the matrix).
+static void test_depth_is_reversed() {
+    EditorCamera cam;
+    cam.look_at({0, 0, 0}, {0, 0, -1});
+    const Mat4 vp = cam.projection(16.0f / 9.0f) * cam.view();
+    const double n = cam.near_z, f = cam.far_z;
+    CHECK_NEAR(transform_point(vp, {0, 0, -cam.near_z}).z, 1, 1e-6);
+    CHECK_NEAR(transform_point(vp, {0, 0, -cam.far_z}).z, 0, 1e-6);
+    float last = 2;
+    for (const double d : {0.5, 1.0, 2.0, 10.0, 100.0, 1000.0, 5000.0, 10000.0}) {
+        const float depth = transform_point(vp, {3, -2, float(-d)}).z;  // off the axis: depth only follows distance along it
+        CHECK_NEAR(depth, n * (f - d) / (d * (f - n)), 1e-6);
+        CHECK(depth < last);  // farther is always less
+        last = depth;
+    }
+    // Behind the near plane and beyond the far plane fall outside 0..1.
+    CHECK(transform_point(vp, {0, 0, -0.25f}).z > 1);
+    CHECK(transform_point(vp, {0, 0, -20000}).z < 0);
+}
+
+// The point of reversing depth: far surfaces that are close together must
+// still come out in the right order. This works depth out the way the GPU
+// does (a float matrix times a float position, then z / w, kept as a
+// float) for two points 0.01 studs apart along the view, from cameras
+// well away from the origin, where float positions are coarser.
+static void test_depth_tells_far_surfaces_apart() {
+    const float aspect = 16.0f / 9.0f;
+    const Vec3 eyes[] = {{0, 10, 0}, {1500, 600, -900}, {-1999.5f, 123.25f, 1777.75f}, {700.3f, 1099.9f, 1900.1f}};
+    const Vec3 looks[] = {{0, 0, -1}, {1, -0.2f, 0.3f}, {-0.6f, 0.1f, 0.8f}, {0.3f, -0.5f, -0.4f}};
+    const float across[] = {0, 0.5f, -0.35f};  // where in the picture, as a share of the distance
+    const float gap = 0.01f;
+    for (const float d : {10.0f, 100.0f, 1000.0f, 5000.0f, 9000.0f}) {
+        int told = 0, told_before = 0, tries = 0;
+        for (const Vec3 eye : eyes)
+            for (const Vec3 look : looks)
+                for (const float side : across) {
+                    EditorCamera cam;
+                    cam.look_at(eye, eye + normalize(look) * 10);
+                    const Vec3 front = cam.position() + cam.look_vector() * d + cam.right_vector() * (side * d) +
+                                       cam.up_vector() * (side * 0.5f * d);
+                    const Vec3 behind = front + cam.look_vector() * gap;
+                    const Mat4 vp = cam.projection(aspect) * cam.view();
+                    const Mat4 before = ordinary_depth_perspective(cam.fov_y_degrees * kPi / 180.0f, aspect,
+                                                                   cam.near_z, cam.far_z) * cam.view();
+                    ++tries;
+                    if (transform_point(vp, front).z > transform_point(vp, behind).z) ++told;
+                    if (transform_point(before, front).z < transform_point(before, behind).z) ++told_before;
+                }
+        CHECK(told == tries);  // reversed depth: every pair, at every distance
+        // Ordinary depth could not: from 1,000 studs out a float near 1
+        // moves in steps worth a stud or more of distance, so which of the
+        // two came out in front was down to rounding. (It got a few right
+        // by chance, so the check is only that it did not get them all.)
+        if (d >= 1000) CHECK(told_before < tries);
+        std::printf("depth at %5.0f studs, faces %.2f apart: reversed tells %d of %d apart, ordinary %d\n",
+                    double(d), double(gap), told, tries, told_before);
+    }
+}
+
 int main() {
+    test_depth_is_reversed();
+    test_depth_tells_far_surfaces_apart();
     EditorCamera cam;
     cam.look_at({0, 10, 20}, {0, 0, 0});
 

@@ -20,8 +20,14 @@ struct Frustum {
     Plane planes[6];
 
     // Reads the planes straight out of a view-projection matrix (the
-    // Gribb-Hartmann method). The matrix maps depth to 0..1, so the near
-    // plane is row 2 alone rather than row 3 + row 2 as with OpenGL's -1..1.
+    // Gribb-Hartmann method). The matrix maps depth to 0..1, so the two
+    // depth planes are row 2 alone and row 3 - row 2, rather than
+    // row 3 + row 2 and row 3 - row 2 as with OpenGL's -1..1.
+    //
+    // Which of the two is the near plane depends on the matrix: the
+    // camera's projection is reversed (near at depth 1, see
+    // render_math.hpp) and the sun's shadow view is not. The volume between
+    // them is the same either way, so culling needs to know no more.
     static Frustum from(const Mat4& vp) {
         auto row = [&](int r) { return Plane{{vp.at(r, 0), vp.at(r, 1), vp.at(r, 2)}, vp.at(r, 3)}; };
         auto add = [](Plane a, Plane b, float sign) {
@@ -35,8 +41,8 @@ struct Frustum {
         f.planes[1] = add(w, x, -1);  // right
         f.planes[2] = add(w, y, 1);   // bottom
         f.planes[3] = add(w, y, -1);  // top
-        f.planes[4] = z;              // near (depth 0)
-        f.planes[5] = add(w, z, -1);  // far (depth 1)
+        f.planes[4] = z;              // depth 0: the camera's far plane, the sun's near
+        f.planes[5] = add(w, z, -1);  // depth 1: the camera's near plane, the sun's far
         for (Plane& p : f.planes) {
             const float len = length(p.normal);
             if (len > 0) p = {p.normal * (1 / len), p.d / len};

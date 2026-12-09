@@ -643,6 +643,9 @@ drive them with a scripted pointer (`tests/test_tools.cpp`).
 | `shaders/` | GLSL: `part.*` (patterns, lighting and shadow lookup), `shadow.*` (depth only, for the shadow map), `skinned.vert` and `skinned_shadow.vert` (the same, with each vertex first bent by its bones in `skin.glsl`), `gui.*` (the interface's rectangles, clipped per rectangle), `sky.*`, `grid.*`, and `common.glsl` (noise, sky colour). Compiled to SPIR-V headers by `cmake/Shaders.cmake`. |
 
 Conventions: studs, Y up, right-handed; cameras look down their own -Z.
+The camera's depth is reversed (near plane at 1, far plane at 0), which
+keeps far surfaces from flickering through each other
+(`docs/design/0012-reversed-depth.md`); the shadow map's depth is not.
 `CFrame.rot` is row-major (R00 R01 R02 R10 …) with columns right, up and
 back, Roblox's component order. Colours are sRGB in properties and lit in
 linear space in the shaders. All material art is procedural and original;

@@ -74,16 +74,31 @@ inline Mat4 view_from_axes(Vec3 pos, Vec3 right, Vec3 up, Vec3 back) {
     return v;
 }
 
-// Perspective projection for a depth range of 0..1 (Vulkan, Metal and D3D
-// all use that range, unlike classic OpenGL's -1..1). fov_y is in radians.
+// Perspective projection with reversed depth: the near plane lands on
+// depth 1 and the far plane on depth 0. (Vulkan, Metal and D3D all use a
+// 0..1 depth range, unlike classic OpenGL's -1..1.) fov_y is in radians.
 // Clip-space Y points up; the renderer flips the viewport, not the matrix.
+//
+// Why reversed. Depth after the divide is about near / distance, so almost
+// the whole view sits in a sliver of the range next to the far plane's
+// value. Put the far plane at 1 and that sliver is where a float is
+// coarsest (steps of 6e-8 just below 1): with near 0.5 and far 10,000, two
+// faces a stud apart could not be told apart 1,000 studs away, and far
+// walls flickered through each other. Put it at 0 and floats are densest
+// exactly there, and the same two faces are told apart at a thousandth of
+// a stud (tests/test_camera.cpp measures both). The renderer goes with it:
+// it clears depth to 0 and keeps the greater value (renderer.cpp).
+// docs/design/0012-reversed-depth.md has the rest.
 inline Mat4 perspective(float fov_y, float aspect, float near_z, float far_z) {
     Mat4 p;
     const float f = 1.0f / std::tan(fov_y / 2);
     p.at(0, 0) = f / aspect;
     p.at(1, 1) = f;
-    p.at(2, 2) = far_z / (near_z - far_z);
-    p.at(2, 3) = near_z * far_z / (near_z - far_z);
+    // View space looks down -Z, so a point at distance d has z = -d and
+    // w = d. These two give depth = near * (far - d) / (d * (far - near)):
+    // 1 at d = near, 0 at d = far.
+    p.at(2, 2) = near_z / (far_z - near_z);
+    p.at(2, 3) = near_z * far_z / (far_z - near_z);
     p.at(3, 2) = -1;
     p.at(3, 3) = 0;
     return p;
