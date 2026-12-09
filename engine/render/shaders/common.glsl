@@ -81,7 +81,7 @@ vec2 cells(vec2 p) {
 struct SkyParams {
     vec4 sun;        // xyz toward the sun, w = Sky.SunAngularSize in radians
     vec4 moon;       // xyz toward the moon, w = Sky.MoonAngularSize in radians
-    vec4 misc;       // x = day (1) to night (0), y = chance a star cell has a star, z = exposure, w = sun and moon shown
+    vec4 misc;       // x = day (1) to night (0), y = StarCount / (4 pi 120^2), the stars' density per sky.frag cell, z = exposure, w = sun and moon shown
     vec4 air;        // Atmosphere: x Density, y Offset, z Haze, w Glare
     vec4 air_color;  // rgb Atmosphere.Color (sRGB), w = 1 when there is an Atmosphere
     vec4 air_decay;  // rgb Atmosphere.Decay (sRGB), w = Atmosphere.StartDistance

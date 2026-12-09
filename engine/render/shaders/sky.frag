@@ -19,8 +19,9 @@ layout(set = 3, binding = 0) uniform Sky {
 float angle_between(vec3 a, vec3 b) { return 2.0 * asin(clamp(length(a - b) * 0.5, 0.0, 1.0)); }
 
 // Stars: the sky split into cells on the faces of a cube around the
-// camera, each holding a star with the chance in sky.misc.y (so StarCount
-// is about the number of stars over the whole sphere).
+// camera. A cell holds a star with a chance in proportion to how much of
+// the sky it covers (cells near the cube's edges cover less), so stars are
+// spread evenly and StarCount is about how many there are in the whole sky.
 float stars(vec3 dir) {
     const float cells = 120.0;
     vec3 a = abs(dir);
@@ -28,10 +29,13 @@ float stars(vec3 dir) {
     vec3 cell = floor(p);
     // Derivatives before the early return: they need every pixel of a quad.
     float width = max(fwidth(p.x) + fwidth(p.y) + fwidth(p.z), 1e-3);
-    if (hash13(cell) >= sky.misc.y) return 0.0;
-    // Where in its cell the star sits, and how bright it is.
+    float r = length(p) / cells;  // 1 at a face's middle, up to 1.73 at a corner
+    if (hash13(cell) >= sky.misc.y / (r * r * r)) return 0.0;
+    // Where in its cell the star sits, on the cube face (the face's own
+    // axis is left out, or stars would thin out toward each face's middle).
+    vec3 on_face = vec3(lessThan(a, vec3(max(a.x, max(a.y, a.z)))));
     vec3 centre = cell + 0.2 + 0.6 * vec3(hash13(cell + 17.0), hash13(cell + 31.0), hash13(cell + 47.0));
-    float d = length(p - centre);
+    float d = length((p - centre) * on_face);
     return smoothstep(width * 1.2, 0.0, d) * mix(0.3, 1.0, hash13(cell + 59.0));
 }
 

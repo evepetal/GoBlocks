@@ -160,10 +160,12 @@ Vec4 v4(Vec3 v, float w) { return {v.x, v.y, v.z, w}; }
 SkyParams sky_params(const SceneLighting& l) {
     const SceneAtmosphere& a = l.atmosphere;
     constexpr float kRadians = kPi / 180;
-    constexpr float kStarCells = 6 * 120 * 120;  // sky.frag's star cells over the whole sphere
+    // StarCount over the sky's solid angle, per square of sky.frag's cells
+    // (120 to half a cube face).
+    constexpr float kStarArea = 4 * kPi * 120 * 120;
     return {v4(l.sun, l.sun_angular_size * kRadians),
             v4(l.moon, l.moon_angular_size * kRadians),
-            {l.day, float(l.star_count) / kStarCells, l.exposure, l.celestial_bodies ? 1.0f : 0.0f},
+            {l.day, float(l.star_count) / kStarArea, l.exposure, l.celestial_bodies ? 1.0f : 0.0f},
             {a.density, a.offset, a.haze, a.glare},
             v4(a.color, l.has_atmosphere ? 1.0f : 0.0f),
             v4(a.decay, a.start_distance),
