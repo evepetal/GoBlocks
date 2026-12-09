@@ -8,16 +8,29 @@
 #pragma once
 
 #include <array>
+#include <map>
+#include <memory>
 #include <vector>
 
 #include "camera.hpp"
-#include "part_mesh.hpp"
+#include "engine/geometry/primitives.hpp"
 
 namespace goblocks {
 class Instance;
 }
 
 namespace goblocks::render {
+
+// Part shapes and their meshes come from engine/geometry, the same builders
+// solid modelling uses, so a part looks the same before and after a union.
+using geometry::PartShape;
+constexpr int kPartShapeCount = 5;
+
+// The box a part's shape is drawn in, given its Size property: the unit
+// mesh (make_part_mesh at size 1) scaled by this matches make_part_mesh at
+// Size. Blocks and wedges fill Size; a Ball is as wide as the smallest axis;
+// a Cylinder runs along X with a round end as wide as min(Y, Z).
+Vec3 part_render_size(PartShape shape, Vec3 size);
 
 // A flat picture drawn on a part's top face.
 enum class TopMark : int { None = 0, Spawn = 1 };
@@ -33,6 +46,32 @@ struct PartDraw {
     float reflectance = 0;   // 0..1
     int32_t material = 256;  // Enum.Material value
     TopMark mark = TopMark::None;
+    // Unions, intersections and negations have a mesh of their own, in the
+    // part's frame in studs with per-vertex colours. Null for the five
+    // plain shapes, which share one mesh each. size stays the part's box
+    // (for picking); the renderer draws an own mesh unscaled.
+    std::shared_ptr<const geometry::Mesh> mesh;
+};
+
+// Keeps each solid-modelled part's mesh between frames, so it is only
+// rebuilt when something it depends on changes (Size, Color, UsePartColor,
+// SmoothingAngle, or the geometry itself). Entries for parts that were not
+// seen in a frame are dropped at the next one.
+class MeshCache {
+public:
+    std::shared_ptr<const geometry::Mesh> get(const Instance& part);
+    void end_frame();  // forget parts not asked for since the last call
+
+private:
+    struct Entry {
+        std::vector<float> key;
+        // The operation's geometry. Held, not just compared by address, so a freed
+        // geometry's address cannot be reused by a new one and match by mistake.
+        std::shared_ptr<const void> data;
+        std::shared_ptr<const geometry::Mesh> mesh;
+        bool used = false;
+    };
+    std::map<const Instance*, Entry> entries_;
 };
 
 struct SceneParts {
@@ -42,7 +81,9 @@ struct SceneParts {
 
 // Every BasePart under workspace, at any depth (Models and Folders
 // included). Fully transparent parts are left out.
-SceneParts collect_parts(const Instance& workspace);
+// With a cache, unions and other operations are drawn with their own mesh;
+// without one (or when it has no geometry) they are drawn as their box.
+SceneParts collect_parts(const Instance& workspace, MeshCache* meshes = nullptr);
 
 struct GridPlane {
     float y = 0;                          // height of the grid

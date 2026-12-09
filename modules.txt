@@ -87,9 +87,9 @@ module engine/physics
 
 module engine/render
   about Drawing the place on the GPU: parts, camera, stud grid.
-  uses engine/core engine/geometry
+  uses engine/core engine/geometry engine/modeling
   libraries sdl3
-  tests render camera part_mesh scene
+  tests render camera scene
 
 module engine/plugins
   about Hosting Studio plugins: Selection, ChangeHistoryService, toolbars.

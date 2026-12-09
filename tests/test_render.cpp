@@ -11,6 +11,7 @@
 
 #include "check.hpp"
 #include "engine/core/instance.hpp"
+#include "engine/modeling/solid_modeling.hpp"
 #include "engine/render/renderer.hpp"
 
 using namespace goblocks;
@@ -74,6 +75,18 @@ int main() {
     glass->set("Transparency", 0.6);
     Instance* bricks = add("Part", ws, {8, 4, 1}, {-2, 2, 8}, {0.65f, 0.3f, 0.2f});
     bricks->set("Material", EnumValue{"Material", 848});
+    // A union of a block and a ball, drawn from its own mesh with each
+    // source part's colour kept.
+    Instance* ua = add("Part", ws, {4, 4, 4}, {20, 2, -4}, {0.95f, 0.55f, 0.1f});
+    Instance* ub = add("Part", ws, {5, 5, 5}, {22, 3, -4}, {0.95f, 0.55f, 0.1f});
+    ub->set("Shape", EnumValue{"PartType", 0});
+    const modeling::OperationResult onion = modeling::union_parts({ua, ub});
+    CHECK(onion.result != nullptr);
+    if (onion.result) {
+        onion.result->set_parent(ws);
+        ua->set_parent(nullptr);
+        ub->set_parent(nullptr);
+    }
     auto lighting = Instance::create("Lighting", Access::Engine);
     lighting->set_parent(game.get());
 
@@ -85,34 +98,41 @@ int main() {
     }
     EditorCamera camera;
     camera.look_at({0, 16, 30}, {0, 0, -3});
-    const SceneParts parts = collect_parts(*ws);
-    FrameInput frame;
-    frame.parts = &parts;
-    frame.grid = find_grid_plane(*ws);
-    frame.lighting = read_lighting(lighting.get());
-    frame.camera = &camera;
+    // Renders one workspace and reads the picture back as RGBA rows.
+    auto draw = [&](Instance& workspace) {
+        MeshCache meshes;
+        const SceneParts parts = collect_parts(workspace, &meshes);
+        FrameInput frame;
+        frame.parts = &parts;
+        frame.grid = find_grid_plane(workspace);
+        frame.lighting = read_lighting(lighting.get());
+        frame.camera = &camera;
 
-    SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(device);
-    SDL_GPUTexture* image = renderer.render(cmd, kWidth, kHeight, frame);
-    CHECK(image != nullptr);
-    SDL_GPUTransferBufferCreateInfo tb{SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD, kWidth * kHeight * 4, 0};
-    SDL_GPUTransferBuffer* download = SDL_CreateGPUTransferBuffer(device, &tb);
-    SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
-    SDL_GPUTextureRegion region{};
-    region.texture = image;
-    region.w = kWidth;
-    region.h = kHeight;
-    region.d = 1;
-    SDL_GPUTextureTransferInfo dst{download, 0, 0, 0};
-    SDL_DownloadFromGPUTexture(copy, &region, &dst);
-    SDL_EndGPUCopyPass(copy);
-    SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
-    SDL_WaitForGPUFences(device, true, &fence, 1);
-    SDL_ReleaseGPUFence(device, fence);
+        SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(device);
+        SDL_GPUTexture* image = renderer.render(cmd, kWidth, kHeight, frame);
+        CHECK(image != nullptr);
+        SDL_GPUTransferBufferCreateInfo tb{SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD, kWidth * kHeight * 4, 0};
+        SDL_GPUTransferBuffer* download = SDL_CreateGPUTransferBuffer(device, &tb);
+        SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
+        SDL_GPUTextureRegion region{};
+        region.texture = image;
+        region.w = kWidth;
+        region.h = kHeight;
+        region.d = 1;
+        SDL_GPUTextureTransferInfo dst{download, 0, 0, 0};
+        SDL_DownloadFromGPUTexture(copy, &region, &dst);
+        SDL_EndGPUCopyPass(copy);
+        SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
+        SDL_WaitForGPUFences(device, true, &fence, 1);
+        SDL_ReleaseGPUFence(device, fence);
 
-    const auto* px = static_cast<const unsigned char*>(SDL_MapGPUTransferBuffer(device, download, false));
-    std::vector<unsigned char> rgba(px, px + kWidth * kHeight * 4);
-    SDL_UnmapGPUTransferBuffer(device, download);
+        const auto* px = static_cast<const unsigned char*>(SDL_MapGPUTransferBuffer(device, download, false));
+        std::vector<unsigned char> rgba(px, px + kWidth * kHeight * 4);
+        SDL_UnmapGPUTransferBuffer(device, download);
+        SDL_ReleaseGPUTransferBuffer(device, download);
+        return rgba;
+    };
+    std::vector<unsigned char> rgba = draw(*ws);
 
     if (const char* out = std::getenv("GOBLOCKS_RENDER_OUT")) {
         if (FILE* f = std::fopen(out, "wb")) {
@@ -153,11 +173,26 @@ int main() {
     const Pixel w = at({-10, 1, -12});  // on the wedge's slope
     std::fprintf(stderr, "wedge %d %d %d\n", w.r, w.g, w.b);
     CHECK(w.g > 100 && w.g > 2 * w.r);
+    const Pixel u = at({22, 5.4f, -4});  // top of the union's ball half
+    std::fprintf(stderr, "union %d %d %d\n", u.r, u.g, u.b);
+    CHECK(u.r > 150 && u.g > 60 && u.b < u.g);
     const Pixel grey = at({-40, 0, 0});  // baseplate
     std::fprintf(stderr, "baseplate %d %d %d\n", grey.r, grey.g, grey.b);
     CHECK(std::abs(grey.r - grey.g) < 20 && grey.r > 40 && grey.r < 200);
 
-    SDL_ReleaseGPUTransferBuffer(device, download);
+    // A place with no plain shape but blocks: the union comes straight after
+    // the blocks in the draw order and must still be drawn from its own mesh,
+    // not as a one-stud block. Its ball half sticks out above the cube half.
+    {
+        auto ws2 = Instance::create("Workspace", Access::Engine);
+        add("Part", ws2.get(), {512, 16, 512}, {0, -8, 0}, {0.36f, 0.36f, 0.41f});
+        if (onion.result) onion.result->set_parent(ws2.get());
+        rgba = draw(*ws2);
+        const Pixel top = at({22, 5.4f, -4});
+        std::fprintf(stderr, "union among blocks %d %d %d\n", top.r, top.g, top.b);
+        CHECK(top.r > 150 && top.g > 60 && top.b < top.g);
+    }
+
     renderer.release();
     SDL_DestroyGPUDevice(device);
     SDL_Quit();

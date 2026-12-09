@@ -12,6 +12,8 @@
 
 #include <SDL3/SDL_gpu.h>
 
+#include <map>
+#include <memory>
 #include <string>
 
 #include "camera.hpp"
@@ -57,6 +59,9 @@ public:
 private:
     bool ensure_targets(int width, int height);
     bool ensure_instance_capacity(size_t count);
+    void upload_own_mesh(SDL_GPUCopyPass* copy, const std::shared_ptr<const geometry::Mesh>& mesh);
+    void release_unused_meshes();
+    void draw_own_mesh(SDL_GPURenderPass* pass, const PartDraw& d, Uint32 instance);
     SDL_GPUShader* shader(const unsigned char* code, size_t size, SDL_GPUShaderStage stage,
                           Uint32 uniform_buffers, std::string* error);
 
@@ -72,6 +77,18 @@ private:
         Uint32 first_index = 0, index_count = 0;
         Sint32 vertex_offset = 0;
     } shapes_[kPartShapeCount];
+
+    // GPU copies of unions' own meshes, keyed by the scene's mesh (which
+    // MeshCache only replaces when the union changes). Dropped one frame
+    // after no part uses them.
+    struct OwnMesh {
+        std::shared_ptr<const geometry::Mesh> keep;
+        SDL_GPUBuffer* vertices = nullptr;
+        SDL_GPUBuffer* indices = nullptr;
+        Uint32 index_count = 0;
+        bool used = false;
+    };
+    std::map<const geometry::Mesh*, OwnMesh> own_meshes_;
 
     SDL_GPUBuffer* instances_ = nullptr;
     SDL_GPUTransferBuffer* instance_upload_ = nullptr;

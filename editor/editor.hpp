@@ -131,6 +131,7 @@ private:
     render::Renderer renderer_;
     render::EditorCamera camera_;
     render::SceneParts scene_;  // this frame's parts, also used for clicking
+    render::MeshCache meshes_;  // unions' meshes, rebuilt only when they change
     int view_width_ = 0, view_height_ = 0;  // pixels, set while drawing the panel
     bool show_grid_ = true;
     bool looking_ = false, panning_ = false;  // a right / middle drag started in the view

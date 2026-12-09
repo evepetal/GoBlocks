@@ -7,6 +7,8 @@
 #include <variant>
 
 #include "engine/core/instance.hpp"
+#include "engine/modeling/operation_data.hpp"
+#include "engine/modeling/solid_modeling.hpp"
 
 namespace goblocks::render {
 
@@ -46,7 +48,7 @@ PartShape shape_of(const Instance& part) {
     return PartShape::Block;
 }
 
-void collect(const Instance& root, SceneParts& out) {
+void collect(const Instance& root, SceneParts& out, MeshCache* meshes) {
     // An explicit stack rather than recursion, so a very deep tree cannot
     // run out of call stack.
     std::vector<const Instance*> stack{&root};
@@ -70,6 +72,15 @@ void collect(const Instance& root, SceneParts& out) {
             d.reflectance = std::clamp(number(c, "Reflectance", 0), 0.0f, 1.0f);
             d.material = get_or<EnumValue>(c, "Material", EnumValue{"Material", 256}).value;
             if (c.is_a("SpawnLocation")) d.mark = TopMark::Spawn;
+            if (meshes && c.is_a("PartOperation")) {
+                d.mesh = meshes->get(c);
+                if (d.mesh) d.color = {1, 1, 1};  // the mesh carries the colours
+            }
+            if (c.is_a("NegateOperation")) {
+                // As in Studio: a see-through red, so it reads as a cutter.
+                d.color = {1.0f, 0.35f, 0.35f};
+                d.transparency = std::max(d.transparency, 0.5f);
+            }
             // Fully transparent parts draw nothing, but their children still can.
             if (d.transparency >= 1) continue;
             (d.transparency > 0 ? out.transparent : out.opaque).push_back(d);
@@ -87,10 +98,50 @@ Vec3 world_half_extents(const std::array<float, 9>& r, Vec3 size) {
 
 }  // namespace
 
-SceneParts collect_parts(const Instance& workspace) {
+Vec3 part_render_size(PartShape shape, Vec3 size) {
+    switch (shape) {
+        case PartShape::Ball: {
+            const float d = std::min({size.x, size.y, size.z});
+            return {d, d, d};
+        }
+        case PartShape::Cylinder: {
+            const float d = std::min(size.y, size.z);
+            return {size.x, d, d};
+        }
+        default: return size;
+    }
+}
+
+SceneParts collect_parts(const Instance& workspace, MeshCache* meshes) {
     SceneParts out;
-    collect(workspace, out);
+    collect(workspace, out, meshes);
+    if (meshes) meshes->end_frame();
     return out;
+}
+
+std::shared_ptr<const geometry::Mesh> MeshCache::get(const Instance& part) {
+    const auto data = modeling::operation_data(part);
+    const goblocks::Vector3 size = get_or<goblocks::Vector3>(part, "Size", {4, 1, 2});
+    const Color3 color = get_or<Color3>(part, "Color", Color3{});
+    const std::vector<float> key = {size.x, size.y, size.z, color.r, color.g, color.b,
+                                    float(get_or<bool>(part, "UsePartColor", false)),
+                                    number(part, "SmoothingAngle", 0)};
+    Entry& e = entries_[&part];
+    e.used = true;
+    if (e.key != key || e.data != data) {
+        e.key = key;
+        e.data = data;
+        auto mesh = modeling::mesh_for(part);
+        e.mesh = mesh ? std::make_shared<const geometry::Mesh>(std::move(*mesh)) : nullptr;
+    }
+    return e.mesh;
+}
+
+void MeshCache::end_frame() {
+    for (auto it = entries_.begin(); it != entries_.end();) {
+        if (!it->second.used) it = entries_.erase(it);
+        else it->second.used = false, ++it;
+    }
 }
 
 GridPlane find_grid_plane(const Instance& workspace) {

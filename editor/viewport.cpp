@@ -47,7 +47,7 @@ void Editor::draw_viewport() {
         view_height_ = int(size.y * scale.y);
 
         Instance* ws = service("Workspace");
-        scene_ = ws ? render::collect_parts(*ws) : render::SceneParts{};
+        scene_ = ws ? render::collect_parts(*ws, &meshes_) : render::SceneParts{};
 
         if (SDL_GPUTexture* tex = renderer_.prepare(view_width_, view_height_)) {
             ImGui::Image(ImTextureRef(ImTextureID(tex)), size);

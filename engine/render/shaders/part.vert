@@ -12,6 +12,7 @@ layout(location = 5) in vec4 in_size;      // render size, w = top mark
 layout(location = 6) in vec4 in_color;     // sRGB colour, a = opacity
 layout(location = 7) in vec4 in_material;  // pattern, scale, contrast, roughness
 layout(location = 8) in vec4 in_extra;     // specular, emissive, reflectance, unused
+layout(location = 9) in vec3 in_vertex_color;  // white for shapes, face colours for unions
 
 layout(set = 1, binding = 0) uniform Camera {
     mat4 view_projection;
@@ -34,7 +35,7 @@ void main() {
     mat3 rot = transpose(mat3(in_row0.xyz, in_row1.xyz, in_row2.xyz));
     world_pos = rot * local_pos + vec3(in_row0.w, in_row1.w, in_row2.w);
     world_normal = rot * local_normal;
-    color = in_color;
+    color = vec4(in_color.rgb * in_vertex_color, in_color.a);
     material = in_material;
     extra = in_extra;
     size = in_size;

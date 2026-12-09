@@ -10,3 +10,9 @@ FetchContent_Declare(luau
     GIT_TAG 5d0e79e61d11ac01888802afabf2476d4e18a0f4  # release 0.749
     SYSTEM)
 FetchContent_MakeAvailable(luau)
+
+# Luau.Bytecode reads a flag defined in Luau.Ast (DebugLuauUserDefinedClasses,
+# Ast/src/Parser.cpp) but Luau's CMake does not say so. With static
+# libraries the link then works or fails depending on the order other
+# targets happen to list them in, so state the dependency here.
+target_link_libraries(Luau.Bytecode INTERFACE Luau.Ast)

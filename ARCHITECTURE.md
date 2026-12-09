@@ -481,12 +481,11 @@ drive them with a scripted pointer (`tests/test_tools.cpp`).
 
 | File | Job |
 | --- | --- |
-| `scene.hpp/.cpp` | The only file that reads instances. Turns Workspace into `PartDraw` lists (opaque and transparent), finds the grid plane (top of the part named Baseplate), reads Lighting, and does click picking and focus bounds. |
-| `part_mesh.hpp/.cpp` | Unit meshes (-0.5..0.5) for Block, Ball, Cylinder, Wedge and CornerWedge, and the size rules for round shapes. |
+| `scene.hpp/.cpp` | The only file that reads instances. Turns Workspace into `PartDraw` lists (opaque and transparent; unions and other operations carry their own mesh from `modeling::mesh_for`, cached in `MeshCache` until they change; NegateOperations are see-through red), finds the grid plane (top of the part named Baseplate), reads Lighting, and does click picking and focus bounds. Also the size rule for round shapes (`part_render_size`). |
 | `materials.hpp/.cpp` | One row per `Enum.Material`: which procedural pattern, its scale, contrast, roughness, highlight and glow. |
 | `camera.hpp/.cpp` | The Studio-style editor camera: WASD/QE, right-drag look, middle-drag pan, wheel zoom to the pointer, F focus, `,` `.` orbit. |
 | `render_math.hpp` | The few vector and matrix helpers the above need. |
-| `renderer.hpp/.cpp` | SDL GPU code: pipelines, mesh buffers, one instanced draw per shape, transparent parts back to front, 4x MSAA when available. |
+| `renderer.hpp/.cpp` | SDL GPU code: pipelines, the five shape meshes (from `engine/geometry`'s `make_part_mesh` at size 1, scaled per part in the shader), one instanced draw per shape, one draw per union (its mesh uploaded once and kept while it is used), transparent parts back to front, 4x MSAA when available. |
 | `shaders/` | GLSL: `part.*` (patterns and lighting), `sky.*`, `grid.*`, and `common.glsl` (noise, sky colour). Compiled to SPIR-V headers by `cmake/Shaders.cmake`. |
 
 Conventions: studs, Y up, right-handed; cameras look down their own -Z.
@@ -517,7 +516,7 @@ re-read what changed.
 | Change how a part shape looks | `engine/geometry/primitives.cpp` (and the rules in `primitives.hpp`, which the renderer follows) |
 | Change what a union inherits or where it sits | `engine/modeling/solid_modeling.cpp` (`kCarriedOver`, `make_operation`) |
 | Change how a material looks | its row in `engine/render/materials.cpp`; a new pattern also needs a branch in `shaders/part.frag` |
-| Draw a new part class | `shape_of` in `engine/render/scene.cpp` (and a mesh in `part_mesh.cpp` if it is a new shape) |
+| Draw a new part class | `shape_of` in `engine/render/scene.cpp` (and a mesh in `engine/geometry/primitives.cpp` if it is a new shape) |
 | Change how a tool's handles look or how big they are | `editor/tools/handles.cpp` (the sizes and colours at the top) |
 | Change what a drag does | `editor/tools/drag.cpp` |
 | Change camera controls | `engine/render/camera.cpp` for the movement, `editor/viewport.cpp` for which keys and buttons |

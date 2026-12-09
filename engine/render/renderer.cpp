@@ -21,6 +21,24 @@ namespace goblocks::render {
 
 namespace {
 
+// One mesh vertex, read by part.vert per vertex.
+struct MeshVertex {
+    Vec3 position;  // unit box -0.5..0.5 for shapes, studs for own meshes
+    Vec3 normal;
+    Vec3 color;     // multiplies the part colour: white for shapes, the face colour for unions
+};
+
+std::vector<MeshVertex> to_vertices(const geometry::Mesh& m) {
+    std::vector<MeshVertex> out;
+    out.reserve(m.positions.size());
+    for (size_t v = 0; v < m.positions.size(); ++v) {
+        const goblocks::Vector3 p = m.positions[v], n = m.normals[v];
+        const Color3 c = v < m.colors.size() ? m.colors[v] : Color3{1, 1, 1};
+        out.push_back({{p.x, p.y, p.z}, {n.x, n.y, n.z}, {c.r, c.g, c.b}});
+    }
+    return out;
+}
+
 // One per part, read by part.vert as per-instance vertex attributes.
 struct PartInstance {
     float row0[4], row1[4], row2[4];  // rotation rows, position in w
@@ -41,7 +59,8 @@ PartInstance make_instance(const PartDraw& d) {
     std::memcpy(p.row0, rows[0], sizeof p.row0);
     std::memcpy(p.row1, rows[1], sizeof p.row1);
     std::memcpy(p.row2, rows[2], sizeof p.row2);
-    const float size[4] = {d.size.x, d.size.y, d.size.z, float(d.mark)};
+    // Own meshes are already in studs, so they are drawn unscaled.
+    const float size[4] = {d.mesh ? 1 : d.size.x, d.mesh ? 1 : d.size.y, d.mesh ? 1 : d.size.z, float(d.mark)};
     std::memcpy(p.size, size, sizeof size);
     const float color[4] = {d.color.x, d.color.y, d.color.z, std::min(1.0f - d.transparency, m.min_alpha)};
     std::memcpy(p.color, color, sizeof color);
@@ -160,15 +179,16 @@ bool Renderer::init(SDL_GPUDevice* device, std::string* error) {
         buffers[1].slot = 1;
         buffers[1].pitch = sizeof(PartInstance);
         buffers[1].input_rate = SDL_GPU_VERTEXINPUTRATE_INSTANCE;
-        SDL_GPUVertexAttribute attrs[9]{};
+        SDL_GPUVertexAttribute attrs[10]{};
         attrs[0] = {0, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, 0};
         attrs[1] = {1, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, sizeof(Vec3)};
         for (Uint32 i = 0; i < 7; ++i) attrs[2 + i] = {2 + i, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, i * 16};
+        attrs[9] = {9, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, 2 * sizeof(Vec3)};
         SDL_GPUGraphicsPipelineCreateInfo part = base_info(part_vs, part_fs, &opaque_target);
         part.vertex_input_state.vertex_buffer_descriptions = buffers;
         part.vertex_input_state.num_vertex_buffers = 2;
         part.vertex_input_state.vertex_attributes = attrs;
-        part.vertex_input_state.num_vertex_attributes = 9;
+        part.vertex_input_state.num_vertex_attributes = 10;
         part.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_BACK;
         part.depth_stencil_state.enable_depth_test = true;
         part.depth_stencil_state.enable_depth_write = true;
@@ -198,15 +218,20 @@ bool Renderer::init(SDL_GPUDevice* device, std::string* error) {
     }
 
     // All five shape meshes share one vertex and one index buffer.
+    // Each is the shared geometry builder's mesh at size 1, which the vertex
+    // shader scales by the part's render size.
     std::vector<MeshVertex> vertices;
-    std::vector<uint16_t> indices;
+    std::vector<uint32_t> indices;
     for (int s = 0; s < kPartShapeCount; ++s) {
-        const Mesh m = build_part_mesh(PartShape(s));
+        const geometry::Mesh m = geometry::make_part_mesh(PartShape(s), goblocks::Vector3{1, 1, 1});
         shapes_[s] = {Uint32(indices.size()), Uint32(m.indices.size()), Sint32(vertices.size())};
-        vertices.insert(vertices.end(), m.vertices.begin(), m.vertices.end());
+        for (MeshVertex v : to_vertices(m)) {
+            v.color = {1, 1, 1};  // shapes take the part colour alone
+            vertices.push_back(v);
+        }
         indices.insert(indices.end(), m.indices.begin(), m.indices.end());
     }
-    const Uint32 vbytes = Uint32(vertices.size() * sizeof(MeshVertex)), ibytes = Uint32(indices.size() * 2);
+    const Uint32 vbytes = Uint32(vertices.size() * sizeof(MeshVertex)), ibytes = Uint32(indices.size() * 4);
     SDL_GPUBufferCreateInfo vb{SDL_GPU_BUFFERUSAGE_VERTEX, vbytes, 0};
     SDL_GPUBufferCreateInfo ib{SDL_GPU_BUFFERUSAGE_INDEX, ibytes, 0};
     mesh_vertices_ = SDL_CreateGPUBuffer(device, &vb);
@@ -243,8 +268,71 @@ bool Renderer::init(SDL_GPUDevice* device, std::string* error) {
     return true;
 }
 
+void Renderer::upload_own_mesh(SDL_GPUCopyPass* copy, const std::shared_ptr<const geometry::Mesh>& mesh) {
+    OwnMesh& own = own_meshes_[mesh.get()];
+    own.used = true;
+    if (own.vertices) return;  // uploaded on an earlier frame
+    own.keep = mesh;            // the pointer is the key, so keep it alive
+    const std::vector<MeshVertex> vertices = to_vertices(*mesh);
+    const Uint32 vbytes = Uint32(vertices.size() * sizeof(MeshVertex)), ibytes = Uint32(mesh->indices.size() * 4);
+    if (vbytes == 0 || ibytes == 0) return;
+    SDL_GPUBufferCreateInfo vb{SDL_GPU_BUFFERUSAGE_VERTEX, vbytes, 0};
+    SDL_GPUBufferCreateInfo ib{SDL_GPU_BUFFERUSAGE_INDEX, ibytes, 0};
+    SDL_GPUTransferBufferCreateInfo tb{SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, vbytes + ibytes, 0};
+    own.vertices = SDL_CreateGPUBuffer(device_, &vb);
+    own.indices = SDL_CreateGPUBuffer(device_, &ib);
+    SDL_GPUTransferBuffer* upload = SDL_CreateGPUTransferBuffer(device_, &tb);
+    auto* dst = upload ? static_cast<unsigned char*>(SDL_MapGPUTransferBuffer(device_, upload, false)) : nullptr;
+    if (!own.vertices || !own.indices || !dst) {  // out of GPU memory: skip this mesh
+        if (upload) SDL_ReleaseGPUTransferBuffer(device_, upload);
+        if (own.vertices) SDL_ReleaseGPUBuffer(device_, own.vertices), own.vertices = nullptr;
+        if (own.indices) SDL_ReleaseGPUBuffer(device_, own.indices), own.indices = nullptr;
+        return;
+    }
+    std::memcpy(dst, vertices.data(), vbytes);
+    std::memcpy(dst + vbytes, mesh->indices.data(), ibytes);
+    SDL_UnmapGPUTransferBuffer(device_, upload);
+    SDL_GPUTransferBufferLocation src{upload, 0};
+    SDL_GPUBufferRegion region{own.vertices, 0, vbytes};
+    SDL_UploadToGPUBuffer(copy, &src, &region, false);
+    src.offset = vbytes;
+    region = {own.indices, 0, ibytes};
+    SDL_UploadToGPUBuffer(copy, &src, &region, false);
+    SDL_ReleaseGPUTransferBuffer(device_, upload);  // freed once the copy is done
+    own.index_count = Uint32(mesh->indices.size());
+}
+
+void Renderer::release_unused_meshes() {
+    for (auto it = own_meshes_.begin(); it != own_meshes_.end();) {
+        if (it->second.used) {
+            it->second.used = false;
+            ++it;
+            continue;
+        }
+        // SDL waits for the GPU to finish with a buffer before freeing it.
+        if (it->second.vertices) SDL_ReleaseGPUBuffer(device_, it->second.vertices);
+        if (it->second.indices) SDL_ReleaseGPUBuffer(device_, it->second.indices);
+        it = own_meshes_.erase(it);
+    }
+}
+
+void Renderer::draw_own_mesh(SDL_GPURenderPass* pass, const PartDraw& d, Uint32 instance) {
+    auto it = own_meshes_.find(d.mesh.get());
+    if (it == own_meshes_.end() || !it->second.vertices) return;
+    SDL_GPUBufferBinding bufs[2] = {{it->second.vertices, 0}, {instances_, 0}};
+    SDL_GPUBufferBinding ib{it->second.indices, 0};
+    SDL_BindGPUVertexBuffers(pass, 0, bufs, 2);
+    SDL_BindGPUIndexBuffer(pass, &ib, SDL_GPU_INDEXELEMENTSIZE_32BIT);
+    SDL_DrawGPUIndexedPrimitives(pass, it->second.index_count, 1, 0, 0, instance);
+}
+
 void Renderer::release() {
     if (!device_) return;
+    for (auto& [key, own] : own_meshes_) {
+        if (own.vertices) SDL_ReleaseGPUBuffer(device_, own.vertices);
+        if (own.indices) SDL_ReleaseGPUBuffer(device_, own.indices);
+    }
+    own_meshes_.clear();
     for (SDL_GPUGraphicsPipeline** p : {&sky_pipeline_, &part_pipeline_, &part_blend_pipeline_, &grid_pipeline_})
         if (*p) SDL_ReleaseGPUGraphicsPipeline(device_, *p), *p = nullptr;
     for (SDL_GPUBuffer** b : {&mesh_vertices_, &mesh_indices_, &instances_})
@@ -329,8 +417,10 @@ SDL_GPUTexture* Renderer::render(SDL_GPUCommandBuffer* cmd, int width, int heigh
     // Transparent ones go after, farthest first, so blending stacks right.
     std::vector<const PartDraw*> opaque, transparent;
     for (const PartDraw& d : frame.parts->opaque) opaque.push_back(&d);
+    // Parts with their own mesh go last, one draw each.
+    auto order = [](const PartDraw* d) { return d->mesh ? kPartShapeCount : int(d->shape); };
     std::stable_sort(opaque.begin(), opaque.end(),
-                     [](const PartDraw* a, const PartDraw* b) { return int(a->shape) < int(b->shape); });
+                     [&](const PartDraw* a, const PartDraw* b) { return order(a) < order(b); });
     for (const PartDraw& d : frame.parts->transparent) transparent.push_back(&d);
     const Vec3 eye = cam.position();
     std::sort(transparent.begin(), transparent.end(), [&](const PartDraw* a, const PartDraw* b) {
@@ -355,8 +445,12 @@ SDL_GPUTexture* Renderer::render(SDL_GPUCommandBuffer* cmd, int width, int heigh
         SDL_GPUTransferBufferLocation src{instance_upload_, 0};
         SDL_GPUBufferRegion region{instances_, 0, Uint32(count * sizeof(PartInstance))};
         SDL_UploadToGPUBuffer(copy, &src, &region, true);
+        for (const auto* list : {&opaque, &transparent})
+            for (const PartDraw* d : *list)
+                if (d->mesh) upload_own_mesh(copy, d->mesh);
         SDL_EndGPUCopyPass(copy);
     }
+    release_unused_meshes();
 
     SDL_GPUColorTargetInfo target{};
     target.clear_color = SDL_FColor{0.5f, 0.6f, 0.7f, 1.0f};
@@ -395,16 +489,20 @@ SDL_GPUTexture* Renderer::render(SDL_GPUCommandBuffer* cmd, int width, int heigh
     if (count > 0) {
         SDL_BindGPUGraphicsPipeline(pass, part_pipeline_);
         SDL_BindGPUVertexBuffers(pass, 0, vbufs, 2);
-        SDL_BindGPUIndexBuffer(pass, &ibuf, SDL_GPU_INDEXELEMENTSIZE_16BIT);
+        SDL_BindGPUIndexBuffer(pass, &ibuf, SDL_GPU_INDEXELEMENTSIZE_32BIT);
         size_t first = 0;
-        while (first < opaque.size()) {
+        while (first < opaque.size() && !opaque[first]->mesh) {
             size_t last = first;
-            while (last < opaque.size() && opaque[last]->shape == opaque[first]->shape) ++last;
+            // A run stops at the first part with its own mesh too: a union reports
+            // Block as its shape, so blocks alone would otherwise swallow it.
+            while (last < opaque.size() && !opaque[last]->mesh && opaque[last]->shape == opaque[first]->shape)
+                ++last;
             const ShapeRange& s = shapes_[int(opaque[first]->shape)];
             SDL_DrawGPUIndexedPrimitives(pass, s.index_count, Uint32(last - first), s.first_index, s.vertex_offset,
                                          Uint32(first));
             first = last;
         }
+        for (; first < opaque.size(); ++first) draw_own_mesh(pass, *opaque[first], Uint32(first));
     }
 
     if (frame.show_grid) {
@@ -422,11 +520,17 @@ SDL_GPUTexture* Renderer::render(SDL_GPUCommandBuffer* cmd, int width, int heigh
         SDL_PushGPUVertexUniformData(cmd, 0, &view_projection, sizeof view_projection);
         SDL_PushGPUFragmentUniformData(cmd, 0, &lu, sizeof lu);
         SDL_BindGPUVertexBuffers(pass, 0, vbufs, 2);
-        SDL_BindGPUIndexBuffer(pass, &ibuf, SDL_GPU_INDEXELEMENTSIZE_16BIT);
+        SDL_BindGPUIndexBuffer(pass, &ibuf, SDL_GPU_INDEXELEMENTSIZE_32BIT);
         for (size_t i = 0; i < transparent.size(); ++i) {
+            const Uint32 instance = Uint32(opaque.size() + i);
+            if (transparent[i]->mesh) {
+                draw_own_mesh(pass, *transparent[i], instance);
+                SDL_BindGPUVertexBuffers(pass, 0, vbufs, 2);  // back to the shape meshes
+                SDL_BindGPUIndexBuffer(pass, &ibuf, SDL_GPU_INDEXELEMENTSIZE_32BIT);
+                continue;
+            }
             const ShapeRange& s = shapes_[int(transparent[i]->shape)];
-            SDL_DrawGPUIndexedPrimitives(pass, s.index_count, 1, s.first_index, s.vertex_offset,
-                                         Uint32(opaque.size() + i));
+            SDL_DrawGPUIndexedPrimitives(pass, s.index_count, 1, s.first_index, s.vertex_offset, instance);
         }
     }
     SDL_EndGPURenderPass(pass);
