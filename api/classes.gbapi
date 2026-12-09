@@ -33,6 +33,13 @@ class Instance abstract
 
 class Folder : Instance
 
+# The root of every place: scripts reach it as `game`.
+class DataModel : Instance service nocreate
+  @Data
+  PlaceId int = 0 !ro !nosave
+  GameId int = 0 !ro !nosave
+  JobId string = "" !ro !nosave
+
 class PVInstance : Instance abstract
   @Pivot
   Origin CFrame = identity !nosave !noscript

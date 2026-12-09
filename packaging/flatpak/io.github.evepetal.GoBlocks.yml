@@ -5,7 +5,7 @@ runtime-version: '25.08'
 sdk: org.freedesktop.Sdk
 command: goblocks
 finish-args:
-  # Window and GPU access for the editor (from M0 on). No network permission:
+  # Window and GPU access for the editor . No network permission:
   # GoBlocks is an offline engine.
   - --socket=wayland
   - --socket=fallback-x11
@@ -17,6 +17,11 @@ finish-args:
 modules:
   - name: goblocks
     buildsystem: cmake-ninja
+    # The build fetches its pinned libraries (SDL3, Dear ImGui, Luau, NanoSVG;
+    # see cmake/Dependencies.cmake). The finished app has no network access.
+    build-options:
+      build-args:
+        - --share=network
     config-opts:
       - -DCMAKE_BUILD_TYPE=Release
       - -DGOBLOCKS_BUILD_TESTS=ON

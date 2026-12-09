@@ -1,11 +1,14 @@
-// goblocks: the GoBlocks command-line entry point. Until the editor window
-// lands (M0), it reports what the engine's API database contains.
+// goblocks: the GoBlocks entry point. With no arguments it opens the editor;
+// the flags report what the engine's API database contains.
 #include <cstdio>
 #include <cstring>
 #include <iterator>
 #include <string_view>
 
 #include "engine/core/instance.hpp"
+#ifdef GOBLOCKS_HAS_EDITOR
+#include "editor/editor.hpp"
+#endif
 
 #ifndef GOBLOCKS_VERSION
 #define GOBLOCKS_VERSION "0.0.0-dev"
@@ -14,7 +17,7 @@
 using namespace goblocks;
 
 static void usage() {
-    std::puts("Usage: goblocks [--version | --classes | --class NAME | --globals | --self-test]");
+    std::puts("Usage: goblocks [--help | --version | --classes | --class NAME | --globals | --self-test]");
 }
 
 static int list_classes() {
@@ -67,9 +70,17 @@ static int self_test() {
 }
 
 int main(int argc, char** argv) {
-    if (argc < 2) { usage(); return 0; }
+    if (argc < 2) {
+#ifdef GOBLOCKS_HAS_EDITOR
+        return goblocks::editor::Editor().run();
+#else
+        usage();
+        return 0;
+#endif
+    }
     std::string_view a = argv[1];
     try {
+        if (a == "--help" || a == "-h") { usage(); return 0; }
         if (a == "--version") { std::printf("GoBlocks %s\n", GOBLOCKS_VERSION); return 0; }
         if (a == "--classes") return list_classes();
         if (a == "--class" && argc > 2) return show_class(argv[2]);

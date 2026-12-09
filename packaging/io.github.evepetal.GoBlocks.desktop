@@ -4,6 +4,6 @@ Name=GoBlocks
 Comment=Build and play 3D block worlds
 Exec=goblocks
 Icon=io.github.evepetal.GoBlocks
-Terminal=true
+Terminal=false
 Categories=Development;Game;
 Keywords=game engine;3D;blocks;editor;
