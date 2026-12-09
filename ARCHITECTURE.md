@@ -20,6 +20,8 @@ layers, and each layer only uses the layers below it:
   ├── engine/plugins     Studio plugins: plugin global, toolbars, Selection, ChangeHistoryService
   │        │  uses history and script
   ├── engine/script      Luau: sandboxed VM, task scheduler, instance API, data types
+  │        │  uses codec
+  ├── engine/codec       values leaving a script (remotes, data stores) and their JSON form
   ├── engine/history     undo and redo
   ├── engine/formats     open and save place and model files
   ├── engine/render      draws the place on the GPU (only renderer.* touches the GPU)
@@ -216,6 +218,12 @@ How it fits together:
 - **Errors.** Engine code throws `PropertyError`; bindings run it inside
   `guarded`, which turns it into a Luau error. Uncaught script errors go to
   the output sink with a stack trace and never reach C++.
+- **Values leaving a script.** `pack.hpp` turns a Luau value into a
+  `codec::Packed` tree (`engine/codec`) by the rules of where it is going:
+  remote arguments (datatypes and instances kept, functions dropped) or
+  data stores (JSON-shaped values only, saved with `codec::to_json`).
+  `push_packed` builds a fresh Luau value back. One packer serves both, so
+  one test suite covers both (`docs/design/0008-value-codec.md`).
 
 ## Solid modelling (`engine/geometry`, `engine/modeling`)
 

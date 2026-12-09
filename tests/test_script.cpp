@@ -18,7 +18,9 @@
 #include <lualib.h>
 
 #include "../engine/profile/profiler.hpp"
+#include "../engine/codec/json.hpp"
 #include "../engine/script/local_player.hpp"
+#include "../engine/script/pack.hpp"
 #include "../engine/script/script_runner.hpp"
 #include "../engine/script/script_vm.hpp"
 #include "../engine/script/signals.hpp"
@@ -572,6 +574,89 @@ static void test_profile_zones() {
     if (failures) log.dump();
 }
 
+// Packing for remotes and data stores (engine/script/pack.hpp). `source`
+// sets the global v; it is packed with `rules`, unpacked into the global w,
+// and `check` (Luau) must return true. Returns the error text if packing
+// failed, or "" when it worked.
+static std::string pack_case(const char* source, PackRules rules, const char* check = nullptr,
+                             std::string* json = nullptr) {
+    Log log;
+    auto game = make_place();
+    ScriptVM vm(game, log.sink());
+    vm.set_timeout(0);
+    CHECK(vm.run_source(source));
+    lua_State* L = vm.state();
+    lua_getglobal(L, "_G");
+    lua_getfield(L, -1, "v");
+    // pack raises Luau errors, so call it the way a binding would.
+    struct Args { PackRules rules; codec::Packed out; } args{rules, {}};
+    lua_pushlightuserdata(L, &args);
+    lua_pushcclosure(L, [](lua_State* S) -> int {
+        auto* a = static_cast<Args*>(lua_tolightuserdata(S, lua_upvalueindex(1)));
+        a->out = pack(S, 1, a->rules);
+        return 0;
+    }, "pack", 1);
+    lua_insert(L, -2);
+    if (lua_pcall(L, 1, 0, 0) != LUA_OK) {
+        std::string err = lua_tostring(L, -1);
+        lua_pop(L, 2);
+        return err;
+    }
+    if (json) *json = codec::to_json(args.out);
+    push_packed(L, args.out);
+    lua_setfield(L, -2, "w");
+    lua_pop(L, 1);
+    if (check) {
+        std::string code = std::string("assert(") + check + ") print('ok')";
+        vm.run_source(code);
+        if (log.last_print() != "ok") {
+            std::fprintf(stderr, "    check failed: %s\n", check);
+            log.dump();
+            ++failures;
+        }
+    }
+    return "";
+}
+
+static void test_pack_rules() {
+    const PackRules R = PackRules::Remote, D = PackRules::DataStore;
+    // Numbers and strings exactly.
+    pack_case("_G.v = {0/0, 1/0, -0, 2^53 + 1, 'a\\0b\\255'}", R,
+              "_G.w[1] ~= _G.w[1] and _G.w[2] == math.huge and 1/_G.w[3] < 0 and _G.w[4] == 2^53 + 1 "
+              "and _G.w[5] == 'a\\0b\\255'");
+    // Datatypes and instances travel to remotes; functions do not.
+    pack_case("_G.v = {pos = Vector3.new(1, 2, 3), cf = CFrame.new(1, 2, 3), part = workspace, "
+              "f = print, mat = Enum.Material, item = Enum.Material.Wood}", R,
+              "_G.w.pos == Vector3.new(1, 2, 3) and _G.w.cf.Position == Vector3.new(1, 2, 3) and "
+              "_G.w.part == workspace and _G.w.f == nil and _G.w.mat == nil and _G.w.item == Enum.Material.Wood");
+    // Tables are copies, with no metatable, shared parts copied twice.
+    pack_case("local s = {1} _G.v = setmetatable({a = s, b = s}, {})", R,
+              "getmetatable(_G.w) == nil and _G.w.a ~= _G.w.b and _G.w.a[1] == 1");
+    // Array versus dictionary, and key conversion.
+    pack_case("_G.v = {1, 2, x = 3}", R, "#_G.w == 2 and _G.w.x == nil");
+    pack_case("_G.v = {[2] = 'b', [-1] = 'm', [1.5] = 'h'}", R,
+              "_G.w['2'] == 'b' and _G.w['-1'] == 'm' and _G.w['1'] == 'h' and _G.w[2] == nil");
+    pack_case("_G.v = {[workspace] = 1}", R, "_G.w['<Instance> (Workspace)'] == 1");
+    pack_case("_G.v = {[{}] = 1}", R, "next(_G.w):sub(1, 15) == '<Table> (table:'");
+    // Errors.
+    CHECK(pack_case("local t = {} t.self = t _G.v = t", R).find("tables cannot be cyclic") != std::string::npos);
+    CHECK(pack_case("_G.v = {[true] = 1}", R).find("Invalid table key type used") != std::string::npos);
+    CHECK(pack_case("_G.v = {1, [false] = 2}", R).find("Invalid table key type used") != std::string::npos);
+    CHECK(pack_case("local t = {} for i = 1, 600 do t = {t} end _G.v = t", R).find("nested too deeply") !=
+          std::string::npos);
+    pack_case("local t = {} for i = 1, 200 do t = {t} end _G.v = t", R, "_G.w[1][1][1] ~= nil");
+
+    // Data stores: JSON-shaped values only.
+    std::string json;
+    pack_case("_G.v = {coins = 10, name = 'x', items = {'a', 'b'}, empty = {}}", D,
+              "_G.w.coins == 10 and _G.w.items[2] == 'b'", &json);
+    CHECK(json == R"({"coins":10,"empty":[],"items":["a","b"],"name":"x"})");
+    CHECK(pack_case("_G.v = {pos = Vector3.new()}", D) == "Can't store Vector3 in DataStore.");
+    CHECK(pack_case("_G.v = workspace", D) == "Can't store Instance in DataStore.");
+    CHECK(pack_case("_G.v = {print}", D) == "Can't store function in DataStore.");
+    CHECK(pack_case("_G.v = {[Vector3.new()] = 1}", D) == "Can't store a table with Vector3 keys in DataStore.");
+}
+
 // ---- 2. Luau files
 
 static bool run_file(const std::filesystem::path& path) {
@@ -622,6 +707,7 @@ int main(int argc, char** argv) {
     test_runner_self_starting_scripts();
     test_runner_module_requirer_stops();
     test_profile_zones();
+    test_pack_rules();
 
     if (argc > 1) {
         std::vector<std::filesystem::path> files;

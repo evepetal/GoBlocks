@@ -89,8 +89,9 @@ add_library(goblocks_script STATIC
     engine/script/signals.cpp
     engine/script/script_runner.cpp
     engine/script/local_player.cpp
+    engine/script/pack.cpp
     ${GOBLOCKS_SCRIPT_TYPE_SOURCES})
-target_link_libraries(goblocks_script PUBLIC goblocks_core Luau.VM Luau.Compiler PRIVATE goblocks_profile)
+target_link_libraries(goblocks_script PUBLIC goblocks_core goblocks_codec Luau.VM Luau.Compiler PRIVATE goblocks_profile)
 target_compile_definitions(goblocks_script PRIVATE GOBLOCKS_VERSION="${PROJECT_VERSION}")
 if(MSVC)
     target_compile_options(goblocks_script PRIVATE /W4)
@@ -156,6 +157,17 @@ else()
     target_compile_options(goblocks_history PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 goblocks_warnings(goblocks_history)
+
+# Values leaving a script (remote arguments, data store values) as plain
+# C++ data, and their JSON form. No Luau: engine/script/pack.cpp converts.
+add_library(goblocks_codec STATIC engine/codec/json.cpp)
+target_link_libraries(goblocks_codec PUBLIC goblocks_core)
+if(MSVC)
+    target_compile_options(goblocks_codec PRIVATE /W4)
+else()
+    target_compile_options(goblocks_codec PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+goblocks_warnings(goblocks_codec)
 
 # The frame profiler: named zones per frame for the editor's Profiler panel.
 # No dependencies, so any module may mark zones.
@@ -335,6 +347,10 @@ if(GOBLOCKS_BUILD_TESTS)
     target_link_libraries(test_history PRIVATE goblocks_history)
     goblocks_warnings(test_history)
     add_test(NAME history COMMAND test_history)
+    add_executable(test_codec tests/test_codec.cpp)
+    target_link_libraries(test_codec PRIVATE goblocks_codec)
+    goblocks_warnings(test_codec)
+    add_test(NAME codec COMMAND test_codec)
     add_executable(test_profile tests/test_profile.cpp)
     target_link_libraries(test_profile PRIVATE goblocks_profile)
     goblocks_warnings(test_profile)
