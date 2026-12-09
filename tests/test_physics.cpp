@@ -1,4 +1,5 @@
 // Tests for rigid-body physics (engine/physics).
+#include <algorithm>
 #include <cmath>
 #include <stdexcept>
 #include <numbers>
@@ -319,6 +320,65 @@ static void test_handler_error_does_not_stop_the_world() {
     CHECK_NEAR(number(p, "Mass"), small, 1e-3);
 }
 
+// What a simulated part reports each frame, and what stays right without
+// being reported. The simulation writes only what can change from frame to
+// frame; an assembly's mass and root part are written when its body is
+// built. They must still be right while it moves, follow a rebuild during
+// play, and come back if something else overwrites them.
+static void test_write_back() {
+    auto ws = make("Workspace");
+    auto floor = part(ws.get(), {0, 0, 0}, {64, 2, 64});
+    floor->set("Anchored", true);
+    auto a = part(ws.get(), {0, 100, 0}, {2, 2, 2});
+    auto b = part(ws.get(), {2, 100, 0}, {2, 2, 2});
+    auto weld = make("WeldConstraint", ws.get());
+    weld->set("Part0", InstanceRef(a));
+    weld->set("Part1", InstanceRef(b));
+    auto resting = part(ws.get(), {20, 2, 0}, {2, 2, 2});  // on the floor: falls asleep
+    PhysicsWorld world(ws);
+    world.set_running(true);
+    run(world, 0.25);
+
+    // One frame of a falling, welded part: its pose (CFrame and the
+    // Position that goes with it), its velocity and where its assembly's
+    // centre of mass is. Nothing else, and each once.
+    std::vector<std::string> log;
+    auto connection = b->changed().connect([&](const std::string& prop) { log.push_back(prop); });
+    world.step(1.0 / 60);
+    CHECK((log == std::vector<std::string>{"CFrame", "Position", "AssemblyLinearVelocity", "AssemblyCenterOfMass"}));
+    for (const auto& p : {a, b}) {
+        CHECK_NEAR(number(p, "AssemblyMass"), 2 * 0.7 * 8, 1e-3);
+        CHECK(std::get<InstanceRef>(p->get("AssemblyRootPart")).get() == a.get());
+    }
+
+    // A rebuild during play reports the new mass on every part of the
+    // assembly, in the frame it happens.
+    log.clear();
+    a->set("Size", Vector3{2, 4, 2});
+    world.step(1.0 / 60);
+    CHECK(std::count(log.begin(), log.end(), "AssemblyMass") == 1);
+    CHECK_NEAR(number(a, "AssemblyMass"), 0.7 * 16 + 0.7 * 8, 1e-3);
+    CHECK_NEAR(number(b, "AssemblyMass"), 0.7 * 16 + 0.7 * 8, 1e-3);
+    log.clear();
+    world.step(1.0 / 60);
+    CHECK(std::count(log.begin(), log.end(), "AssemblyMass") == 0);  // unchanged: not reported again
+
+    // Engine code can write these read-only values. The true ones come
+    // back at the next frame, for a moving assembly and for a sleeping one.
+    b->set("AssemblyMass", 1.0, Access::Engine);
+    b->set("AssemblyRootPart", InstanceRef(b), Access::Engine);
+    world.step(1.0 / 60);
+    CHECK_NEAR(number(b, "AssemblyMass"), 0.7 * 16 + 0.7 * 8, 1e-3);
+    CHECK(std::get<InstanceRef>(b->get("AssemblyRootPart")).get() == a.get());
+
+    run(world, 3.0);
+    CHECK(!world.is_awake(*resting));
+    resting->set("AssemblyMass", 1.0, Access::Engine);
+    world.step(1.0 / 60);
+    CHECK_NEAR(number(resting, "AssemblyMass"), 0.7 * 8, 1e-3);
+    CHECK(!world.is_awake(*resting));  // putting the value back does not wake it
+}
+
 // NaN, infinity and huge values from scripts never reach Jolt.
 static void test_bad_values() {
     const float nan = std::numeric_limits<float>::quiet_NaN();
@@ -525,6 +585,7 @@ int main() {
     test_frame_order();
     test_handler_edits_during_write_back();
     test_handler_error_does_not_stop_the_world();
+    test_write_back();
     test_bad_values();
     test_edits_stay_local();
     test_fast_falls();

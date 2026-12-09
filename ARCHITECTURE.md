@@ -493,7 +493,10 @@ Jolt is linked privately; no header outside this folder includes it.
 - **Frame order** (`step(dt)`): PreSimulation → apply pending edits →
   fixed 240 Hz steps (at most 8 a frame) → write CFrames and velocities
   back → PostSimulation. PreAnimation runs before and Heartbeat after;
-  the caller (play mode, later) owns those.
+  the caller (play mode, later) owns those. The write-back covers only
+  what moves (CFrame, the two velocities, AssemblyCenterOfMass); what a
+  rebuild fixes (Mass, AssemblyMass, AssemblyRootPart and the like) is
+  written when the body is built, and again if something overwrites it.
 - **Rebuilds are lazy and local.** A change marks the part (or joint)
   dirty; the next `sync()` or `step()` regroups only the parts it touches:
   the part, whatever shared its body, and whatever active joints link to

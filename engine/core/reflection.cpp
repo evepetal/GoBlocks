@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <iterator>
+#include <unordered_map>
 
 namespace goblocks {
 namespace {
@@ -24,6 +25,26 @@ std::vector<float> numbers(std::string_view text) {
         if (*p == ',') ++p;
     }
     return out;
+}
+
+// Each class's properties by name, for find_property: one table per class,
+// in the order of api::kClasses. The Reflection constructor fills it once
+// and nothing writes to it afterwards. The keys point at the names in the
+// generated tables.
+//
+// find_property used to walk the class's whole list comparing names. Every
+// property read and write goes through it, and physics writes several
+// properties to every moving part each frame; with many loose parts that
+// walk was the largest single cost of writing the results back.
+//
+// It lives behind this function instead of in the class so that the header
+// other modules include stays as it was, and instead of in a plain global
+// so that it exists whenever the constructor runs, even if something asks
+// for the database before this file's globals are set up.
+using PropertyTable = std::unordered_map<std::string_view, const api::PropInfo*>;
+std::vector<PropertyTable>& property_tables() {
+    static std::vector<PropertyTable> tables;
+    return tables;
 }
 
 std::string unquote(std::string_view s) {
@@ -46,6 +67,12 @@ Reflection::Reflection() : props_by_class_(kClassCount) {
         if (c.parent >= 0) list = props_by_class_[static_cast<size_t>(c.parent)];
         for (uint16_t k = 0; k < c.prop_count; ++k) list.push_back(&c.props[k]);
     }
+    std::vector<PropertyTable>& tables = property_tables();
+    tables.resize(kClassCount);
+    for (size_t i = 0; i < kClassCount; ++i)
+        // try_emplace keeps the first of two properties with one name, as
+        // the walk through the list did (inherited ones come first).
+        for (const api::PropInfo* p : props_by_class_[i]) tables[i].try_emplace(p->name, p);
 }
 
 std::span<const api::ClassInfo> Reflection::classes() const { return api::kClasses; }
@@ -80,9 +107,9 @@ const std::vector<const api::PropInfo*>& Reflection::properties(const api::Class
 }
 
 const api::PropInfo* Reflection::find_property(const api::ClassInfo& c, std::string_view name) const {
-    for (const api::PropInfo* p : properties(c))
-        if (name == p->name) return p;
-    return nullptr;
+    const PropertyTable& by_name = property_tables()[static_cast<size_t>(&c - api::kClasses)];
+    auto it = by_name.find(name);
+    return it == by_name.end() ? nullptr : it->second;
 }
 
 const api::EnumInfo* Reflection::find_enum(std::string_view name) const {
