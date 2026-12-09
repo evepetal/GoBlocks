@@ -99,14 +99,15 @@ public:
     void set_max_steps(std::size_t n);
 
     // ---- View-only state ----
-    // Some instances hold what the user is looking at, not what they built:
-    // the viewport writes Camera.CFrame every frame. Ignored instances and
-    // everything under them are never recorded: not their property or
-    // attribute writes, not their arriving or leaving. Every Camera is
-    // ignored by default, as Studio does; ignore() adds any other instance
-    // (for example an editor-only folder of selection boxes). This also
-    // means inserting or deleting a Camera is not undoable, as with any
-    // other view setting. ignore() keeps the instance alive until
+    // Where a camera looks (Camera.CFrame and Focus, which the viewport
+    // writes every frame) is never recorded. Inserting, deleting or moving
+    // a Camera and its other properties are recorded like any instance.
+    //
+    // Some instances are entirely editor state, not something the user
+    // built. Ignored instances and everything under them are never
+    // recorded: not their property or attribute writes, not their arriving
+    // or leaving. ignore() adds one (for example an editor-only folder of
+    // selection boxes). ignore() keeps the instance alive until
     // unignore() or the History goes away, so use it for a few long-lived
     // editor objects, not for every temporary one.
     void ignore(const std::shared_ptr<Instance>& inst);

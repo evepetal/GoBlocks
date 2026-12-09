@@ -341,12 +341,25 @@ static void test_ignored() {
     auto box = make("Part", guides.get());
     History h(place);
 
-    // Cameras are view state: never recorded, whether moved, added or removed.
+    // Where a camera looks is view state and is never recorded...
     cam->set("CFrame", CFrame{Vector3{1, 2, 3}, {}});
+    cam->set("Focus", CFrame{Vector3{4, 5, 6}, {}});
+    CHECK(h.pending().empty());
+    // ...but its other settings, and the camera itself, are ordinary edits.
+    cam->set("FieldOfView", 50.0);
+    h.set_waypoint("Zoom setting");
+    CHECK(h.undo() && std::get<double>(cam->get("FieldOfView")) == 70.0);
+    cam->set_parent(nullptr);
+    h.set_waypoint("Delete camera");
+    CHECK(h.undo() && cam->parent() == ws.get());
+    cam->set("CFrame", CFrame{Vector3{7, 8, 9}, {}});  // re-watched, still view-only
+    CHECK(h.pending().empty());
     auto cam2 = make("Camera");
     cam2->set_parent(ws.get());
-    cam2->set_parent(nullptr);
-    CHECK(h.pending().empty());
+    h.set_waypoint("Insert camera");
+    CHECK(h.undo() && cam2->parent() == nullptr);
+    CHECK(h.redo() && cam2->parent() == ws.get());
+    h.reset();
 
     // ignore() covers an instance and its descendants.
     h.ignore(guides);

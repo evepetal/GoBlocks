@@ -114,10 +114,11 @@ tools, scripts and plugins just change instances, then name the step.
   place now refuses (possible after edits made while history was disabled)
   is skipped and reported through `write_failed()`, and the rest of the
   step still applies.
-- **View-only state is not recorded.** Every Camera, and any instance
-  passed to `ignore()`, is skipped with everything under it, so the
-  viewport can write Camera.CFrame every frame without filling the undo
-  list.
+- **View-only state is not recorded.** A Camera's CFrame and Focus are
+  skipped, so the viewport can write them every frame without filling the
+  undo list; inserting, deleting or reparenting a Camera is still undoable.
+  Any instance passed to `ignore()` is skipped entirely, with everything
+  under it.
 - **Known cost**: History keeps its own copy of every recorded property of
   every instance in the place, which roughly doubles property memory on a
   big place. If Changed ever carries the old value (or `engine/core` gets

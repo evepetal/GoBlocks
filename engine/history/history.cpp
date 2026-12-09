@@ -18,6 +18,14 @@ bool is_recorded(const api::PropInfo& p) {
     return !(p.flags & (api::ReadOnly | api::NoSave));
 }
 
+// Where a camera is looking is view state: the viewport writes these every
+// frame, and undo should never move the view. Everything else about a
+// camera (inserting, deleting, moving it, its name, field of view) is an
+// ordinary edit and is recorded.
+bool is_view_only(const Instance& inst, std::string_view prop) {
+    return (prop == "CFrame" || prop == "Focus") && inst.is_a("Camera");
+}
+
 void keep_referenced(const Value& v, std::vector<std::shared_ptr<Instance>>& out) {
     if (auto* ref = std::get_if<InstanceRef>(&v))
         if (auto target = ref->lock()) out.push_back(std::move(target));
@@ -55,7 +63,6 @@ bool History::in_tree(const Instance* inst) const {
 }
 
 bool History::is_ignored(const Instance& inst) const {
-    if (inst.is_a("Camera")) return true;
     for (const auto& i : ignored_)
         if (i.get() == &inst) return true;
     return false;
@@ -79,7 +86,7 @@ void History::watch(Instance& inst) {
     Watched& w = watched_[&inst];
     w.parent = inst.parent();
     for (const api::PropInfo* p : Reflection::get().properties(inst.class_info()))
-        if (is_recorded(*p)) w.props.emplace(p->name, inst.get(p->name, Access::Engine));
+        if (is_recorded(*p) && !is_view_only(inst, p->name)) w.props.emplace(p->name, inst.get(p->name, Access::Engine));
     for (const auto& [name, value] : inst.attributes()) w.attrs.emplace(name, value);
 
     // Raw pointers are safe in these handlers: a watched instance is owned
