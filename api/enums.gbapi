@@ -191,6 +191,10 @@ enum VerticalAlignment
   Top = 1
   Bottom = 2
 
+enum SurfaceGuiSizingMode
+  FixedSize = 0
+  PixelsPerStud = 1
+
 enum StartCorner
   TopLeft = 0
   TopRight = 1

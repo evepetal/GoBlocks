@@ -699,6 +699,90 @@ void test_ui_scale() {
     CHECK(out.objects.back().text_bounds.y == 20);
 }
 
+bool near3(Vector3 a, Vector3 b) {
+    return std::fabs(a.x - b.x) < 1e-3f && std::fabs(a.y - b.y) < 1e-3f && std::fabs(a.z - b.z) < 1e-3f;
+}
+
+// A part at (10, 5, 0), 8 x 4 x 2 studs, not rotated, in a stand-in
+// Workspace.
+struct World {
+    std::shared_ptr<Instance> ws = Instance::create("Folder", Access::Engine);
+    Instance* part = nullptr;
+    World() {
+        auto p = Instance::create("Part", Access::Engine);
+        CFrame cf;
+        cf.pos = {10, 5, 0};
+        p->set("CFrame", cf, Access::Engine);
+        p->set("Size", Vector3{8, 4, 2}, Access::Engine);
+        p->set_parent(ws.get());
+        part = p.get();
+    }
+};
+
+// A SurfaceGui covers its part's Face: FixedSize stretches CanvasSize over
+// it, PixelsPerStud sizes the canvas from the face.
+void test_surface_gui() {
+    World w;
+    Instance* sg = component(w.part, "SurfaceGui");  // Front, 800 x 600
+    frame(sg, px(0, 0), px(10, 10), 0.1f);
+    WorldView view;
+    view.eye = {10, 5, -20};
+    std::vector<WorldGui> out = build_world_gui({w.ws.get()}, view);
+    CHECK(out.size() == 1 && !out[0].billboard);
+    // Front faces -Z; seen from outside, canvas x runs along -X, y down.
+    CHECK(near3(out[0].origin, {14, 7, -1.01f}));
+    CHECK(near3(out[0].axis_x, {-8.0f / 800, 0, 0}) && near3(out[0].axis_y, {0, -4.0f / 600, 0}));
+    CHECK(out[0].list.quads.size() == 1);
+    sg->set("Face", en("NormalId", 1), Access::Engine);  // Top: x along +X, top towards the Front
+    sg->set("SizingMode", en("SurfaceGuiSizingMode", 1), Access::Engine);
+    sg->set("PixelsPerStud", 10.0, Access::Engine);
+    out = build_world_gui({w.ws.get()}, view);
+    CHECK(out[0].canvas.x == 80 && out[0].canvas.y == 20);
+    CHECK(near3(out[0].origin, {6, 7.01f, -1}) && near3(out[0].axis_x, {0.1f, 0, 0}) &&
+          near3(out[0].axis_y, {0, 0, 0.1f}));
+    // An Adornee places it elsewhere; disabled draws nothing.
+    sg->set_parent(w.ws.get());
+    CHECK(build_world_gui({w.ws.get()}, view).empty());
+    sg->set("Adornee", InstanceRef(w.part), Access::Engine);
+    CHECK(build_world_gui({w.ws.get()}, view).size() == 1);
+    sg->set("Enabled", false, Access::Engine);
+    CHECK(build_world_gui({w.ws.get()}, view).empty());
+}
+
+// A BillboardGui's size is studs (scale, smaller far away) plus pixels
+// (offset); it hangs from its part moved by StudsOffset, and hides past
+// MaxDistance.
+void test_billboard_gui() {
+    World w;
+    Instance* bb = component(w.part, "BillboardGui");
+    bb->set("Size", UDim2{{2, 10}, {1, 0}}, Access::Engine);
+    bb->set("StudsOffset", Vector3{0, 3, 0}, Access::Engine);
+    WorldView view;
+    view.eye = {10, 8, -20};  // straight in front of the anchor, 20 studs away
+    view.back = {0, 0, -1};
+    view.right = {-1, 0, 0};
+    view.pixels_per_stud = 400;  // so one stud is 20 pixels at 20 studs
+    std::vector<WorldGui> out = build_world_gui({w.ws.get()}, view);
+    CHECK(out.size() == 1 && out[0].billboard);
+    CHECK(near3(out[0].anchor, {10, 8, 0}));
+    CHECK(std::fabs(out[0].canvas.x - 50) < 1e-3f && std::fabs(out[0].canvas.y - 20) < 1e-3f);
+    CHECK(out[0].pivot.x == 25 && out[0].pivot.y == 10);
+    bb->set("SizeOffset", Vector2{0.5f, 0.5f}, Access::Engine);  // right and up by half its size
+    out = build_world_gui({w.ws.get()}, view);
+    CHECK(out[0].pivot.x == 0 && out[0].pivot.y == 20);
+    bb->set("MaxDistance", 10.0, Access::Engine);
+    CHECK(build_world_gui({w.ws.get()}, view).empty());
+    // On an Attachment: hangs from the attachment's world position.
+    bb->set("MaxDistance", 1000.0, Access::Engine);
+    Instance* att = component(w.part, "Attachment");
+    CFrame at;
+    at.pos = {1, 0, 0};
+    att->set("CFrame", at, Access::Engine);
+    bb->set_parent(att);
+    out = build_world_gui({w.ws.get()}, view);
+    CHECK(out.size() == 1 && near3(out[0].anchor, {11, 8, 0}));
+}
+
 int main() {
     test_image_cache();
     test_image_scale_types();
@@ -723,6 +807,8 @@ int main() {
     test_automatic_canvas();
     test_text_size_constraint();
     test_ui_scale();
+    test_surface_gui();
+    test_billboard_gui();
     if (failures) std::fprintf(stderr, "%d failure(s)\n", failures);
     return failures ? 1 : 0;
 }

@@ -55,7 +55,19 @@ struct FrameInput {
     // The images image quads name (engine/gui/images.hpp). Each is uploaded
     // once. Null: image quads draw nothing.
     const gui::ImageCache* gui_images = nullptr;
+    // BillboardGuis and SurfaceGuis (engine/gui, design note 0017), far
+    // first, drawn after the 3D scene and under the screen interface. They
+    // share gui_atlas and gui_images. Null draws none.
+    const std::vector<gui::WorldGui>* world_gui = nullptr;
 };
+
+// The matrix from GUI pixels to clip space for the screen interface, over
+// a view gui_w by gui_h GUI pixels.
+Mat4 screen_to_clip(float gui_w, float gui_h);
+
+// The same for one world interface seen through view_projection. False
+// when a billboard's anchor is behind the camera (nothing to draw).
+bool world_gui_to_clip(const gui::WorldGui& w, const Mat4& view_projection, float gui_w, float gui_h, Mat4* out);
 
 class Renderer {
 public:
@@ -115,6 +127,7 @@ private:
     SDL_GPUGraphicsPipeline* skin_blend_pipeline_ = nullptr;
     SDL_GPUGraphicsPipeline* skin_shadow_pipeline_ = nullptr;
     SDL_GPUGraphicsPipeline* gui_pipeline_ = nullptr;  // the interface, blended over the 3D view
+    SDL_GPUGraphicsPipeline* gui_depth_pipeline_ = nullptr;  // world interfaces hidden behind parts
 
     SDL_GPUTexture* shadow_map_ = nullptr;  // kShadowMapSize square, depth
     SDL_GPUTextureFormat shadow_format_ = SDL_GPU_TEXTUREFORMAT_D32_FLOAT;

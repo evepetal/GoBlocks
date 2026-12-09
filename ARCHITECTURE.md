@@ -747,8 +747,12 @@ by the shader from a radius and band width on each quad. While playing,
 `write_absolute` fills in the read-only `Absolute*`, `TextBounds` and
 `TextFits` properties (and each layout's `AbsoluteContentSize`), and the
 mouse wheel scrolls ScrollingFrames (`scroll_at`). Button and text input
-come next. Design: `docs/design/0009-gui-objects.md`, layouts
-`docs/design/0014-gui-layouts.md`.
+come next. `build_world_gui` lays out `BillboardGui`s and `SurfaceGui`s
+on canvases of their own and says where each goes in the world; the
+renderer draws them with the same shader through a matrix, after the
+scene. Design: `docs/design/0009-gui-objects.md`, layouts
+`docs/design/0014-gui-layouts.md`, world interfaces
+`docs/design/0017-world-gui.md`.
 
 ## Player input (`engine/input`)
 

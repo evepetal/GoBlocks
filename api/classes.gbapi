@@ -767,6 +767,44 @@ class ScreenGui : LayerCollector
   DisplayOrder int = 0
   IgnoreGuiInset bool = false
 
+# Interfaces in the 3D world (engine/gui/world_gui.cpp, design note 0017).
+class BillboardGui : LayerCollector
+  @Data
+  Adornee Ref<Instance> = nil
+  Size UDim2 = 0,0,0,0
+  SizeOffset Vector2 = 0,0
+  StudsOffset Vector3 = 0,0,0
+  StudsOffsetWorldSpace Vector3 = 0,0,0
+  ExtentsOffset Vector3 = 0,0,0
+  ExtentsOffsetWorldSpace Vector3 = 0,0,0
+  @Behavior
+  Active bool = false
+  AlwaysOnTop bool = false
+  ClipsDescendants bool = false
+  MaxDistance float = inf
+  LightInfluence float = 0
+  Brightness float = 1
+
+class SurfaceGuiBase : LayerCollector abstract
+  @Data
+  Adornee Ref<Instance> = nil
+  Face Enum.NormalId = Front
+  @Behavior
+  Active bool = true
+
+class SurfaceGui : SurfaceGuiBase
+  @Data
+  CanvasSize Vector2 = 800,600
+  SizingMode Enum.SurfaceGuiSizingMode = FixedSize
+  PixelsPerStud float = 50
+  @Behavior
+  AlwaysOnTop bool = false
+  ClipsDescendants bool = false
+  ZOffset float = 0
+  MaxDistance float = 0
+  LightInfluence float = 0
+  Brightness float = 1
+
 class GuiObject : GuiBase2d abstract
   @Data
   Active bool = false

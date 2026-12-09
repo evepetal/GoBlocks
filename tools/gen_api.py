@@ -267,7 +267,7 @@ def check_default(p: Prop, where: str, classes, enums, errors: list[str]) -> Non
             errors.append(f"{where}: {t} default must be an integer")
         return
     if t in ("float", "double"):
-        if not re.fullmatch(r"-?\d+(\.\d+)?", d):
+        if not re.fullmatch(r"-?(\d+(\.\d+)?|inf)", d):  # inf: no limit (MaxDistance)
             errors.append(f"{where}: {t} default must be a number")
         return
     if t == "CFrame":

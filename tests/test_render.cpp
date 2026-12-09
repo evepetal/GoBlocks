@@ -125,6 +125,7 @@ int main() {
     const gui::GuiDrawList* gui_override = nullptr;  // an interface to draw over the scene
     const gui::GlyphAtlas* gui_atlas_override = nullptr;  // its letters
     const gui::ImageCache* gui_images_override = nullptr;  // and images
+    const std::vector<gui::WorldGui>* world_gui_override = nullptr;  // BillboardGuis and SurfaceGuis
     auto draw = [&](Instance& workspace) {
         // Through the same path as the editor: a render scene, culled to the camera.
         RenderScene scene;
@@ -143,6 +144,7 @@ int main() {
         frame.gui = gui_override;
         frame.gui_atlas = gui_atlas_override;
         frame.gui_images = gui_images_override;
+        frame.world_gui = world_gui_override;
         frame.gui_scale = 2;
 
         SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(device);
@@ -412,6 +414,69 @@ int main() {
         std::fprintf(stderr, "gui rounded corner %d %d %d\n", corner.r, corner.g, corner.b);
         CHECK(!(corner.r > 240 && corner.g > 100 && corner.g < 160 && corner.b < 30));
         if (const char* out = std::getenv("GOBLOCKS_GUI_OUT")) {
+            if (FILE* f = std::fopen(out, "wb")) {
+                std::fprintf(f, "P6\n%d %d\n255\n", kWidth, kHeight);
+                for (int i = 0; i < kWidth * kHeight; ++i) std::fwrite(&rgba[size_t(i) * 4], 1, 3, f);
+                std::fclose(f);
+            }
+        }
+    }
+
+    // World interfaces: a SurfaceGui on the red block's Back face (the side
+    // the camera sees), a billboard over the ball, and one hidden inside
+    // the red block until it is AlwaysOnTop.
+    {
+        auto green_face = Instance::create("SurfaceGui", Access::Engine);
+        green_face->set("Face", EnumValue{"NormalId", 2}, Access::Engine);
+        green_face->set_parent(red);
+        auto fill = Instance::create("Frame", Access::Engine);
+        fill->set("Size", UDim2{{1, 0}, {1, 0}}, Access::Engine);
+        fill->set("BackgroundColor3", Color3{0, 1, 0}, Access::Engine);
+        fill->set_parent(green_face.get());
+        auto sign = Instance::create("BillboardGui", Access::Engine);
+        sign->set("Size", UDim2{{0, 40}, {0, 30}}, Access::Engine);
+        sign->set("StudsOffset", Vector3{0, 5, 0}, Access::Engine);
+        sign->set_parent(ball);
+        auto cyan = Instance::create("Frame", Access::Engine);
+        cyan->set("Size", UDim2{{1, 0}, {1, 0}}, Access::Engine);
+        cyan->set("BackgroundColor3", Color3{0, 1, 1}, Access::Engine);
+        cyan->set_parent(sign.get());
+        auto hidden = Instance::create("BillboardGui", Access::Engine);
+        hidden->set("Size", UDim2{{0, 10}, {0, 10}}, Access::Engine);
+        hidden->set_parent(red);
+        auto white = Instance::create("Frame", Access::Engine);
+        white->set("Size", UDim2{{1, 0}, {1, 0}}, Access::Engine);
+        white->set("BackgroundColor3", Color3{1, 1, 1}, Access::Engine);
+        white->set_parent(hidden.get());
+
+        gui::WorldView view;
+        const Vec3 e = camera.position(), r = camera.right_vector(), u = camera.up_vector(), l = camera.look_vector();
+        view.eye = {e.x, e.y, e.z};
+        view.right = {r.x, r.y, r.z};
+        view.up = {u.x, u.y, u.z};
+        view.back = {-l.x, -l.y, -l.z};
+        view.pixels_per_stud = kHeight / 2.0f / (2 * std::tan(camera.fov_y_degrees * 3.14159265f / 360));
+        std::vector<gui::WorldGui> world = gui::build_world_gui({ws}, view);
+        CHECK(world.size() == 3);
+        world_gui_override = &world;
+        rgba = draw(*ws);
+        const Pixel face = at({-10, 2, 2.05f});
+        std::fprintf(stderr, "surface gui %d %d %d\n", face.r, face.g, face.b);
+        CHECK(face.g > 150 && face.r < 60);
+        const Pixel above = at({10, 7, 0});
+        std::fprintf(stderr, "billboard %d %d %d\n", above.r, above.g, above.b);
+        CHECK(above.g > 220 && above.b > 220 && above.r < 40);
+        const Pixel behind = at({-10, 2, 0});
+        std::fprintf(stderr, "billboard behind a part %d %d %d\n", behind.r, behind.g, behind.b);
+        CHECK(!(behind.r > 240 && behind.g > 240 && behind.b > 240));
+        hidden->set("AlwaysOnTop", true, Access::Engine);
+        world = gui::build_world_gui({ws}, view);
+        rgba = draw(*ws);
+        const Pixel on_top = at({-10, 2, 0});
+        std::fprintf(stderr, "billboard on top %d %d %d\n", on_top.r, on_top.g, on_top.b);
+        CHECK(on_top.r > 240 && on_top.g > 240 && on_top.b > 240);
+        world_gui_override = nullptr;
+        if (const char* out = std::getenv("GOBLOCKS_WORLD_GUI_OUT")) {
             if (FILE* f = std::fopen(out, "wb")) {
                 std::fprintf(f, "P6\n%d %d\n255\n", kWidth, kHeight);
                 for (int i = 0; i < kWidth * kHeight; ++i) std::fwrite(&rgba[size_t(i) * 4], 1, 3, f);
