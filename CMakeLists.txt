@@ -291,7 +291,7 @@ if(GOBLOCKS_BUILD_EDITOR)
         editor/transform_tools.cpp editor/tools/overlay_imgui.cpp
         editor/settings_dialog.cpp editor/self_test.cpp editor/files.cpp editor/modeling.cpp editor/play.cpp editor/play_input.cpp editor/plugins.cpp editor/plugin_input.cpp)
     target_link_libraries(goblocks_editor PUBLIC goblocks_core goblocks_profile goblocks_history goblocks_formats goblocks_modeling goblocks_plugins goblocks_plugins_luau goblocks_renderer goblocks_tools goblocks_settings goblocks_script imgui nanosvg Luau.VM Luau.Compiler goblocks_physics goblocks_replication goblocks_characters goblocks_input goblocks_backpack)
-    target_sources(goblocks_editor PRIVATE editor/clipboard.cpp)  # own line: keeps merges with the list above clean
+    target_sources(goblocks_editor PRIVATE editor/clipboard.cpp editor/context_menu.cpp)  # own line: keeps merges with the list above clean
     target_compile_definitions(goblocks_editor PRIVATE
         GOBLOCKS_VERSION="${PROJECT_VERSION}" GOBLOCKS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
     if(NOT MSVC)

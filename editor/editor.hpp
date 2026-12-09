@@ -166,6 +166,12 @@ private:
     void duplicate_selection();
     void ungroup_selection();
     void select_all();
+    // Right-click menus and Insert Object (context_menu.cpp).
+    void draw_object_menu_items();
+    void draw_insert_object();
+    void focus_selection();
+    void select_parents();
+    void select_children();
     void toggle_on_selection(const char* prop);
     void set_on_selection(const char* prop, const Value& v);
     Instance* service(const char* name) const;
@@ -329,6 +335,8 @@ private:
     Instance* explorer_reveal_ = nullptr;             // row to open the tree to and scroll into view
     char properties_search_[128] = "";
     char toolbox_search_[128] = "";
+    char insert_object_search_[128] = "";
+    bool insert_object_requested_ = false;  // Ctrl+I or a menu: open the picker this frame
     char command_[512] = "";
     std::vector<std::string> command_history_;  // command bar, Up/Down
     int toolbox_tab_ = 0;
