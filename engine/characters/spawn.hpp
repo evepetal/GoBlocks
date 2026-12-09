@@ -16,8 +16,13 @@ namespace goblocks::characters {
 // the place. `game` is the DataModel the player belongs to.
 // Returns the character Model, or nullptr when the place has no Workspace.
 //
-// Not done yet: respawning, and the Avatar Settings choice of rig (the
-// caller passes the preset).
+// Not done yet: respawning.
 std::shared_ptr<Instance> spawn_character(Instance& game, Instance& player, RigPreset preset);
+
+// The same, with the rig the place chose in Avatar Settings:
+// StarterPlayer.CharacterRig (Blocky, Jointed or Custom). Custom spawns a
+// copy of the Model StarterPlayer.StarterCharacter when it has a Humanoid and
+// a HumanoidRootPart, and a Jointed rig when it does not.
+std::shared_ptr<Instance> spawn_character(Instance& game, Instance& player);
 
 }  // namespace goblocks::characters

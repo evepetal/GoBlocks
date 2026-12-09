@@ -84,6 +84,39 @@ void test_spawn() {
     CHECK(!spawn_character(*empty, *player2, RigPreset::Blocky));
 }
 
+// The rig Avatar Settings chose (StarterPlayer.CharacterRig) is the one that
+// spawns, and a custom rig that cannot work falls back to Jointed.
+void test_rig_choice() {
+    World w;
+    auto starter = Instance::create("StarterPlayer", Access::Engine);
+    starter->set_parent(w.game.get());
+    auto spawn_one = [&] {
+        auto p = Instance::create("Player", Access::Engine);
+        return spawn_character(*w.game, *p);
+    };
+    CHECK(spawn_one()->find_first_child("UpperTorso"));  // the default is Jointed
+    starter->set("CharacterRig", EnumValue{"CharacterRig", 0}, Access::Engine);
+    CHECK(spawn_one()->find_first_child("Torso"));  // Blocky has one Torso part
+
+    auto custom = Instance::create("Model", Access::Engine);
+    custom->set("Name", std::string("StarterCharacter"), Access::Engine);
+    custom->set_parent(starter.get());
+    starter->set("CharacterRig", EnumValue{"CharacterRig", 2}, Access::Engine);
+    CHECK(spawn_one()->find_first_child("UpperTorso"));  // an empty custom rig: Jointed
+    auto human = Instance::create("Humanoid", Access::Engine);
+    human->set_parent(custom.get());
+    auto root = Instance::create("Part", Access::Engine);
+    root->set("Name", std::string("HumanoidRootPart"), Access::Engine);
+    root->set("Size", Vector3{2, 2, 1}, Access::Engine);
+    root->set("CFrame", CFrame{{0, 50, 0}}, Access::Engine);  // authored far above the origin
+    root->set_parent(custom.get());
+    auto mine = spawn_one();
+    CHECK(mine->find_first_child("HumanoidRootPart") && !mine->find_first_child("UpperTorso"));
+    // Its feet (the lowest part's bottom) were put on the floor, not left at y = 50.
+    const float y = std::get<CFrame>(mine->find_first_child("HumanoidRootPart")->get("CFrame", Access::Engine)).pos.y;
+    CHECK_NEAR(y, 1.1, 0.05);
+}
+
 void test_walk_and_stop() {
     World w;
     physics::PhysicsWorld physics(w.workspace);
@@ -172,6 +205,7 @@ void test_follow_camera() {
 
 int main() {
     test_spawn();
+    test_rig_choice();
     test_walk_and_stop();
     test_jump();
     test_no_control_when_dead();

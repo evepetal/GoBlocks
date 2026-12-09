@@ -5,7 +5,7 @@
 //   editor.cpp      window, GPU device, frame loop, default panel layout
 //   actions.cpp     changes to the place: insert, delete, group, select
 //   toolbar.cpp     menu bar, ribbon, command bar, status bar
-//   explorer.cpp, properties.cpp, toolbox.cpp, output.cpp
+//   explorer.cpp, properties.cpp, toolbox.cpp, output.cpp, avatar.cpp
 //                   one panel each
 //   play.cpp        Play, Pause and Stop: physics on a copy of the place
 //   viewport.cpp    the 3D view: camera input, clicking, and handing the
@@ -17,6 +17,7 @@
 
 #include <SDL3/SDL.h>
 
+#include <array>
 #include <filesystem>
 #include <memory>
 #include <string>
@@ -28,6 +29,7 @@
 #include "engine/render/render_scene.hpp"
 #include "engine/render/renderer.hpp"
 #include "engine/history/history.hpp"
+#include "engine/input/input.hpp"
 #include "engine/physics/physics_world.hpp"
 #include "engine/sound/sound_world.hpp"
 #include "engine/plugins/luau/luau_runner.hpp"
@@ -135,6 +137,9 @@ private:
     // editor's tools and click-to-select leave this frame's input alone.
     bool plugin_mouse_input(float width, float height, float origin_x, float origin_y, bool hovered);
     void draw_plugin_manager();
+    void draw_avatar_settings();                  // avatar.cpp
+    Instance* starter_character() const;          // StarterPlayer.StarterCharacter, or nullptr
+    bool use_selection_as_character();            // copies the selected Model there
 
     // Actions (actions.cpp).
     void log(LogLine::Level level, std::string text);
@@ -209,6 +214,7 @@ private:
     std::unique_ptr<LuauPluginRunner> plugin_runner_;
     std::unique_ptr<PluginHost> plugins_;
     bool show_plugins_ = false;                // the Manage Plugins window
+    bool show_avatar_ = false;                 // the Avatar Settings window
     // The headless test clicks a plugin button through this, so the click
     // goes through draw_plugin_toolbars like a real one.
     const PluginToolbarButton* test_click_ = nullptr;
@@ -242,6 +248,17 @@ private:
     std::unique_ptr<replication::Replicator> replicator_;  // owns the client world
     std::weak_ptr<Instance> client_player_;                // the client's LocalPlayer
     std::unique_ptr<script::ScriptRunner> client_scripts_;
+    // Player input for each world's scripts (engine/input). Only the
+    // client's is fed; the server's answers its scripts with nothing held.
+    std::shared_ptr<input::InputHost> server_input_, client_input_;
+    // play_input.cpp: keys and mouse over the 3D view, and gamepads, go to
+    // client_input_ while playing.
+    void play_input(float origin_x, float origin_y, bool hovered, bool focused);
+    void gamepad_event(const SDL_Event& e);
+    void connect_play_gamepads();  // tells a new client world about open pads
+    // Open gamepads by slot (Gamepad1..8), kept while editing too so a pad
+    // plugged in before Play is there when Play starts.
+    std::array<SDL_Gamepad*, input::kMaxGamepads> gamepads_{};
     std::shared_ptr<Instance> server_game_;
     // Sounds in each world. Both keep time and fire Ended; only the
     // client's is heard, as the player hears it.
