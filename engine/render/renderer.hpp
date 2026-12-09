@@ -1,7 +1,9 @@
 // Draws the 3D view on the GPU with SDL3's GPU API: sky, parts, stud grid.
 //
-// The renderer draws into its own colour texture (with 4x multisampling
-// when the GPU offers it) and hands that texture back; the editor shows it
+// The renderer draws the scene into a floating-point image (with 4x
+// multisampling when the GPU offers it), runs the post effects
+// (post_effects.hpp) into its own 8-bit colour texture, draws the
+// interface over that, and hands the texture back; the editor shows it
 // in the Viewport panel as an image. That keeps the 3D pass independent of
 // Dear ImGui and of the window, so tests can render without one.
 //
@@ -21,6 +23,7 @@
 #include <string>
 
 #include "camera.hpp"
+#include "post_effects.hpp"
 #include "engine/gui/gui_layout.hpp"
 #include "engine/gui/images.hpp"
 #include "engine/gui/text.hpp"
@@ -34,6 +37,7 @@ struct FrameInput {
     GridPlane grid;
     bool show_grid = true;
     SceneLighting lighting;
+    PostEffects post;  // bloom, blur and the rest; all off by default
     const EditorCamera* camera = nullptr;
     float time = 0;  // seconds, for animated materials
 
@@ -126,7 +130,8 @@ private:
     SDL_GPUGraphicsPipeline* skin_pipeline_ = nullptr;
     SDL_GPUGraphicsPipeline* skin_blend_pipeline_ = nullptr;
     SDL_GPUGraphicsPipeline* skin_shadow_pipeline_ = nullptr;
-    SDL_GPUGraphicsPipeline* gui_pipeline_ = nullptr;  // the interface, blended over the 3D view
+    SDL_GPUGraphicsPipeline* gui_pipeline_ = nullptr;  // the screen interface, over the finished picture
+    SDL_GPUGraphicsPipeline* world_gui_pipeline_ = nullptr;  // AlwaysOnTop world interfaces, in the scene image
     SDL_GPUGraphicsPipeline* gui_depth_pipeline_ = nullptr;  // world interfaces hidden behind parts
 
     SDL_GPUTexture* shadow_map_ = nullptr;  // kShadowMapSize square, depth
@@ -187,9 +192,11 @@ private:
 
     SDL_GPUTextureFormat depth_format_ = SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
     SDL_GPUSampleCount samples_ = SDL_GPU_SAMPLECOUNT_1;
-    SDL_GPUTexture* color_ = nullptr;          // what the editor shows
-    SDL_GPUTexture* color_msaa_ = nullptr;     // multisampled, resolved into color_
+    SDL_GPUTexture* scene_ = nullptr;          // the 3D view, linear, distance in alpha (kSceneFormat)
+    SDL_GPUTexture* scene_msaa_ = nullptr;     // multisampled, resolved into scene_
     SDL_GPUTexture* depth_ = nullptr;
+    SDL_GPUTexture* color_ = nullptr;          // what the editor shows: scene_ after the post effects, then the interface
+    PostEffectPasses post_;
     int width_ = 0, height_ = 0;
 };
 

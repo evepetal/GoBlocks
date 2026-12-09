@@ -19,7 +19,7 @@ endif()
 
 if(GOBLOCKS_BUILD_EDITOR)
     include(${PROJECT_SOURCE_DIR}/cmake/Shaders.cmake)
-    add_library(goblocks_renderer STATIC renderer.cpp)
+    add_library(goblocks_renderer STATIC renderer.cpp post_effects.cpp)
     target_link_libraries(goblocks_renderer PUBLIC goblocks_render SDL3::SDL3-static)
     goblocks_compile_shaders(goblocks_renderer ${CMAKE_CURRENT_BINARY_DIR}
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/sky.vert
@@ -33,7 +33,11 @@ if(GOBLOCKS_BUILD_EDITOR)
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/skinned.vert
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/skinned_shadow.vert
         ${CMAKE_CURRENT_SOURCE_DIR}/shaders/gui.vert
-        ${CMAKE_CURRENT_SOURCE_DIR}/shaders/gui.frag)
+        ${CMAKE_CURRENT_SOURCE_DIR}/shaders/gui.frag
+        ${CMAKE_CURRENT_SOURCE_DIR}/shaders/post_down.frag
+        ${CMAKE_CURRENT_SOURCE_DIR}/shaders/post_up.frag
+        ${CMAKE_CURRENT_SOURCE_DIR}/shaders/sun_rays.frag
+        ${CMAKE_CURRENT_SOURCE_DIR}/shaders/composite.frag)
     goblocks_warnings(goblocks_renderer)
     if(NOT MSVC)
         target_compile_options(goblocks_renderer PRIVATE -Wall -Wextra)

@@ -1,8 +1,8 @@
 # 0017: Lighting, sky, atmosphere and post effects
 
-- **Status:** Accepted (step 1 of 2 in code)
+- **Status:** Done
 - **Module:** `engine/render`, with small parts in `engine/core` and `engine/script`
-- **Pull request:** step 1 is the one that adds this note
+- **Pull request:** #110 (step 1) and the post effects pull request (step 2)
 
 ## What and why
 
@@ -88,7 +88,9 @@ interface is drawn over that, untouched by the effects.
 `test_properties` (clock storage, links, sun formula), `luau/lighting.luau`
 (the script methods), `test_scene` (night light, fog, Atmosphere, clamps),
 `test_render` (fog colour on far ground, the Atmosphere clearing fog, a
-dark sky at midnight; step 2 adds bloom and colour correction pixels).
+dark sky at midnight; Neon glowing past its edge with bloom, a disabled
+effect doing nothing, colour correction brightening and tinting, blur and
+depth of field softening a row of pixels, sun rays running).
 
 ## Open questions
 
@@ -97,3 +99,5 @@ dark sky at midnight; step 2 adds bloom and colour correction pixels).
   OutdoorAmbient drops at night, the sun's core size.
 - Custom skybox images (SkyboxBk and the rest) and Clouds are not drawn yet.
 - ColorGradingEffect (tone mapping presets) is not drawn.
+- Bloom's strength (Intensity times 2, shared over the levels), the sun
+  rays' reach and Blur's Size-to-radius mapping are tuned by eye.
