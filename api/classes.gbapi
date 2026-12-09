@@ -116,7 +116,7 @@ class SpawnLocation : Part
   @Behavior
   Enabled bool = true
   Neutral bool = true
-  Duration int = 0
+  Duration int = 10
   @Teams
   TeamColor BrickColor = 194
   AllowTeamChangeOnTouch bool = false
@@ -400,9 +400,9 @@ class Humanoid : Instance
   Jump bool = false !nosave
   @Game
   WalkSpeed float = 16
-  HipHeight float = 2
+  HipHeight float = 0
   MaxSlopeAngle float = 89
-  UseJumpPower bool = false
+  UseJumpPower bool = true
   JumpPower float = 50
   JumpHeight float = 7.2
   WalkToPart Ref<BasePart> = nil !nosave
@@ -581,7 +581,7 @@ class ScrollingFrame : GuiObject
   ScrollingDirection Enum.ScrollingDirection = XY
   ScrollingEnabled bool = true
   ScrollBarThickness int = 12
-  ScrollBarImageColor3 Color3 = 0,0,0
+  ScrollBarImageColor3 Color3 = 255,255,255
   ScrollBarImageTransparency float = 0
   VerticalScrollBarInset Enum.ScrollBarInset = None
   HorizontalScrollBarInset Enum.ScrollBarInset = None
@@ -592,7 +592,7 @@ class TextLabel : GuiObject
   @Text
   Text string = "Label"
   TextColor3 Color3 = 27,42,53
-  TextSize float = 14
+  TextSize float = 8
   TextScaled bool = false
   TextWrapped bool = false
   RichText bool = false
@@ -617,7 +617,7 @@ class TextButton : GuiButton
   @Text
   Text string = "Button"
   TextColor3 Color3 = 27,42,53
-  TextSize float = 14
+  TextSize float = 8
   TextScaled bool = false
   TextWrapped bool = false
   RichText bool = false
@@ -636,9 +636,9 @@ class TextBox : GuiObject
   @Text
   Text string = "TextBox"
   PlaceholderText string = ""
-  PlaceholderColor3 Color3 = 178,178,178
+  PlaceholderColor3 Color3 = 128,128,128
   TextColor3 Color3 = 27,42,53
-  TextSize float = 14
+  TextSize float = 8
   TextScaled bool = false
   TextWrapped bool = false
   TextTransparency float = 0
@@ -709,7 +709,7 @@ class UIGridStyleLayout : UILayout abstract
   FillDirection Enum.FillDirection = Vertical
   HorizontalAlignment Enum.HorizontalAlignment = Left
   VerticalAlignment Enum.VerticalAlignment = Top
-  SortOrder Enum.SortOrder = LayoutOrder
+  SortOrder Enum.SortOrder = Name
   AbsoluteContentSize Vector2 !ro !nosave
 
 class UIListLayout : UIGridStyleLayout
