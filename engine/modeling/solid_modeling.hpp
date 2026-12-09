@@ -51,8 +51,4 @@ SeparateResult separate(const Instance& operation);
 // own frame. nullopt for anything else.
 std::optional<geometry::Mesh> mesh_for(const Instance& part);
 
-// A detached copy of an instance and its children, including the geometry
-// of any operations in it.
-std::shared_ptr<Instance> clone(const Instance& original);
-
 }  // namespace goblocks::modeling

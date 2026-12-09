@@ -35,7 +35,8 @@ add_library(goblocks_core STATIC
     engine/core/instance.cpp
     engine/core/instance_id.cpp
     engine/core/attributes.cpp
-    engine/core/brickcolor.cpp)
+    engine/core/brickcolor.cpp
+    engine/core/clone.cpp)
 add_dependencies(goblocks_core goblocks_api)
 target_include_directories(goblocks_core PUBLIC ${CMAKE_SOURCE_DIR} ${API_OUT})
 if(MSVC)
@@ -271,6 +272,10 @@ if(GOBLOCKS_BUILD_TESTS)
     target_link_libraries(test_signals PRIVATE goblocks_core)
     goblocks_warnings(test_signals)
     add_test(NAME signals COMMAND test_signals)
+    add_executable(test_clone tests/test_clone.cpp)
+    target_link_libraries(test_clone PRIVATE goblocks_core)
+    goblocks_warnings(test_clone)
+    add_test(NAME clone COMMAND test_clone)
     add_executable(test_formats tests/test_formats.cpp)
     target_link_libraries(test_formats PRIVATE goblocks_formats)
     target_compile_definitions(test_formats PRIVATE GOBLOCKS_TEST_DATA="${CMAKE_SOURCE_DIR}/tests/data")

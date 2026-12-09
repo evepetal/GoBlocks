@@ -23,6 +23,14 @@ namespace goblocks {
 // saved and loaded again.
 inline constexpr int kMaxTreeDepth = 4096;
 
+// Data another engine module keeps on an instance that has no property type,
+// such as the geometry of a union (engine/modeling). Core never looks inside
+// it. It is shared, not copied, by clone, so it must never change after it is
+// set: replace it with set_engine_data instead.
+struct EngineData {
+    virtual ~EngineData() = default;
+};
+
 class Instance : public std::enable_shared_from_this<Instance> {
 public:
     // Frees the subtree without recursion, so a deep tree cannot overflow
@@ -59,6 +67,20 @@ public:
     // Saved properties whose value differs from the class default: what a
     // place file needs to store.
     std::vector<const api::PropInfo*> modified_properties() const;
+
+    // ---- Copying (Instance:Clone) ----
+    // A detached copy of this instance and its descendants: properties,
+    // attributes, preserved file data and engine data, but no connections
+    // and a new id. References that point inside the copied subtree are
+    // moved to the copies (a Model's PrimaryPart points at the copied part).
+    // Access::Script follows Archivable as scripts expect: it returns nullptr
+    // when this instance is not Archivable and leaves out descendants that
+    // are not. Access::Engine copies everything. Implemented in clone.cpp.
+    std::shared_ptr<Instance> clone(Access access = Access::Script) const;
+
+    // ---- Engine data (see EngineData) ----
+    const std::shared_ptr<const EngineData>& engine_data() const { return engine_data_; }
+    void set_engine_data(std::shared_ptr<const EngineData> data) { engine_data_ = std::move(data); }
 
     // ---- Identity and preserved file data (used by engine/formats) ----
     // Every instance gets a random permanent ID when it is created. File
@@ -110,6 +132,8 @@ private:
     // step after `prop` changed. Returns the other property's name if it
     // changed too, so the caller can fire its events.
     const char* update_linked_property(std::string_view prop);
+    // A copy of this one instance's own state, with no tree around it.
+    std::shared_ptr<Instance> copy_alone() const;
     // Levels below this instance: 0 for a leaf.
     int subtree_height() const;
 
@@ -120,6 +144,7 @@ private:
     std::map<std::string, Value, std::less<>> attributes_;
     InstanceId id_ = InstanceId::generate();
     std::unique_ptr<PreservedData> preserved_;
+    std::shared_ptr<const EngineData> engine_data_;
 
     Signal<const std::string&> changed_;
     Signal<const std::string&> attribute_changed_;

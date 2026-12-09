@@ -101,8 +101,8 @@ std::shared_ptr<Instance> make_operation(const char* class_name, const Instance&
     op->set("CFrame", cf, Access::Engine);
     op->set("TriangleCount", int64_t{world.triangle_count()}, Access::Engine);
 
-    auto data = std::make_shared<OperationData>(OperationData{
-        world.transformed(geometry::inverse(cf)), box.size, cf, std::move(sources)});
+    auto data = std::make_shared<OperationData>(world.transformed(geometry::inverse(cf)), box.size,
+                                                cf, std::move(sources));
     set_operation_data(*op, std::move(data));
     return op;
 }
@@ -116,7 +116,7 @@ OperationResult combine_parts(geometry::Combine how, const std::vector<Instance*
         auto solid = solid_of(*p);
         if (auto* msg = std::get_if<std::string>(&solid)) return failed(*msg);
         inputs.push_back({std::get<Solid>(solid), is_negated(*p)});
-        sources.push_back(clone(*p));
+        sources.push_back(p->clone(Access::Engine));
         if (!main && !is_negated(*p)) main = p;
     }
     auto combined = geometry::combine(how, inputs, limit);
@@ -145,7 +145,7 @@ std::shared_ptr<Instance> restore_source(const Instance& source, const Operation
     };
     size = {size.x * stretch(0), size.y * stretch(1), size.z * stretch(2)};
 
-    auto out = clone(source);
+    auto out = source.clone(Access::Engine);
     out->set("CFrame", multiply(op_cf, local), Access::Engine);
     out->set("Size", size, Access::Engine);
     return out;
@@ -171,7 +171,7 @@ OperationResult negate(Instance& part) {
     }
     auto solid = solid_of(part);
     if (auto* msg = std::get_if<std::string>(&solid)) return failed(*msg);
-    auto op = make_operation("NegateOperation", part, std::get<Solid>(solid), {clone(part)});
+    auto op = make_operation("NegateOperation", part, std::get<Solid>(solid), {part.clone(Access::Engine)});
     op->set("Name", part.name(), Access::Engine);
     return made(op, &part);
 }
@@ -205,18 +205,6 @@ std::optional<geometry::Mesh> mesh_for(const Instance& part) {
         return geometry::make_part_mesh(*shape, size, get<Color3>(part, "Color"));
     }
     return std::nullopt;
-}
-
-std::shared_ptr<Instance> clone(const Instance& original) {
-    auto copy = Instance::create(original.class_name(), Access::Engine);
-    for (const api::PropInfo* p : original.modified_properties())
-        copy->set(p->name, original.get(p->name, Access::Engine), Access::Engine);
-    if (is_operation(original))  // derived, so not in modified_properties, but still true of the copy
-        copy->set("TriangleCount", original.get("TriangleCount", Access::Engine), Access::Engine);
-    for (const auto& [name, value] : original.attributes()) copy->set_attribute(name, value);
-    for (const auto& child : original.children()) clone(*child)->set_parent(copy.get());
-    if (auto data = operation_data(original)) set_operation_data(*copy, data);  // immutable, so shared
-    return copy;
 }
 
 }  // namespace goblocks::modeling

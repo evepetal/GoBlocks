@@ -73,7 +73,7 @@ README there for when one is needed), reviewed before the code.
 | `api/` | The class database: every class, property, enum and script global, in a small text format. The single source of truth for what exists. | `classes.gbapi` |
 | `modules.txt` | The module rules: which module may include which, and which tests check each one. | the comment at its top |
 | `tools/` | Build-time scripts. `gen_api.py` checks the database and writes the C++ tables; `fetch_icons.py` vendors and checks icons; `modules.py` checks `modules.txt` and picks the tests a pull request needs. | `gen_api.py` docstring |
-| `engine/core/` | The object model. `value.*` (property value types and comparing them), `signal.hpp` (event handlers), `reflection.*` (look up classes, properties, enums, globals), `error.hpp` (`Error`, the std::runtime_error base of every engine error), `instance.*` (the tree of objects), `attributes.cpp` (custom data on instances), `brickcolor.*` (the named colour palette and nearest-colour lookup), `instance_id.*` (stable IDs), `preserved.hpp` (file data kept for saving back). | `instance.hpp` |
+| `engine/core/` | The object model. `value.*` (property value types and comparing them), `signal.hpp` (event handlers), `reflection.*` (look up classes, properties, enums, globals), `error.hpp` (`Error`, the std::runtime_error base of every engine error), `instance.*` (the tree of objects), `attributes.cpp` (custom data on instances), `clone.cpp` (`Instance::clone`), `brickcolor.*` (the named colour palette and nearest-colour lookup), `instance_id.*` (stable IDs), `preserved.hpp` (file data kept for saving back). | `instance.hpp` |
 | `engine/render/` | The 3D view: reads Workspace into draw lists, builds the five part shapes, the material looks, the viewport camera, and draws it all with the SDL GPU API. | `scene.hpp`, then `renderer.hpp` |
 | `engine/geometry/` | Geometry with no instances or GPU in it. `mesh.hpp` (the triangle mesh the renderer draws), `primitives.*` (Block, Ball, Cylinder, Wedge, CornerWedge meshes), `solid.*` (closed solids and booleans, wrapping Manifold), `cframe_math.hpp`. | `solid.hpp` |
 | `engine/modeling/` | Solid modelling on instances: `solid_modeling.*` (Union, Intersect, Negate, Separate, the mesh for any part) and `operation_data.*` (each operation's stored geometry and source parts). | `solid_modeling.hpp` |
@@ -112,6 +112,13 @@ README there for when one is needed), reviewed before the code.
   file reader uses the same constant), checked
   in `set_parent`; the destructor frees a subtree with a loop, not
   recursion, and detaches children that are still referenced elsewhere.
+- **Clone** (`clone.cpp`): `Instance::clone` copies an instance and its
+  descendants with a loop (properties, attributes, preserved file data, a
+  new id, no connections). References into the copied subtree move to the
+  copies. `Access::Script` follows Archivable; `Access::Engine` copies all.
+- **Engine data**: one opaque, immutable `EngineData` slot per instance
+  for modules that keep data with no property type (union geometry). It dies
+  with the instance and `clone` shares it.
 - **Signal** (`signal.hpp`) is a list of handlers: `connect` returns a
   `Connection` that can `disconnect`; `fire` runs the handlers connected
   before it started, so handlers may connect, disconnect or even destroy
@@ -200,18 +207,13 @@ How it fits together:
   frame plus detached copies of its source parts (`OperationData`), so it can
   be resized, nested in another union, drawn with any `SmoothingAngle` or
   `UsePartColor`, and separated back into parts that follow its moves.
-- `OperationData` lives in a side table keyed by instance, because the
-  object model has no property type for geometry. When place files store
-  union data, the loader and saver call `operation_data` and
-  `set_operation_data`.
-- **Known shortcuts**, to replace when the core grows the hooks:
-  - The side table is global. A dead entry keeps its geometry until the
-    next sweep, and copying an instance any way other than
-    `modeling::clone` loses the geometry. The cleaner home is an opaque
-    engine-data slot on `Instance`, so the data lives and dies with its part.
-  - `modeling::clone` is a general instance clone. It belongs in
-    `engine/core` (it is what `Instance:Clone()` will wrap), with a hook for
-    operation data.
+- `OperationData` derives from `EngineData` and rides in the part's
+  engine-data slot, because the object model has no property type for
+  geometry. It lives and dies with its part, and `Instance::clone` shares it.
+  When place files store union data, the loader and saver call
+  `operation_data` and `set_operation_data`.
+- Source parts are copied with `Instance::clone(Access::Engine)`, which
+  ignores Archivable so no source is ever left out.
 - None of these functions changes the place: they return new, unparented
   instances, so the editor can do the whole change as one undo step.
 

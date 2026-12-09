@@ -169,7 +169,7 @@ static void test_nesting_and_colors() {
 
     // Copies keep their geometry; unrelated parts have none.
     outer->set_attribute("Health", 5.0);
-    auto copy = clone(*outer);
+    auto copy = outer->clone(Access::Engine);
     CHECK(operation_data(*copy) != nullptr);
     CHECK(std::get<double>(copy->get_attribute("Health")) == 5.0);
     CHECK(operation_data(*c) == nullptr);
