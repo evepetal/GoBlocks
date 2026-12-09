@@ -106,6 +106,13 @@ module engine/characters
   public rig_presets.hpp body_skin.hpp spawn.hpp humanoid_controller.hpp follow_camera.hpp humanoid_state.hpp respawn.hpp
   tests characters character_play humanoid
 
+module engine/codeedit
+  about Script editing without the UI: text buffer, Luau colours, syntax errors and completions.
+  uses engine/core
+  libraries luau
+  public text_buffer.hpp luau_assist.hpp
+  tests codeedit
+
 module engine/gui
   about The on-screen interface: lays out ScreenGuis into rectangles and text to draw.
   uses engine/core
@@ -177,7 +184,7 @@ module engine/plugins
 
 module editor
   about The editor window: panels, ribbon, tools and the 3D view.
-  uses engine/core engine/history engine/geometry engine/modeling engine/formats engine/script engine/physics engine/render engine/plugins engine/profile engine/datastore engine/gui engine/replication engine/characters engine/input engine/backpack engine/sound
+  uses engine/core engine/history engine/geometry engine/modeling engine/formats engine/script engine/physics engine/render engine/plugins engine/profile engine/datastore engine/gui engine/replication engine/characters engine/input engine/backpack engine/sound engine/codeedit
   libraries sdl3 imgui nanosvg
   public editor_main.hpp
   tests tools settings editor_headless
