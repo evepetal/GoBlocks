@@ -176,6 +176,23 @@ class Model : PVInstance
   @Transform
   Scale float = 1 !nosave !noscript
 
+# Things a player carries (engine/backpack). A Tool lives in the player's
+# Backpack; equipping moves it into the character and welds its Handle to the
+# right hand (Humanoid:EquipTool).
+class BackpackItem : Model abstract
+  @Data
+  TextureId Content = ""
+
+class Tool : BackpackItem
+  @Behavior
+  CanBeDropped bool = true
+  Enabled bool = true
+  ManualActivationOnly bool = false
+  RequiresHandle bool = true
+  ToolTip string = ""
+  @Data
+  Grip CFrame = identity
+
 # ---------------------------------------------------------------- world
 
 class Workspace : Model service nocreate
