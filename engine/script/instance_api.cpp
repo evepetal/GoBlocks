@@ -28,6 +28,25 @@ struct InstanceUd { std::shared_ptr<Instance> ptr; };
 const char* const kInstanceCache = "goblocks.instances";
 // Registry key of the table of method tables, keyed by class name.
 const char* const kMethods = "goblocks.methods";
+// Callback members scripts have set: "<instance id>/<name>" -> function.
+const char* const kCallbacks = "goblocks.callbacks";
+
+// The on_set hook of callback member `key` on inst's class or an ancestor,
+// or nullptr when it is not a callback member.
+const CallbackSet* find_callback(lua_State* L, const Instance& inst, std::string_view key) {
+    auto& all = ScriptVM::from(L).class_callbacks();
+    for (const api::ClassInfo* c = &inst.class_info(); c; c = Reflection::get().parent_of(*c)) {
+        auto cls = all.find(std::string_view(c->name));
+        if (cls == all.end()) continue;
+        auto it = cls->second.find(key);
+        if (it != cls->second.end()) return &it->second;
+    }
+    return nullptr;
+}
+
+std::string callback_key(const Instance& inst, std::string_view name) {
+    return inst.id().to_string() + "/" + std::string(name);
+}
 
 std::string describe(const Instance& i) {
     return std::string(i.class_name()) + " \"" + full_name(i) + "\"";
@@ -361,6 +380,11 @@ int index(lua_State* L) {
     }
     if (push_class_method(L, *self, key)) return 1;
     if (push_instance_event(L, self, key)) return 1;
+    if (find_callback(L, *self, key)) {
+        std::string d = describe(*self);
+        luaL_error(L, "%s is a callback member of %s; you can only set the callback value, get is not available", k,
+                   d.c_str());
+    }
     if (Instance* child = self->find_first_child(key)) {
         push_instance(L, child);
         return 1;
@@ -376,6 +400,16 @@ int newindex(lua_State* L) {
     std::string_view key(k, len);
     const api::PropInfo* p = Reflection::get().find_property(self->class_info(), key);
     if (!p) {
+        if (const CallbackSet* on_set = find_callback(L, *self, key)) {
+            if (!lua_isnil(L, 3)) luaL_checktype(L, 3, LUA_TFUNCTION);
+            std::string ck = callback_key(*self, key);
+            lua_getfield(L, LUA_REGISTRYINDEX, kCallbacks);
+            lua_pushvalue(L, 3);
+            lua_setfield(L, -2, ck.c_str());
+            lua_pop(L, 1);
+            (*on_set)(L, self);
+            return 0;
+        }
         std::string d = describe(*self);
         luaL_error(L, "%s is not a valid member of %s", k, d.c_str());
     }
@@ -446,6 +480,33 @@ Instance* to_instance(lua_State* L, int idx) {
 
 Instance& check_instance(lua_State* L, int idx) { return *check_shared(L, idx); }
 
+void add_class_callback(lua_State* L, std::string class_name, std::string name, CallbackSet on_set) {
+    ScriptVM::from(L).class_callbacks()[std::move(class_name)][std::move(name)] = std::move(on_set);
+}
+
+bool push_callback(lua_State* L, const Instance& inst, std::string_view name) {
+    std::string ck = callback_key(inst, name);
+    lua_getfield(L, LUA_REGISTRYINDEX, kCallbacks);
+    lua_getfield(L, -1, ck.c_str());
+    lua_remove(L, -2);
+    return lua_isfunction(L, -1);
+}
+
+void add_class_method_k(lua_State* L, const char* class_name, const char* name, int (*fn)(lua_State*),
+                        int (*cont)(lua_State*, int)) {
+    lua_getfield(L, LUA_REGISTRYINDEX, kMethods);
+    lua_getfield(L, -1, class_name);
+    if (lua_isnil(L, -1)) {
+        lua_pop(L, 1);
+        lua_newtable(L);
+        lua_pushvalue(L, -1);
+        lua_setfield(L, -3, class_name);
+    }
+    lua_pushcclosurek(L, fn, name, 0, cont);
+    lua_setfield(L, -2, name);
+    lua_pop(L, 2);
+}
+
 void add_class_methods(lua_State* L, const char* class_name, const luaL_Reg* methods) {
     lua_getfield(L, LUA_REGISTRYINDEX, kMethods);
     add_methods(L, class_name, methods);
@@ -468,6 +529,8 @@ void register_instance_api(lua_State* L) {
     add_methods(L, "Instance", kInstanceMethods);
     add_methods(L, "DataModel", kDataModelMethods);
     lua_setfield(L, LUA_REGISTRYINDEX, kMethods);
+    lua_newtable(L);
+    lua_setfield(L, LUA_REGISTRYINDEX, kCallbacks);
 
     static const luaL_Reg ctors[] = {{"new", instance_new}, {nullptr, nullptr}};
     push_library(L, ctors);

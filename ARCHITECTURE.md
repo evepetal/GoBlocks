@@ -231,7 +231,10 @@ How it fits together:
   `push_packed` builds a fresh Luau value back. One packer serves both, so
   one test suite covers both (`docs/design/0008-value-codec.md`).
 - **Remotes.** `remotes.cpp` gives RemoteEvent and UnreliableRemoteEvent
-  their Fire methods and events. A Fire call packs its arguments
+  their Fire methods and events, and RemoteFunction its Invoke methods
+  and callbacks (callback members are set through `add_class_callback`;
+  an Invoke yields and is resumed by the Reply message, or for
+  InvokeClient by a 30-second timeout). A Fire call packs its arguments
   (`PackRules::Remote`) and hands them to the VM's remote sink. The editor
   puts them on `engine/replication`'s `RemoteBus`, and after the sender's
   scripts have run, delivers them into the other world's VM with

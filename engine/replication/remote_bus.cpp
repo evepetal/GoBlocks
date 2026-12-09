@@ -25,36 +25,31 @@ void move_instances(codec::Packed& p, const Twin& twin) {
 
 }  // namespace
 
-void RemoteBus::send_to_server(const Instance& remote, const Instance& player, std::vector<codec::Packed> args) {
-    to_server_.push_back({std::const_pointer_cast<Instance>(remote.shared_from_this()),
-                          std::const_pointer_cast<Instance>(player.shared_from_this()), std::move(args)});
-}
-
-void RemoteBus::send_to_client(const Instance& remote, std::vector<codec::Packed> args) {
-    to_client_.push_back({std::const_pointer_cast<Instance>(remote.shared_from_this()), {}, std::move(args)});
-}
-
-void RemoteBus::deliver(std::vector<Queued>& queue, const Replicator& replicator, bool to_server,
+void RemoteBus::deliver(std::vector<RemoteMessage>& queue, const Replicator& replicator, bool to_server,
                         const Deliver& deliver) {
-    std::vector<Queued> batch = std::move(queue);  // sends from handlers wait for the next call
+    std::vector<RemoteMessage> batch = std::move(queue);  // sends from handlers wait for the next call
     queue.clear();
     auto twin = [&](const Instance& i) {
         return to_server ? replicator.server_twin(i) : replicator.client_twin(i);
     };
-    for (Queued& q : batch) {
-        std::shared_ptr<Instance> sent_remote = q.remote.lock();
-        Instance* remote = sent_remote ? twin(*sent_remote) : nullptr;
-        if (!remote) continue;
-        RemoteMessage m;
-        m.remote = remote->shared_from_this();
-        if (to_server) {
-            std::shared_ptr<Instance> sent_player = q.player.lock();
-            Instance* player = sent_player ? twin(*sent_player) : nullptr;
-            if (!player) continue;  // the player left
-            m.player = player->shared_from_this();
+    // A sender's instance may have been destroyed since it was sent; then
+    // only its own shared_ptr here keeps it, and it has no twin anyway.
+    auto move = [&](std::shared_ptr<Instance>& i) {
+        Instance* there = i ? twin(*i) : nullptr;
+        i = there ? there->shared_from_this() : nullptr;
+    };
+    for (RemoteMessage& m : batch) {
+        if (m.kind != RemoteMessage::Kind::Reply) {
+            move(m.remote);
+            if (!m.remote) continue;
+            if (to_server) {
+                move(m.player);
+                if (!m.player) continue;  // the player left
+            } else {
+                m.player = nullptr;
+            }
         }
-        for (auto& a : q.args) move_instances(a, twin);
-        m.args = std::move(q.args);
+        for (auto& a : m.args) move_instances(a, twin);
         deliver(m);
     }
 }

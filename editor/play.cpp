@@ -12,6 +12,39 @@
 
 namespace goblocks::editor {
 
+namespace {
+
+// The script side and the bus describe a remote message the same way;
+// these copy one into the other. The two Kind enums must stay in step.
+using BusKind = replication::RemoteMessage::Kind;
+using ScriptKind = script::RemoteCall::Kind;
+static_assert(int(BusKind::Event) == int(ScriptKind::Event) && int(BusKind::Invoke) == int(ScriptKind::Invoke) &&
+              int(BusKind::Reply) == int(ScriptKind::Reply));
+
+replication::RemoteMessage to_bus(script::RemoteCall c, std::shared_ptr<Instance> sender) {
+    replication::RemoteMessage m;
+    m.kind = static_cast<replication::RemoteMessage::Kind>(c.kind);
+    m.remote = std::move(c.remote);
+    m.player = std::move(sender);
+    m.args = std::move(c.args);
+    m.call = c.call;
+    m.ok = c.ok;
+    return m;
+}
+
+script::RemoteCall to_script(const replication::RemoteMessage& m) {
+    script::RemoteCall c;
+    c.kind = static_cast<script::RemoteCall::Kind>(m.kind);
+    c.remote = m.remote;
+    c.player = m.player;
+    c.args = m.args;
+    c.call = m.call;
+    c.ok = m.ok;
+    return c;
+}
+
+}  // namespace
+
 void Editor::start_play() {
     if (playing()) {  // Play while paused resumes
         if (play_paused_) log(LogLine::Info, "Resumed.");
@@ -58,7 +91,7 @@ void Editor::start_play() {
     server_scripts_ = std::make_unique<script::ScriptRunner>(copy, sink, script::VMLimits{}, script::Side::Server);
     // With one client, FireClient and FireAllClients both reach it.
     script::set_remote_sink(server_scripts_->vm(), script::RemoteSide::Server, [this](script::RemoteCall call) {
-        remote_bus_->send_to_client(*call.remote, std::move(call.args));
+        remote_bus_->send_to_client(to_bus(std::move(call), nullptr));
     });
     // Data stores read what is saved beside the place; what scripts save
     // while playing goes to an overlay that is dropped with the VM on Stop.
@@ -83,7 +116,8 @@ void Editor::start_play() {
     }
     client_scripts_ = std::make_unique<script::ScriptRunner>(client, sink, script::VMLimits{}, script::Side::Client);
     script::set_remote_sink(client_scripts_->vm(), script::RemoteSide::Client, [this](script::RemoteCall call) {
-        if (auto player = client_player_.lock()) remote_bus_->send_to_server(*call.remote, *player, std::move(call.args));
+        // The server learns who sent it: the client's own player.
+        remote_bus_->send_to_server(to_bus(std::move(call), client_player_.lock()));
     });
     client_scripts_->start();
     show_server_ = false;
@@ -141,12 +175,13 @@ void Editor::step_play(double dt) {
     server_scripts_->step(dt);
     replicator_->flush();
     remote_bus_->deliver_to_client(*replicator_, [this](const replication::RemoteMessage& m) {
-        script::deliver_remote(client_scripts_->vm(), m.remote, m.player, m.args);
+        script::deliver_remote(client_scripts_->vm(), to_script(m));
     });
     client_scripts_->step(dt);
     remote_bus_->deliver_to_server(*replicator_, [this](const replication::RemoteMessage& m) {
-        script::deliver_remote(server_scripts_->vm(), m.remote, m.player, m.args);
+        script::deliver_remote(server_scripts_->vm(), to_script(m));
     });
+    script::expire_remote_calls(server_scripts_->vm());
 }
 
 void Editor::add_awake_parts(const tools::ViewInfo& view, tools::Overlay& out) {

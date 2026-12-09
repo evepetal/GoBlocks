@@ -123,6 +123,12 @@ public:
         return class_events_;
     }
 
+    // Callback members added with add_class_callback, by class name then
+    // member name.
+    std::map<std::string, std::map<std::string, CallbackSet, std::less<>>, std::less<>>& class_callbacks() {
+        return class_callbacks_;
+    }
+
     // A pointer the embedder can attach to this VM (the plugin host stores
     // its Plugin here) and read back from any binding through from(L).
     void set_context(void* context) { context_ = context; }
@@ -169,6 +175,7 @@ private:
 
     std::shared_ptr<int> alive_ = std::make_shared<int>(0);
     std::map<std::string, std::map<std::string, EventPusher, std::less<>>, std::less<>> class_events_;
+    std::map<std::string, std::map<std::string, CallbackSet, std::less<>>, std::less<>> class_callbacks_;
     void* context_ = nullptr;
     std::shared_ptr<datastore::LocalStore> data_stores_;
     std::shared_ptr<RemoteState> remote_state_;

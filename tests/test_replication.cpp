@@ -132,11 +132,18 @@ int main() {
         t.fields.push_back({"secret", ref(secret)});
 
         RemoteBus bus;
-        bus.send_to_client(*remote, {ref(part), ref(secret), codec::Packed{t}});
+        auto msg = [](std::shared_ptr<Instance> r, std::shared_ptr<Instance> p, std::vector<codec::Packed> args) {
+            RemoteMessage m;
+            m.remote = std::move(r);
+            m.player = std::move(p);
+            m.args = std::move(args);
+            return m;
+        };
+        bus.send_to_client(msg(remote, nullptr, {ref(part), ref(secret), codec::Packed{t}}));
         std::vector<RemoteMessage> got;
         bus.deliver_to_client(rep, [&](const RemoteMessage& m) {
             got.push_back(m);
-            bus.send_to_client(*remote, {});  // sent while delivering: waits
+            bus.send_to_client(msg(remote, nullptr, {}));  // sent while delivering: waits
         });
         CHECK(got.size() == 1 && got[0].remote.get() == cremote && !got[0].player);
         CHECK(got.size() == 1 && got[0].args.size() == 3);
@@ -154,7 +161,8 @@ int main() {
         // Client to server: the player comes along; a client-only instance
         // arrives as nil.
         auto local_only = add(rep.client_twin(*ws), "Part", "LocalOnly");
-        bus.send_to_server(*cremote, *cplayer, {ref(local_only.get()), ref(rep.client_twin(*part))});
+        bus.send_to_server(msg(cremote->shared_from_this(), cplayer->shared_from_this(),
+                               {ref(local_only.get()), ref(rep.client_twin(*part))}));
         got.clear();
         bus.deliver_to_server(rep, [&](const RemoteMessage& m) { got.push_back(m); });
         CHECK(got.size() == 1 && got[0].remote == remote && got[0].player == player);

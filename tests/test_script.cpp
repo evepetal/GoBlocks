@@ -791,7 +791,9 @@ static void test_remote_events() {
     CHECK(client.run_source("game.ReplicatedStorage.Ping:FireServer('hi', nil)"));
     CHECK(to_server.size() == 1 && to_server[0].args.size() == 2);
     CHECK(log.last_print() != "server got Player 2 hi");  // not delivered yet
-    deliver_remote(server, to_server[0].remote, player, to_server[0].args);
+    RemoteCall arrived = to_server[0];
+    arrived.player = player;  // the bus adds the sender
+    deliver_remote(server, arrived);
     server.step(0);
     CHECK(log.last_print() == "server got Player 2 hi");
 
@@ -800,7 +802,7 @@ static void test_remote_events() {
     CHECK(server.run_source("game.ReplicatedStorage.Ping:FireAllClients({n = 1}) "
                             "game.ReplicatedStorage.Ping:FireAllClients({n = 2})"));
     CHECK(to_client.size() == 2 && to_client[0].to == RemoteCall::To::AllClients);
-    for (auto& c : to_client) deliver_remote(client, c.remote, nullptr, c.args);
+    for (auto& c : to_client) deliver_remote(client, c);
     CHECK(client.run_source(R"(
         local got = {}
         game.ReplicatedStorage.Ping.OnClientEvent:Connect(function(t) table.insert(got, t.n) end)
@@ -809,6 +811,75 @@ static void test_remote_events() {
     )"));
     client.step(1);
     CHECK(log.last_print() == "client got 1,2");
+    if (failures) log.dump();
+}
+
+// RemoteFunction across two VMs; the test plays the bus by handing each
+// message to the other VM.
+static void test_remote_functions() {
+    Log log;
+    auto game = make_place();
+    auto player = Instance::create("Player", Access::Engine);
+    player->set_parent(game->find_first_child("Workspace"));  // somewhere scripts can name it
+    auto fn = Instance::create("RemoteFunction", Access::Engine);
+    fn->set("Name", std::string("Fn"), Access::Engine);
+    fn->set_parent(game->find_first_child("ReplicatedStorage"));
+    ScriptVM server(game, log.sink()), client(game, log.sink());
+    server.set_timeout(0);
+    client.set_timeout(0);
+    std::vector<RemoteCall> to_server, to_client;
+    set_remote_sink(server, RemoteSide::Server, [&](RemoteCall c) { to_client.push_back(std::move(c)); });
+    set_remote_sink(client, RemoteSide::Client, [&](RemoteCall c) { to_server.push_back(std::move(c)); });
+    auto pass = [&](std::vector<RemoteCall>& queue, ScriptVM& vm, bool from_client) {
+        std::vector<RemoteCall> batch = std::move(queue);
+        queue.clear();
+        for (RemoteCall& c : batch) {
+            if (from_client && c.kind != RemoteCall::Kind::Reply) c.player = player;
+            if (!from_client) c.player = nullptr;
+            deliver_remote(vm, c);
+        }
+    };
+
+    CHECK(!server.run_source("game.ReplicatedStorage.Fn:InvokeServer()"));
+    CHECK(log.contains(OutputKind::Error, "InvokeServer can only be called from the client"));
+    CHECK(!server.run_source("print(game.ReplicatedStorage.Fn.OnServerInvoke)"));
+    CHECK(log.contains(OutputKind::Error, "OnServerInvoke is a callback member of"));
+
+    // The call waits for the server; an invoke that arrives before the
+    // callback is set waits for it.
+    CHECK(client.run_source(R"(
+        local sum, tag = game.ReplicatedStorage.Fn:InvokeServer(2, 3)
+        print("sum " .. sum .. " " .. tag)
+        local ok, err = pcall(function() return game.ReplicatedStorage.Fn:InvokeServer("boom") end)
+        print("error " .. tostring(ok) .. " " .. tostring(err))
+    )"));
+    CHECK(to_server.size() == 1 && to_server[0].kind == RemoteCall::Kind::Invoke);
+    pass(to_server, server, true);
+    CHECK(to_client.empty());  // no callback yet
+    CHECK(server.run_source(R"(
+        game.ReplicatedStorage.Fn.OnServerInvoke = function(p, a, b)
+            if a == "boom" then error("no thanks") end
+            return a + b, p.ClassName
+        end
+    )"));
+    CHECK(to_client.size() == 1 && to_client[0].kind == RemoteCall::Kind::Reply && to_client[0].ok);
+    pass(to_client, client, false);
+    CHECK(log.last_print() == "sum 5 Player");
+    pass(to_server, server, true);  // the second call
+    pass(to_client, client, false);
+    CHECK(log.last_print().find("error false") == 0 && log.last_print().find("no thanks") != std::string::npos);
+
+    // InvokeClient gives up when the client never answers.
+    CHECK(server.run_source(R"(
+        local ok, err = pcall(function() return game.ReplicatedStorage.Fn:InvokeClient(workspace.Player) end)
+        print("client call " .. tostring(ok) .. " " .. tostring(err))
+    )"));
+    server.step(10);
+    expire_remote_calls(server);
+    CHECK(log.last_print().find("client call") == std::string::npos);
+    server.step(31);
+    expire_remote_calls(server);
+    CHECK(log.last_print().find("client call false") == 0 && log.last_print().find("timed out") != std::string::npos);
     if (failures) log.dump();
 }
 
@@ -865,6 +936,7 @@ int main(int argc, char** argv) {
     test_pack_rules();
     test_data_stores();
     test_remote_events();
+    test_remote_functions();
 
     if (argc > 1) {
         std::vector<std::filesystem::path> files;

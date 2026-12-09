@@ -66,6 +66,21 @@ void add_class_methods(lua_State* L, const char* class_name, const luaL_Reg* met
 using EventPusher = std::function<void(lua_State*, const std::shared_ptr<Instance>&)>;
 void add_class_event(lua_State* L, std::string class_name, std::string event_name, EventPusher push);
 
+// Adds a callback member scripts set as inst.<name> = function ... end on
+// `class_name` and its subclasses (RemoteFunction.OnServerInvoke). Reading
+// it is an error, as in the reference engine. `on_set` runs after each set,
+// with the instance. push_callback pushes the function set for inst (or
+// nil) and returns whether one is set.
+using CallbackSet = std::function<void(lua_State*, const std::shared_ptr<Instance>&)>;
+void add_class_callback(lua_State* L, std::string class_name, std::string name, CallbackSet on_set);
+bool push_callback(lua_State* L, const Instance& inst, std::string_view name);
+
+// Like add_class_methods for one method that yields and is resumed later:
+// `cont` runs on resume with the values the thread was resumed with on
+// top of the stack, and returns the method's results (lua_pushcclosurek).
+void add_class_method_k(lua_State* L, const char* class_name, const char* name, int (*fn)(lua_State*),
+                        int (*cont)(lua_State*, int));
+
 // ---- enums ----
 void push_enum_item(lua_State* L, const char* enum_name, int32_t value);
 // The enum item at idx, if it is one.

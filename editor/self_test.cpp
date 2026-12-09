@@ -370,6 +370,16 @@ int Editor::run_self_test() {
                                        "r.OnClientEvent:Connect(function(v) print('remote round trip ' .. v) end) "
                                        "r:FireServer(1)"));
         ask->set_parent(service("ReplicatedFirst"));
+        // And a RemoteFunction: the client asks, the server returns a value.
+        auto double_it = Instance::create("RemoteFunction");
+        double_it->set("Name", std::string("Double"));
+        double_it->set_parent(service("ReplicatedStorage"));
+        auto doubler = Instance::create("Script");
+        doubler->set("Source", std::string("game.ReplicatedStorage.Double.OnServerInvoke = function(p, x) return x * 2 end"));
+        doubler->set_parent(service("ServerScriptService"));
+        auto asker = Instance::create("LocalScript");
+        asker->set("Source", std::string("print('remote function ' .. game.ReplicatedStorage:WaitForChild('Double'):InvokeServer(21))"));
+        asker->set_parent(service("ReplicatedFirst"));
         checkpoint("Add script");
         insert_part(1);
         Instance* falling = selection_.front();
@@ -391,6 +401,9 @@ int Editor::run_self_test() {
             bool round_trip = false;
             for (const LogLine& l : log_) round_trip |= l.text == "remote round trip 2";
             check(round_trip, "a RemoteEvent goes from client to server and back");
+            bool invoked = false;
+            for (const LogLine& l : log_) invoked |= l.text == "remote function 42";
+            check(invoked, "a RemoteFunction call returns the server's answer");
         }
         show_awake_parts_ = true;  // this frame also draws the Awake Parts outlines
         frame();

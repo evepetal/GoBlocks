@@ -41,6 +41,7 @@ class Folder : Instance
 class BaseRemoteEvent : Instance abstract
 class RemoteEvent : BaseRemoteEvent
 class UnreliableRemoteEvent : BaseRemoteEvent
+class RemoteFunction : Instance
 
 # GoBlocks only. Stands in for an instance whose class a file names but
 # GoBlocks does not implement yet (or leaves out, for online services). It

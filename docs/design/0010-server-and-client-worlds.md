@@ -1,6 +1,6 @@
 # 0010: Server and client worlds in Play
 
-- **Status:** Accepted (worlds, scripts per side, the editor view and RemoteEvent are built; RemoteFunction is next)
+- **Status:** Done
 - **Module:** new `engine/replication`, with changes to `engine/script` and `editor/play.cpp`
 - **Pull request:** the one that adds this note. The code follows in later PRs.
 
@@ -103,6 +103,14 @@ one client world, like Studio's Start Server and Player with one player
   number), as the reference engine queues them. UnreliableRemoteEvent
   behaves like RemoteEvent for now: the 1000-byte limit from probe 07 is
   not enforced yet.
+- RemoteFunction (built after this note): an Invoke goes out as a message
+  with a call number and the caller yields; the other side runs the
+  callback in a new thread and sends a Reply with its results or error.
+  Invokes that arrive before the callback is set wait for it. InvokeClient
+  fails after 30 seconds (our number). Unverified or simplified: a
+  callback's error is also written to that side's Output; a callback
+  thread does not stop with the script that set the callback; a callback
+  stays stored after its remote is destroyed until Stop.
 
 - The exact frame order between Heartbeat, Stepped and replication. The
   docs give the order of RunService events but not where replication
