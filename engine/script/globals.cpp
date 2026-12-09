@@ -189,7 +189,19 @@ void push_module_entry(lua_State* L, Instance* m) {
 
 // Records a module's result in its entry when its thread finishes. A
 // module must return exactly one value.
+//
+// A module's code belongs to the script that required it first: its
+// threads and connections stop when that script stops, as forum reports of
+// the reference engine describe. If that happens while the module is still
+// loading (it yielded), the load can never finish, so it counts as failed
+// (kRunStopped) and every other script waiting on it gets the usual
+// loading error instead of waiting forever. Unverified: what the reference
+// engine does in this case.
 void record_module(lua_State* L, Instance* m, lua_State* co, int status) {
+    if (status == TaskScheduler::kRunStopped)
+        ScriptVM::from(L).output(OutputKind::Warning,
+                                 "Module " + full_name(*m) +
+                                     " stopped loading because the script that required it first was stopped");
     bool ok = status == LUA_OK && lua_gettop(co) == 1;
     push_module_entry(L, m);
     if (ok) {
@@ -234,7 +246,8 @@ int wait_for_module(lua_State* L, lua_State* module_thread) {
         lua_State* waiter = lua_tothread(main, -1);
         lua_pop(main, 1);
         lua_unref(main, ref);
-        vm.scheduler().resume(waiter, nullptr, 0);
+        // A waiter whose own script was stopped meanwhile stays stopped.
+        if (!vm.run_stopped(waiter)) vm.scheduler().resume(waiter, nullptr, 0);
     });
     return lua_yield(L, 0);
 }

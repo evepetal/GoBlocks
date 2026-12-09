@@ -52,7 +52,10 @@ public:
     bool cancel(lua_State* co);
 
     // Forgets every waiting or deferred thread of a stopped script run (see
-    // ScriptVM::stop_script), so none of them resumes.
+    // ScriptVM::stop_script), so none of them resumes. A thread of the run
+    // that something waits on (a module still loading) will never finish,
+    // so its on_finish callbacks run now with kRunStopped, and threads of
+    // other scripts waiting on it are not left waiting forever.
     void drop_run(std::uint32_t run);
 
     // Calls `done` when `co` finishes (status LUA_OK or an error), in the
@@ -60,6 +63,10 @@ public:
     // Used by require() to collect a module's result and wake the threads
     // waiting for it.
     void on_finish(lua_State* co, std::function<void(lua_State* co, int status)> done);
+
+    // The status on_finish callbacks get when the thread will never finish
+    // because its script run was stopped. Not a lua_resume status.
+    static constexpr int kRunStopped = -1;
 
     // Advances the clock and resumes threads whose time has come.
     void step(double now);

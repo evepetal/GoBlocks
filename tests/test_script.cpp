@@ -481,6 +481,46 @@ static void test_runner_self_starting_scripts() {
     if (failures) log.dump();
 }
 
+// A module's code belongs to the script that required it first. When that
+// script stops while the module is still loading, the other scripts waiting
+// on the module get the loading error instead of waiting forever.
+static void test_runner_module_requirer_stops() {
+    Log log;
+    auto game = make_full_place();
+    Instance* ws = game->find_first_child("Workspace");
+    Instance* rs = game->find_first_child("ReplicatedStorage");
+    add_script(rs, "ModuleScript", "Slow", "print('slow start') task.wait(1) print('slow done') return 5");
+    add_script(rs, "ModuleScript", "Fast", "return 3");
+    Instance* first = add_script(ws, "Script", "First", R"(
+        print("fast " .. require(game.ReplicatedStorage.Fast))
+        print("first got " .. require(game.ReplicatedStorage.Slow))
+    )");
+    add_script(ws, "Script", "Second", R"(
+        task.wait(0.25)
+        local ok = pcall(function() return require(game.ReplicatedStorage.Slow) end)
+        print("second ok " .. tostring(ok))
+    )");
+    ScriptRunner runner(game, log.sink());
+    runner.start();
+    CHECK(count_prints(log, "slow start") == 1);
+    for (int i = 0; i < 30; ++i) runner.step(1 / 60.0);  // 0.5 s: Second is waiting too
+    CHECK(count_prints(log, "second ok") == 0);
+
+    first->set("Enabled", false, Access::Engine);
+    CHECK(count_prints(log, "second ok false") == 1);
+    CHECK(log.contains(OutputKind::Warning, "Module ReplicatedStorage.Slow stopped loading"));
+    for (int i = 0; i < 90; ++i) runner.step(1 / 60.0);
+    CHECK(count_prints(log, "slow done") == 0);
+    CHECK(count_prints(log, "first got") == 0);
+
+    // A module that finished keeps its value after its first requirer stops.
+    add_script(ws, "Script", "Third", "print('third ' .. require(game.ReplicatedStorage.Fast))");
+    runner.step(0);
+    CHECK(count_prints(log, "fast 3") == 1);
+    CHECK(count_prints(log, "third 3") == 1);
+    if (failures) log.dump();
+}
+
 // ---- 2. Luau files
 
 static bool run_file(const std::filesystem::path& path) {
@@ -529,6 +569,7 @@ int main(int argc, char** argv) {
     test_should_run();
     test_runner_starts_and_stops();
     test_runner_self_starting_scripts();
+    test_runner_module_requirer_stops();
 
     if (argc > 1) {
         std::vector<std::filesystem::path> files;

@@ -4,6 +4,7 @@
 #include <lualib.h>
 
 #include <string>
+#include <utility>
 
 #include "script_vm.hpp"
 
@@ -125,6 +126,20 @@ bool TaskScheduler::forget(lua_State* co) {
 
 void TaskScheduler::drop_run(std::uint32_t run) {
     forget_if([run](lua_State* queued) { return ScriptVM::run_of(queued) == run; });
+
+    // Take the callbacks out first: running them resumes other threads,
+    // which may register or finish more.
+    std::vector<std::pair<lua_State*, std::vector<std::function<void(lua_State*, int)>>>> abandoned;
+    for (auto it = finish_.begin(); it != finish_.end();) {
+        if (ScriptVM::run_of(it->first) == run) {
+            abandoned.emplace_back(it->first, std::move(it->second));
+            it = finish_.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    for (auto& [co, callbacks] : abandoned)
+        for (auto& done : callbacks) done(co, kRunStopped);
 }
 
 bool TaskScheduler::cancel(lua_State* co) {
