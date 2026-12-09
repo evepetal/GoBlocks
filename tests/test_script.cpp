@@ -684,7 +684,8 @@ static void test_pack_rules() {
 // can check what was saved.
 static void test_data_stores() {
     namespace fs = std::filesystem;
-    fs::path root = fs::temp_directory_path() / "goblocks_test_script_datastore";
+    // A name of its own: CI runs two runners on one machine, which share the temp folder.
+    fs::path root = fs::temp_directory_path() / ("goblocks_test_script_datastore_" + InstanceId::generate().to_string());
     fs::remove_all(root);
     Log log;
     ScriptVM vm(make_place(), log.sink());

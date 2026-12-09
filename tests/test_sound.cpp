@@ -32,7 +32,8 @@ bool yes(const Instance& i, const char* p) { return std::get<bool>(i.get(p, Acce
 // A mono 16-bit PCM WAV of `seconds` of silence at 8 kHz.
 std::string write_wav(double seconds) {
     const uint32_t rate = 8000, frames = uint32_t(rate * seconds), data = frames * 2;
-    auto path = std::filesystem::temp_directory_path() / "goblocks_test_sound.wav";
+    // A name of its own: CI runs two runners on one machine, which share the temp folder.
+    auto path = std::filesystem::temp_directory_path() / ("goblocks_test_sound_" + InstanceId::generate().to_string() + ".wav");
     std::ofstream f(path, std::ios::binary);
     auto u32 = [&](uint32_t v) { f.write(reinterpret_cast<const char*>(&v), 4); };
     auto u16 = [&](uint16_t v) { f.write(reinterpret_cast<const char*>(&v), 2); };
