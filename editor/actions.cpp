@@ -10,6 +10,7 @@
 namespace goblocks::editor {
 
 void Editor::build_place() {
+    tools_.cancel();  // a drag in progress belongs to the old place's history
     selection_.clear();
     history_.reset();
     game_ = Instance::create("DataModel", Access::Engine);

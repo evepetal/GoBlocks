@@ -46,6 +46,7 @@ player, command-line tools).
 | `engine/history/` | Undo and redo for one place (`History`): records property, attribute and parent changes, groups them into steps with waypoints or recordings. | `history.hpp` |
 | `engine/formats/` | Place and model files: the native XML format, Roblox XML import and the import report. Specified in `docs/file-format.md`. | `files.hpp` |
 | `docs/` | Specifications: `file-format.md` (every format GoBlocks reads or writes). | |
+| `editor/tools/` | The Move, Scale and Rotate tools: handle layout and hit testing, drags with snapping, undo recordings. Plain C++, tested without a window. | `tool_controller.hpp` |
 | `editor/` | The editor window. One `Editor` class whose methods are split by job, one file each (below). | `editor.hpp` |
 | `app/` | `main.cpp`, the `goblocks` executable. | |
 | `tests/` | Tests run by CTest. | |
@@ -182,6 +183,7 @@ and so on. The editor owns one `History` per open place.
 | `toolbox.cpp` | Toolbox panel: local parts and materials only (no online store). |
 | `output.cpp` | Output panel: the log with filters. |
 | `viewport.cpp` | The Viewport panel: shows the renderer's texture, turns mouse and keys into camera moves, clicks into selection, and records the 3D pass each frame. |
+| `transform_tools.cpp` | Connects `editor/tools` to the editor: fills a `ToolFrame` from Dear ImGui input, applies a requested selection, draws the overlay. Called first in `viewport_input`, so a tool that takes the mouse blocks camera drags and clicks. |
 | `style.hpp/.cpp` | Colours, theme and shared UI helpers. Change the look here. |
 | `icons.hpp/.cpp` | Loads `icons.map`, rasterises Lucide SVGs with NanoSVG and uploads them as GPU textures. |
 | `paths.hpp` | Where bundled data (`share/goblocks` or the source tree's `assets/`) and user settings (the layout file) live. |
@@ -190,6 +192,46 @@ Each frame: SDL events → Dear ImGui new frame → bars → dock space →
 panels (the Viewport reads the scene and sizes the 3D texture) → the 3D
 pass into that texture → the UI pass into the swapchain. Panels read the place directly and call
 actions to change it.
+
+## The transform tools (`editor/tools`)
+
+The Select, Move, Scale and Rotate tools, built as plain C++ so tests can
+drive them with a scripted pointer (`tests/test_tools.cpp`).
+
+| File | Job |
+| --- | --- |
+| `transform.*` | CFrame axes, turning about an axis, `snap`, ray-to-line and ray-to-plane. |
+| `targets.*` | Which BaseParts a selection moves (a Model stands for its parts), the primary part, and the box the handles sit around. |
+| `handles.*` | Lays out the handles (six arrows, six balls or three rings), hit tests the pointer, and lists them as flat `Overlay` shapes in screen pixels. |
+| `drag.*` | One drag: remembers each part's start, and each frame recomputes CFrame and Size from the start, so snapping is exact. |
+| `tool_controller.*` | Per frame: hover, press, drag, release, cancel; wraps each drag in a History recording. |
+| `overlay_imgui.*` | Draws an `Overlay` with Dear ImGui. Compiled into the editor, not `goblocks_tools`. |
+
+- **Handles are a 2D overlay**, not meshes in the renderer: they always
+  show through parts (as in Studio), they keep the same size on screen,
+  and the renderer needs no tool code. Colours: X red, Y green, Z blue,
+  yellow when hovered.
+- **Snapping** applies to the change, not the absolute value: Move and
+  Scale in multiples of the ribbon's stud step, Rotate in multiples of its
+  angle. Unticking a snap box drags freely. With snapping on, Scale never
+  shrinks a part below one step.
+- **Axes**: Move and Rotate follow the world axes, or the primary part's
+  with Local (Ctrl+L, the World/Local button). Scale always follows the
+  primary part's own axes. The primary part is the last selected part,
+  or the PrimaryPart (else first part) of the last selected Model.
+- **Scale modifiers**: Ctrl scales both sides about the centre, Shift
+  scales all three axes together. Balls always scale evenly and a
+  Cylinder's Y and Z change together. With several parts selected, parts
+  lined up with the box are resized and the rest only move.
+- **Select tool**: pressing a part and moving the pointer a few pixels
+  drags it over the horizontal plane through the grabbed point, snapped
+  to the stud step. Dragging an unselected part selects it first; locked
+  parts cannot be grabbed. A press without movement stays a click.
+- **Undo**: each drag is one History recording, committed on release
+  ("Move", "Scale", "Rotate", "Drag"). Escape or a right click mid-drag
+  cancels it and puts everything back; a drag that ends where it started
+  leaves no step. A recording, unlike waypoints, cannot be split by the
+  editor's end-of-frame checkpoint.
 
 ## The renderer (`engine/render`)
 
@@ -226,6 +268,8 @@ re-read what changed.
 | Change colours or spacing | `editor/style.hpp` and `style.cpp` |
 | Change how a material looks | its row in `engine/render/materials.cpp`; a new pattern also needs a branch in `shaders/part.frag` |
 | Draw a new part class | `shape_of` in `engine/render/scene.cpp` (and a mesh in `part_mesh.cpp` if it is a new shape) |
+| Change how a tool's handles look or how big they are | `editor/tools/handles.cpp` (the sizes and colours at the top) |
+| Change what a drag does | `editor/tools/drag.cpp` |
 | Change camera controls | `engine/render/camera.cpp` for the movement, `editor/viewport.cpp` for which keys and buttons |
 | Make an editor action undoable | nothing to record by hand: change the instances, then call `history.set_waypoint("Action name")` |
 | Add a third-party library | `cmake/Dependencies.cmake` (pinned tag or commit) and its licence in `THIRD_PARTY_NOTICES.md` |

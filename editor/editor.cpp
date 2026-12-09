@@ -114,7 +114,9 @@ void Editor::frame() {
 
     // Keyboard shortcuts that work anywhere outside text fields.
     ImGuiIO& io = ImGui::GetIO();
-    if (!io.WantTextInput) {
+    // No shortcuts mid-drag: a Delete or Group would land inside the
+    // drag's undo recording, and cancelling the drag would undo it too.
+    if (!io.WantTextInput && !tools_.dragging()) {
         if (ImGui::IsKeyPressed(ImGuiKey_Delete)) delete_selection();
         if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_K)) log_.clear();
         if (io.KeyCtrl && !io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_Z)) undo();
@@ -124,6 +126,7 @@ void Editor::frame() {
         if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_2)) tool_ = Tool::Move;
         if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_3)) tool_ = Tool::Scale;
         if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_4)) tool_ = Tool::Rotate;
+        if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_L, false)) tool_local_ = !tool_local_;
     }
 
     draw_menu_bar();

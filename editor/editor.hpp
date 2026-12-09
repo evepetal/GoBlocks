@@ -25,6 +25,7 @@
 #include "engine/render/renderer.hpp"
 #include "engine/history/history.hpp"
 #include "icons.hpp"
+#include "tools/tool_controller.hpp"
 
 namespace goblocks::editor {
 
@@ -59,6 +60,8 @@ private:
     void draw_output();
     void draw_viewport();
     void viewport_input(float width, float height, float origin_x, float origin_y);
+    // Runs the Move, Scale and Rotate tools for this frame (transform_tools.cpp).
+    tools::ToolResult run_tools(float width, float height, float origin_x, float origin_y, bool hovered);
     void render_viewport(SDL_GPUCommandBuffer* cmd);  // viewport.cpp, before the UI pass
     void draw_command_bar();
     void draw_status_bar();
@@ -118,6 +121,10 @@ private:
     Tool tool_ = Tool::Select;
     bool snap_move_ = true, snap_rotate_ = true;
     float move_step_ = 1.0f, rotate_step_ = 45.0f;
+    bool tool_local_ = false;  // Ctrl+L: handles follow the part's axes, not the world's
+    // Declared after history_ so it is destroyed first: closing a drag
+    // still needs the history its recording belongs to.
+    tools::ToolController tools_;
 
     std::vector<LogLine> log_;
     int log_filter_ = 0;

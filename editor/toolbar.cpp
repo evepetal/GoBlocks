@@ -171,6 +171,11 @@ void Editor::draw_ribbon() {
             ImGui::Checkbox("##snaprot", &snap_rotate_);
             ImGui::SameLine();
             ImGui::DragFloat("##rotstep", &rotate_step_, 1.0f, 1.0f, 180.0f, "%.0f deg");
+            // Which axes Move and Rotate handles follow (Ctrl+L). It sits
+            // beside the angle so the ribbon stays two rows tall.
+            ImGui::SameLine();
+            if (ImGui::Button(tool_local_ ? "Local##space" : "World##space")) tool_local_ = !tool_local_;
+            ImGui::SetItemTooltip("Handles follow the %s axes (Ctrl+L)", tool_local_ ? "part's" : "world's");
             ImGui::PopItemWidth();
             ImGui::EndGroup();
             ImGui::SameLine();

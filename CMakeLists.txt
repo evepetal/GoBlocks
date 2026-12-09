@@ -91,12 +91,14 @@ endif()
 # The 3D renderer: camera, part meshes, materials, and (in editor builds)
 # the GPU drawing code. See engine/render/CMakeLists.txt.
 add_subdirectory(engine/render)
+add_subdirectory(editor/tools)
 
 if(GOBLOCKS_BUILD_EDITOR)
     add_library(goblocks_editor STATIC
         editor/editor.cpp editor/actions.cpp editor/toolbar.cpp editor/style.cpp editor/icons.cpp
-        editor/explorer.cpp editor/properties.cpp editor/toolbox.cpp editor/output.cpp editor/viewport.cpp)
-    target_link_libraries(goblocks_editor PUBLIC goblocks_core goblocks_history goblocks_renderer imgui nanosvg Luau.VM Luau.Compiler)
+        editor/explorer.cpp editor/properties.cpp editor/toolbox.cpp editor/output.cpp editor/viewport.cpp
+        editor/transform_tools.cpp editor/tools/overlay_imgui.cpp)
+    target_link_libraries(goblocks_editor PUBLIC goblocks_core goblocks_history goblocks_renderer goblocks_tools imgui nanosvg Luau.VM Luau.Compiler)
     target_compile_definitions(goblocks_editor PRIVATE
         GOBLOCKS_VERSION="${PROJECT_VERSION}" GOBLOCKS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
     if(NOT MSVC)
@@ -153,6 +155,10 @@ if(GOBLOCKS_BUILD_TESTS)
         set_tests_properties(render PROPERTIES SKIP_RETURN_CODE 77
                              ENVIRONMENT "ASAN_OPTIONS=detect_leaks=0")
     endif()
+    add_executable(test_tools tests/test_tools.cpp)
+    target_link_libraries(test_tools PRIVATE goblocks_tools)
+    goblocks_warnings(test_tools)
+    add_test(NAME tools COMMAND test_tools)
     add_executable(test_signals tests/test_signals.cpp)
     target_link_libraries(test_signals PRIVATE goblocks_core)
     goblocks_warnings(test_signals)

@@ -96,10 +96,14 @@ void Editor::viewport_input(float width, float height, float origin_x, float ori
         return camera_.ray(nx, ny, aspect);
     };
 
+    // The transform tools see the pointer first: while one is over a
+    // handle or dragging, the press is theirs, not the camera's or a click.
+    const bool used = run_tools(width, height, origin_x, origin_y, hovered).captured;
+
     // Drags belong to the view only if they start there, and keep going if
     // the pointer leaves it mid-drag.
-    if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) looking_ = true;
-    if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Middle)) panning_ = true;
+    if (hovered && !used && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) looking_ = true;
+    if (hovered && !used && ImGui::IsMouseClicked(ImGuiMouseButton_Middle)) panning_ = true;
     if (!ImGui::IsMouseDown(ImGuiMouseButton_Right)) looking_ = false;
     if (!ImGui::IsMouseDown(ImGuiMouseButton_Middle)) panning_ = false;
     if (looking_ || panning_) ImGui::SetWindowFocus();
@@ -115,7 +119,8 @@ void Editor::viewport_input(float width, float height, float origin_x, float ori
         in.pan_dx = io.MouseDelta.x;
         in.pan_dy = io.MouseDelta.y;
     }
-    if (hovered && io.MouseWheel != 0) {
+    // Zooming stays possible while merely hovering a handle.
+    if (hovered && !tools_.dragging() && io.MouseWheel != 0) {
         in.zoom = io.MouseWheel;
         in.zoom_direction = pointer_ray().direction;
     }
@@ -143,7 +148,7 @@ void Editor::viewport_input(float width, float height, float origin_x, float ori
     // A left click that did not drag picks the part under the pointer, as
     // in Studio: locked parts (the baseplate) cannot be clicked, and Shift
     // or Ctrl adds to the selection. Clicking empty space clears it.
-    if (hovered && ImGui::IsMouseReleased(ImGuiMouseButton_Left) &&
+    if (hovered && !used && ImGui::IsMouseReleased(ImGuiMouseButton_Left) &&
         ImGui::GetMouseDragDelta(ImGuiMouseButton_Left).x == 0 &&
         ImGui::GetMouseDragDelta(ImGuiMouseButton_Left).y == 0) {
         const Instance* hit = render::pick_part(scene_, pointer_ray());
