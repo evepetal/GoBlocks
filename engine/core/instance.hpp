@@ -123,8 +123,37 @@ public:
     // GetAttributeChangedSignal. Throws PropertyError for an invalid name.
     Signal<>& attribute_changed_signal(std::string_view name);
 
+    // ---- Tags (AddTag, RemoveTag, HasTag, GetTags) ----
+    // Kept in the hidden Tags property, so saving, Clone and undo carry
+    // them. Implemented in tags.cpp. add_tag throws PropertyError for a tag
+    // with a line break (the stored separator).
+    std::vector<std::string> tags() const;
+    bool has_tag(std::string_view tag) const;
+    void add_tag(std::string_view tag);
+    void remove_tag(std::string_view tag);
+
+    // ---- Tree-wide signals (DescendantAdded, DescendantRemoving) ----
+    // Fired on every ancestor of a moved instance, for it and for each of
+    // its descendants, after ChildAdded or ChildRemoved. Unlike the
+    // reference engine, DescendantRemoving fires after the move, so a
+    // handler sees the new Parent.
+    Signal<Instance*>& descendant_added() { return descendant_added_; }
+    Signal<Instance*>& descendant_removing() { return descendant_removing_; }
+    // Fired on an instance and every ancestor when a tag is added to or
+    // removed from it (who, tag, added). CollectionService listens at the
+    // root.
+    Signal<Instance*, const std::string&, bool>& tag_changed_below() { return tag_changed_below_; }
+
 private:
     explicit Instance(const api::ClassInfo& c);
+    // Fires tag_changed_below for each tag that differs from old_text.
+    void announce_tag_changes(const std::string& old_text);
+    // `from` and its ancestors that have descendant_added (or _removing)
+    // handlers.
+    static std::vector<std::shared_ptr<Instance>> listening_ancestors(Instance* from, bool added);
+    // Fires descendant_added or descendant_removing on `ancestors` for this
+    // instance and its subtree.
+    void announce_subtree(const std::vector<std::shared_ptr<Instance>>& ancestors, bool added);
     const api::PropInfo& require_prop(std::string_view prop) const;
     void validate(const api::PropInfo& p, const Value& v) const;
     // Turns a valid value into what the engine stores (part colours to 8
@@ -157,6 +186,9 @@ private:
     Signal<const std::string&> attribute_changed_;
     Signal<Instance*> child_added_;
     Signal<Instance*> child_removed_;
+    Signal<Instance*> descendant_added_;
+    Signal<Instance*> descendant_removing_;
+    Signal<Instance*, const std::string&, bool> tag_changed_below_;
     // Keyed by name; std::map nodes never move, so references stay valid.
     std::map<std::string, Signal<>, std::less<>> property_signals_;
     std::map<std::string, Signal<>, std::less<>> attribute_signals_;

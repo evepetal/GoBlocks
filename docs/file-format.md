@@ -330,6 +330,9 @@ the project files); nothing is copied from Roblox.
 - Property names that differ from the API name (`size`, `Color3uint8`,
   `shape`, `Disabled` → `Enabled` inverted, `TimeOfDay` → `ClockTime`…) are
   mapped by the table in `roblox_xml.cpp`.
+- The old joint classes `Snap`, `Glue`, `ManualWeld` and `ManualGlue`
+  become `Weld`s (same Name, Part0, Part1, C0 and C1), so their parts stay
+  together in Play; the import report counts them.
 - `AttributesSerialize` is decoded into attributes when every attribute in
   it has a type GoBlocks supports; otherwise the whole blob is kept.
 - Every class and property not brought over is listed in the **import

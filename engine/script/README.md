@@ -15,6 +15,7 @@ task scheduler, the instance API, the globals and the data types
 | `pack.hpp/.cpp` | Luau values in and out of `codec::Packed`, with the rules for remote arguments and data stores. |
 | `remotes.hpp/.cpp` | RemoteEvent, UnreliableRemoteEvent and RemoteFunction: Fire and Invoke calls go to the VM's remote sink, and `deliver_remote` fires OnServerEvent or OnClientEvent, runs OnServerInvoke or OnClientInvoke and sends the reply, or resumes the thread that invoked. Events and invokes that arrive before a handler or callback exists wait for it. InvokeClient fails after `kInvokeClientTimeout` seconds. |
 | `sound_api.hpp/.cpp` | `Sound` methods (`Play`, `Pause`, `Resume`, `Stop`) and events. The methods set `Playing` and `TimePosition`; `engine/sound` plays, and the editor hands its `Ended`, `DidLoop` and `Loaded` back through `fire_sound_event`. |
+| `collection_service.cpp` | CollectionService: tag methods, GetTagged, GetAllTags and the per-tag InstanceAdded and InstanceRemoved signals (note 0019). |
 | `run_service.hpp/.cpp` | RunService: the frame events (PreRender/RenderStepped, PreAnimation, PreSimulation/Stepped, PostSimulation/Heartbeat), BindToRenderStep, and IsClient/IsServer/IsEdit/IsRunning, which follow the VM's side and whether it is playing. The script runner fires the events. |
 | `datastore_api.cpp` | `DataStoreService` and `DataStore` methods, saving through `engine/datastore`. |
 | `luau_util.hpp/.cpp` | Helpers every binding uses: typed userdata, metatables, turning C++ errors into Luau errors. |
