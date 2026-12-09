@@ -24,14 +24,8 @@ FetchContent_Declare(imgui
     SOURCE_SUBDIR not-a-cmake-project  # we compile it ourselves below
     SYSTEM)
 
-# Luau: scripting VM and compiler (MIT licence). Linked now, used from M3.
-set(LUAU_BUILD_CLI OFF CACHE BOOL "" FORCE)
-set(LUAU_BUILD_TESTS OFF CACHE BOOL "" FORCE)
-FetchContent_Declare(luau
-    GIT_REPOSITORY https://github.com/luau-lang/luau.git
-    GIT_TAG 0.749
-    GIT_SHALLOW TRUE
-    SYSTEM)
+# Luau is fetched by cmake/Luau.cmake: the engine needs it even without the
+# editor window.
 
 # NanoSVG: rasterises the Lucide SVG icons (zlib licence). Header-only.
 FetchContent_Declare(nanosvg
@@ -40,7 +34,7 @@ FetchContent_Declare(nanosvg
     SOURCE_SUBDIR not-a-cmake-project  # headers only; do not add its CMake
     SYSTEM)
 
-FetchContent_MakeAvailable(SDL3 luau imgui nanosvg)
+FetchContent_MakeAvailable(SDL3 imgui nanosvg)
 
 add_library(imgui STATIC
     ${imgui_SOURCE_DIR}/imgui.cpp

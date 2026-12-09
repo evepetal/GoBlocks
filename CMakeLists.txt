@@ -50,6 +50,37 @@ function(goblocks_warnings target)
 endfunction()
 goblocks_warnings(goblocks_core)
 
+# Scripting: the Luau VM, the sandbox, the task scheduler and every binding
+# scripts see. Needs Luau, so it is fetched even without the editor.
+include(cmake/Luau.cmake)
+add_library(goblocks_script STATIC
+    engine/script/script_vm.cpp
+    engine/script/scheduler.cpp
+    engine/script/luau_util.cpp
+    engine/script/values.cpp
+    engine/script/enums.cpp
+    engine/script/instance_api.cpp
+    engine/script/globals.cpp
+    engine/script/types/register.cpp
+    engine/script/types/math.cpp
+    engine/script/types/vector3.cpp
+    engine/script/types/vector2.cpp
+    engine/script/types/color3.cpp
+    engine/script/types/cframe.cpp
+    engine/script/types/udim.cpp
+    engine/script/types/brickcolor.cpp
+    engine/script/types/misc.cpp
+    engine/script/types/sequences.cpp
+    engine/script/types/random.cpp)
+target_link_libraries(goblocks_script PUBLIC goblocks_core Luau.VM Luau.Compiler)
+target_compile_definitions(goblocks_script PRIVATE GOBLOCKS_VERSION="${PROJECT_VERSION}")
+if(MSVC)
+    target_compile_options(goblocks_script PRIVATE /W4)
+else()
+    target_compile_options(goblocks_script PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+goblocks_warnings(goblocks_script)
+
 # Solid modelling: shapes and booleans (engine/geometry, the only code that
 # sees Manifold) and the Union/Intersect/Negate/Separate tools on instances
 # (engine/modeling).
@@ -122,7 +153,7 @@ if(GOBLOCKS_BUILD_EDITOR)
         editor/explorer.cpp editor/properties.cpp editor/toolbox.cpp editor/output.cpp editor/viewport.cpp
         editor/transform_tools.cpp editor/tools/overlay_imgui.cpp
         editor/self_test.cpp)
-    target_link_libraries(goblocks_editor PUBLIC goblocks_core goblocks_history goblocks_renderer goblocks_tools imgui nanosvg Luau.VM Luau.Compiler)
+    target_link_libraries(goblocks_editor PUBLIC goblocks_core goblocks_history goblocks_renderer goblocks_tools goblocks_script imgui nanosvg Luau.VM Luau.Compiler)
     target_compile_definitions(goblocks_editor PRIVATE
         GOBLOCKS_VERSION="${PROJECT_VERSION}" GOBLOCKS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
     if(NOT MSVC)
@@ -159,6 +190,13 @@ if(GOBLOCKS_BUILD_TESTS)
     target_link_libraries(test_properties PRIVATE goblocks_core)
     goblocks_warnings(test_properties)
     add_test(NAME properties COMMAND test_properties)
+    add_executable(test_script tests/test_script.cpp)
+    target_link_libraries(test_script PRIVATE goblocks_script)
+    goblocks_warnings(test_script)
+    # Each .luau file under tests/luau is a script run in a fresh VM; see
+    # tests/test_script.cpp for the conventions.
+    add_test(NAME script COMMAND test_script ${CMAKE_SOURCE_DIR}/tests/luau)
+
     add_executable(test_geometry tests/test_geometry.cpp)
     target_link_libraries(test_geometry PRIVATE goblocks_geometry)
     goblocks_warnings(test_geometry)

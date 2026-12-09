@@ -27,6 +27,9 @@ engine/geometry   Mesh · part shapes · Solid (booleans via Manifold)
 engine/modeling   Union · Intersect · Negate · Separate on instances
      │            builds operation parts; the caller edits the tree
      ▼
+engine/script ScriptVM · TaskScheduler · bindings (uses Luau)
+     │            runs Luau scripts against the object model
+     ▼
 editor/       Editor (SDL3 window + GPU, Dear ImGui panels)
      │            shows and edits one place: a DataModel tree
      ▼
@@ -36,7 +39,8 @@ app/main.cpp  goblocks executable: no arguments opens the editor,
 ```
 
 Dependencies point one way only: `editor` uses `engine`, `engine` never
-includes anything from `editor`, and `engine/core` uses no third-party
+includes anything from `editor`, `engine/script` uses `engine/core` (never
+the reverse), and `engine/core` uses no third-party
 library. Inside the engine, `geometry` uses only `core/value.hpp`, and only
 `geometry/solid.cpp` includes Manifold. Within `engine/render`, only `renderer.*` touches SDL; the rest is
 plain C++ that tests can run without a GPU. That keeps the engine usable without a window (tests, a future
@@ -52,13 +56,14 @@ player, command-line tools).
 | `engine/render/` | The 3D view: reads Workspace into draw lists, builds the five part shapes, the material looks, the viewport camera, and draws it all with the SDL GPU API. | `scene.hpp`, then `renderer.hpp` |
 | `engine/geometry/` | Geometry with no instances or GPU in it. `mesh.hpp` (the triangle mesh the renderer draws), `primitives.*` (Block, Ball, Cylinder, Wedge, CornerWedge meshes), `solid.*` (closed solids and booleans, wrapping Manifold), `cframe_math.hpp`. | `solid.hpp` |
 | `engine/modeling/` | Solid modelling on instances: `solid_modeling.*` (Union, Intersect, Negate, Separate, the mesh for any part) and `operation_data.*` (each operation's stored geometry and source parts). | `solid_modeling.hpp` |
+| `engine/script/` | Luau scripting: the sandboxed VM, the task scheduler, and everything scripts can see (Instance, Enum, data types, globals). | `script_vm.hpp` |
 | `engine/history/` | Undo and redo for one place (`History`): records property, attribute and parent changes, groups them into steps with waypoints or recordings. | `history.hpp` |
 | `engine/formats/` | Place and model files: the native XML format, Roblox XML import and the import report. Specified in `docs/file-format.md`. | `files.hpp` |
 | `docs/` | Specifications: `file-format.md` (every format GoBlocks reads or writes). | |
 | `editor/tools/` | The Move, Scale and Rotate tools: handle layout and hit testing, drags with snapping, undo recordings. Plain C++, tested without a window. | `tool_controller.hpp` |
 | `editor/` | The editor window. One `Editor` class whose methods are split by job, one file each (below). | `editor.hpp` |
 | `app/` | `main.cpp`, the `goblocks` executable. | |
-| `tests/` | Tests run by CTest. | |
+| `tests/` | Tests run by CTest. `tests/luau/*.luau` are script tests, one fresh VM each. | `test_script.cpp` header |
 | `assets/` | Data shipped with the app: `icons/icons.map` (editor action → Lucide icon) and the vendored Lucide SVGs. | |
 | `cmake/` | `Dependencies.cmake`: the pinned libraries the editor needs; `Manifold.cmake`: the mesh boolean library the engine needs. `Shaders.cmake`: compiles GLSL to SPIR-V headers at build time. | |
 | `packaging/` | Desktop file, app icon, metainfo and the Flatpak manifest. | |
@@ -111,6 +116,46 @@ player, command-line tools).
 
 To add a property or class, edit `api/classes.gbapi` and rebuild; no C++
 change is needed for it to appear in the Properties panel.
+
+## Scripting (`engine/script`)
+
+One `ScriptVM` runs the scripts of one place. The editor makes one when play
+starts and drops it when play stops, so nothing a script did survives into
+edit mode. Library: `goblocks_script` (links `goblocks_core`, `Luau.VM`,
+`Luau.Compiler`; Luau is pinned in `cmake/Luau.cmake`).
+
+| File | Job |
+| --- | --- |
+| `script_vm.hpp/.cpp` | Creates the `lua_State`, installs everything below, applies the sandbox, enforces the memory budget (custom allocator) and the per-resume time limit (interrupt callback). `run_script` starts a Script; `run_source` runs command-bar code; `step(now)` is called once per frame. |
+| `scheduler.hpp/.cpp` | `TaskScheduler`: which suspended thread runs when. Backs `task.*`, legacy `wait/spawn/delay`, and `require` of a module that yields. |
+| `bindings.hpp` | The functions every binding file shares: push/read values, instances and enum items, and the `register_*` entry points. |
+| `instance_api.cpp` | Instances in Luau: property get/set through Reflection, the Instance and DataModel methods, `Instance.new`, `Clone`, `Destroy`. |
+| `values.cpp` | Property `Value` ↔ Luau value, with the coercions scripts expect (enum by item, number or name; nil for an empty reference). |
+| `enums.cpp` | The `Enum` global, built from the enum database. |
+| `globals.cpp` | `print`, `warn`, `typeof`, clocks, the `task` library, `require`, `game`/`workspace`. |
+| `luau_util.hpp/.cpp` | Typed userdata helpers, `define_type` (a data type's metatable), `guarded` (engine exceptions → Luau errors). |
+| `tags.hpp` | One userdata tag per engine type. |
+| `types/` | Data types: `vector3.cpp` (Luau's native vector), `cframe.cpp`, `color3.cpp`, `vector2.cpp`, `udim.cpp` (UDim, UDim2, Rect), `brickcolor.cpp`, `misc.cpp`, `sequences.cpp`, `random.cpp`; shared math in `math.hpp`; `register.cpp` lists them all. |
+
+How it fits together:
+
+- **Sandbox.** Libraries and the shared globals table are frozen
+  (`luaL_sandbox`). Each script runs in its own thread with a private,
+  writable globals table that falls back to the shared one
+  (`luaL_sandboxthread`), so scripts cannot change what other scripts see,
+  except through `_G` and `shared`, which are plain shared tables on purpose.
+  There is no `loadstring`, `load`, file or process access.
+- **Generated bindings.** Nothing per class is hand-written for properties:
+  `Instance.__index` asks Reflection for the property, so every class and
+  property in `api/classes.gbapi` is scriptable automatically. Member lookup
+  order is property, then method (per-class tables in `instance_api.cpp`,
+  searched up the class chain), then child by name.
+- **Identity.** Each instance and enum item is one Luau value for its whole
+  life (registry caches), so `==` and table keys work. A script holding an
+  instance keeps it alive.
+- **Errors.** Engine code throws `PropertyError`; bindings run it inside
+  `guarded`, which turns it into a Luau error. Uncaught script errors go to
+  the output sink with a stack trace and never reach C++.
 
 ## Solid modelling (`engine/geometry`, `engine/modeling`)
 
@@ -311,6 +356,9 @@ re-read what changed.
 | Add a ribbon button | `toolbar.cpp` (`draw_ribbon`) and an icon line in `assets/icons/icons.map` |
 | Add a panel | a new `editor/<panel>.cpp`, a `draw_<panel>` method in `editor.hpp`, a call in `Editor::frame`, a dock slot in `default_layout`, and the file in `CMakeLists.txt` |
 | Change colours or spacing | `editor/style.hpp` and `style.cpp` |
+| Add a script data type | a `types/<name>.cpp` with `register_<name>`, a tag in `engine/script/tags.hpp`, a call in `types/register.cpp`, the file in `CMakeLists.txt`, and a test in `tests/luau/` |
+| Add an Instance method | a function and a table entry in `engine/script/instance_api.cpp` (`kInstanceMethods`, or a new table registered under its class name) |
+| Add a script global | `engine/script/globals.cpp`, and its line in `api/globals.gbapi` |
 | Change how a part shape looks | `engine/geometry/primitives.cpp` (and the rules in `primitives.hpp`, which the renderer follows) |
 | Change what a union inherits or where it sits | `engine/modeling/solid_modeling.cpp` (`kCarriedOver`, `make_operation`) |
 | Change how a material looks | its row in `engine/render/materials.cpp`; a new pattern also needs a branch in `shaders/part.frag` |
@@ -334,8 +382,8 @@ re-read what changed.
 
 ## Coming next
 
-Later milestones add folders here as they land: Luau scripting and play
-mode (M3) and plugins (M5), which will expose `engine/history` as
+Later milestones add folders here as they land: play mode (M3, on top of
+`engine/script`) and plugins (M5), which will expose `engine/history` as
 ChangeHistoryService. Each gets its own folder under `engine/` and a row in
 the tables above. Solid modelling (M4) is in `engine/geometry` and
 `engine/modeling`; the Model tab buttons that call it are still to be
