@@ -302,7 +302,11 @@ if(GOBLOCKS_BUILD_TESTS)
         # installs lavapipe so it always runs there.
         add_test(NAME editor_headless COMMAND goblocks --editor-test)
         set_tests_properties(editor_headless PROPERTIES
-            ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen"
+            # Mesa's software Vulkan driver keeps a few allocations until
+            # exit; LeakSanitizer reports them from an already-unloaded
+            # module, so a suppression cannot name them. Same as the render
+            # test; ASan's other checks stay on.
+            ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;ASAN_OPTIONS=detect_leaks=0"
             SKIP_RETURN_CODE 77
             TIMEOUT 120)
     endif()
