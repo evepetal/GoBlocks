@@ -235,8 +235,12 @@ void Editor::render_viewport(SDL_GPUCommandBuffer* cmd) {
     // The on-screen interface, laid out in GUI pixels over the viewport.
     gui_.quads.clear();
     if (const Instance* root = interface_root(service("Players"), service("StarterGui"))) {
-        gui_ = gui::build_gui(*root, {float(view_width_) / view_scale_, float(view_height_) / view_scale_});
+        gui_text_.set_raster_scale(view_scale_);
+        gui_text_.begin_frame();
+        gui_ = gui::build_gui(*root, {float(view_width_) / view_scale_, float(view_height_) / view_scale_},
+                              &gui_text_);
         frame.gui = &gui_;
+        frame.gui_atlas = &gui_text_.atlas();
         frame.gui_scale = view_scale_;
     }
     renderer_.render(cmd, view_width_, view_height_, frame);

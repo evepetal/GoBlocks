@@ -14,6 +14,7 @@
 #include "engine/core/instance.hpp"
 #include "engine/geometry/cframe_math.hpp"
 #include "engine/gui/gui_layout.hpp"
+#include "engine/gui/text.hpp"
 #include "engine/modeling/solid_modeling.hpp"
 #include "engine/render/render_scene.hpp"
 #include "engine/render/renderer.hpp"
@@ -119,6 +120,7 @@ int main() {
     camera.look_at({0, 16, 30}, {0, 0, -3});
     // Renders one workspace and reads the picture back as RGBA rows.
     const gui::GuiDrawList* gui_override = nullptr;  // an interface to draw over the scene
+    const gui::GlyphAtlas* gui_atlas_override = nullptr;  // its letters
     auto draw = [&](Instance& workspace) {
         // Through the same path as the editor: a render scene, culled to the camera.
         RenderScene scene;
@@ -135,6 +137,7 @@ int main() {
         scene.cull(frame.shadow.view_projection, &casters);
         frame.casters = &casters;
         frame.gui = gui_override;
+        frame.gui_atlas = gui_atlas_override;
         frame.gui_scale = 2;
 
         SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(device);
@@ -307,12 +310,25 @@ int main() {
         child->set("BackgroundColor3", Color3{0, 1, 0}, Access::Engine);
         child->set("BorderSizePixel", int64_t(0), Access::Engine);
         child->set_parent(box.get());
+        // A label: dark letters on white, drawn from the glyph atlas.
+        auto label = Instance::create("TextLabel", Access::Engine);
+        label->set("Position", UDim2{{0, 160}, {0, 20}}, Access::Engine);
+        label->set("Size", UDim2{{0, 140}, {0, 40}}, Access::Engine);
+        label->set("BackgroundColor3", Color3{1, 1, 1}, Access::Engine);
+        label->set("Text", std::string("GoBlocks"), Access::Engine);
+        label->set("TextSize", 24.0, Access::Engine);
+        label->set("TextColor3", Color3{0, 0, 0}, Access::Engine);
+        label->set_parent(sg.get());
         // Half-size GUI pixels: every GUI pixel covers two output pixels.
-        const gui::GuiDrawList list = gui::build_gui(*starter, {kWidth / 2.0f, kHeight / 2.0f});
-        CHECK(list.quads.size() == 6);  // background, four border strips, the child
+        gui::TextEngine text;
+        text.set_raster_scale(2);
+        const gui::GuiDrawList list = gui::build_gui(*starter, {kWidth / 2.0f, kHeight / 2.0f}, &text);
+        CHECK(list.quads.size() == 6 + 5 + 8);  // frame and border, child, label and border, 8 letters
         gui_override = &list;
+        gui_atlas_override = &text.atlas();
         rgba = draw(*ws);
         gui_override = nullptr;
+        gui_atlas_override = nullptr;
         const Pixel magenta = pixel(2 * 50, 2 * 70);
         std::fprintf(stderr, "gui frame %d %d %d\n", magenta.r, magenta.g, magenta.b);
         CHECK(magenta.r > 220 && magenta.b > 220 && magenta.g < 40);
@@ -322,6 +338,23 @@ int main() {
         const Pixel cut = pixel(2 * 150, 2 * 60);  // where the child would reach past its parent
         std::fprintf(stderr, "gui clipped %d %d %d\n", cut.r, cut.g, cut.b);
         CHECK(!(cut.g > 220 && cut.r < 40));
+        // Inside the label: some pixels are dark (letters), most are white.
+        int dark = 0, white = 0;
+        for (int y = 2 * 20; y < 2 * 60; ++y)
+            for (int x = 2 * 160; x < 2 * 300; ++x) {
+                const Pixel q = pixel(x, y);
+                dark += q.r < 60 && q.g < 60 && q.b < 60;
+                white += q.r > 240 && q.g > 240 && q.b > 240;
+            }
+        std::fprintf(stderr, "gui label: %d dark, %d white pixels\n", dark, white);
+        CHECK(dark > 300 && white > dark);
+        if (const char* out = std::getenv("GOBLOCKS_GUI_OUT")) {
+            if (FILE* f = std::fopen(out, "wb")) {
+                std::fprintf(f, "P6\n%d %d\n255\n", kWidth, kHeight);
+                for (int i = 0; i < kWidth * kHeight; ++i) std::fwrite(&rgba[size_t(i) * 4], 1, 3, f);
+                std::fclose(f);
+            }
+        }
     }
 
     renderer.release();

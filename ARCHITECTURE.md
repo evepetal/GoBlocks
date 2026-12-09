@@ -103,7 +103,7 @@ what a class has, read its `.gbapi` entry, or run
 | `tests/` | Tests run by CTest, one `test_<name>.cpp` per test. `tests/luau/*.luau` are script tests, one fresh VM each. `tests/contracts/` holds contract tests: what one module promises the modules that use it, checked through public headers only. | `contracts/README.md` |
 | `docs/` | `file-format.md` (every format GoBlocks reads or writes), `design/` (design notes and the template), `ci-runner.md` (the CI machine). | `design/README.md` |
 | `assets/` | Data shipped with the app: `icons/icons.map` (editor action → Lucide icon) and the vendored Lucide SVGs. | |
-| `cmake/` | The pinned libraries, one file each: `SDL.cmake`, `Luau.cmake`, `Jolt.cmake`, `Manifold.cmake`, `FormatDependencies.cmake` (LZ4 and Zstandard), and `Dependencies.cmake` (Dear ImGui and NanoSVG for the editor). `PrebuiltDeps.cmake`: uses those libraries already compiled when a matching bundle exists (`deps/README.md`). `Shaders.cmake`: GLSL to SPIR-V at build time. `BuildSpeed.cmake`: optional unity builds, precompiled headers and the mold linker, all off by default. | |
+| `cmake/` | The pinned libraries, one file each: `SDL.cmake`, `Luau.cmake`, `Jolt.cmake`, `Manifold.cmake`, `FormatDependencies.cmake` (LZ4 and Zstandard), `Dependencies.cmake` (Dear ImGui and NanoSVG for the editor), and `Text.cmake` (stb_truetype and the Source Sans 3 font for interface text, downloaded and checked by hash; not in the bundle). `PrebuiltDeps.cmake`: uses those libraries already compiled when a matching bundle exists (`deps/README.md`). `Shaders.cmake`: GLSL to SPIR-V at build time. `BuildSpeed.cmake`: optional unity builds, precompiled headers and the mold linker, all off by default. | |
 | `deps/` | The small CMake project that compiles the pinned libraries into a prebuilt bundle, and the script CI uses to build Ubuntu bundles. | `deps/README.md` |
 | `.claude/` | `settings.json`: the commands Claude Code may run here without asking. Today only merging and viewing pull requests, so the merge-queue thread can merge approved PRs. | |
 | `packaging/` | Desktop file, app icon, metainfo and the Flatpak manifest. | |
@@ -666,7 +666,9 @@ It places each `GuiObject` from `Position`, `Size`, `AnchorPoint` and
 reads instances and writes nothing. The renderer draws the list last, in
 one instanced draw (`shaders/gui.*`, clipping in the fragment shader); the
 editor's viewport shows `StarterGui` while editing and the player's
-`PlayerGui` in Play. Text, images and input come next. Design:
+`PlayerGui` in Play. Text (`text.hpp`) uses stb_truetype and the built-in
+Source Sans 3 font, rasterised into a glyph atlas the renderer samples.
+Images and input come next. Design:
 `docs/design/0009-gui-objects.md`.
 
 ## Where to make common changes

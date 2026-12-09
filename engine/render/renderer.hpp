@@ -22,6 +22,7 @@
 
 #include "camera.hpp"
 #include "engine/gui/gui_layout.hpp"
+#include "engine/gui/text.hpp"
 #include "scene.hpp"
 #include "shadows.hpp"
 
@@ -47,6 +48,9 @@ struct FrameInput {
     // Null draws no interface.
     const gui::GuiDrawList* gui = nullptr;
     float gui_scale = 1;
+    // The letters text quads point into (engine/gui/text.hpp). Uploaded
+    // again only when its version changes. Null: text quads draw nothing.
+    const gui::GlyphAtlas* gui_atlas = nullptr;
 };
 
 class Renderer {
@@ -153,6 +157,9 @@ private:
     SDL_GPUBuffer* gui_instances_ = nullptr;
     SDL_GPUTransferBuffer* gui_upload_ = nullptr;
     size_t gui_capacity_ = 0;
+    SDL_GPUTexture* glyph_atlas_ = nullptr;   // R8, GlyphAtlas::kSize square
+    SDL_GPUSampler* glyph_sampler_ = nullptr;
+    uint64_t glyph_version_ = 0;              // the atlas version last uploaded
 
     SDL_GPUBuffer* instances_ = nullptr;
     SDL_GPUTransferBuffer* instance_upload_ = nullptr;

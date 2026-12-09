@@ -1,10 +1,14 @@
 # On-screen interface: lays out ScreenGuis and their GuiObjects into
-# rectangles for engine/render to draw. Plain C++ on top of engine/core;
-# no third-party library.
+# rectangles and glyphs for engine/render to draw. On top of engine/core,
+# with stb_truetype (header only) and the built-in font from
+# cmake/Text.cmake.
 
 add_library(goblocks_gui STATIC
-    gui_layout.cpp)
+    gui_layout.cpp
+    text.cpp
+    ${GOBLOCKS_FONT_CPP})
 target_link_libraries(goblocks_gui PUBLIC goblocks_core)
+target_include_directories(goblocks_gui SYSTEM PRIVATE ${GOBLOCKS_TEXT_DIR}/stb)
 goblocks_warnings(goblocks_gui)
 # goblocks_warnings only turns warnings into errors (GOBLOCKS_WERROR); the
 # warnings themselves are switched on here, as for the other engine modules.

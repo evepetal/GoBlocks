@@ -9,7 +9,9 @@ player's `PlayerGui` in Play).
 | File | What it holds |
 | --- | --- |
 | `gui_layout.hpp` | `GuiQuad`, `GuiDrawList`, `build_gui`, and the small rules (`resolve`, `place`, `intersect`). Start here. |
-| `gui_layout.cpp` | The layout pass: placing each object, clipping, `UIPadding`, `ScrollingFrame` canvases and bars, `ZIndex` order, backgrounds and borders. |
+| `gui_layout.cpp` | The layout pass: placing each object, clipping, `UIPadding`, `ScrollingFrame` canvases and bars, `ZIndex` order, backgrounds and borders, and handing each label's text to the text engine. |
+| `text.hpp/.cpp` | `TextEngine`: measuring, wrapping, scaling, truncating and placing text, and the `GlyphAtlas` its letters are rasterised into (stb_truetype). `decode_utf8`. |
+| `gui_font_data.cpp` (build folder) | The built-in font as a byte array, made by `cmake/Text.cmake`. |
 
 How it works, the steps still to come (text, images, writing `Absolute*`
 properties back, scrolling with the mouse) and why it is built this way:
@@ -25,15 +27,18 @@ properties back, scrolling with the mouse) and why it is built this way:
 
 ## Rules
 
-- Uses `engine/core` only (`modules.txt`). No third-party library yet, so
-  no notices of its own; step 2 (text) adds FreeType and a font, and their
-  notices go in `THIRD_PARTY_NOTICES.md` in that change.
-- Reads instances, never writes them, and keeps nothing between frames.
+- Uses `engine/core` and stb_truetype (`modules.txt`), plus the Source
+  Sans 3 font. Both are fetched by `cmake/Text.cmake`, pinned by hash, and
+  listed with their licences in `THIRD_PARTY_NOTICES.md`.
+- Reads instances, never writes them. The only state kept between
+  frames is the text engine's glyph atlas, which its owner (the editor)
+  keeps.
 - Public header: `gui_layout.hpp`.
 - Tests: `tests/test_gui.cpp`.
 
 ## Not done yet
 
-- Text, images, `Rotation`, `UICorner`, `UIStroke`, layouts
+- Images, `Font`/`FontFace`, `RichText`, text stroke, `Rotation`,
+  `UICorner`, `UIStroke`, layouts
   (`UIListLayout` and friends), `AutomaticSize`, input and the read-only
   `Absolute*` properties.

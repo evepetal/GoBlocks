@@ -1,6 +1,6 @@
 # 0009: GUI objects drawn by GoBlocks
 
-- **Status:** Accepted (step 1 of 4 in progress)
+- **Status:** Accepted (steps 1 and 2 done; 3 and 4 to come)
 - **Module:** `engine/gui` (new), drawn through `engine/render`, shown by `editor`
 - **Pull request:** the one that adds this note (step 1); later steps each get their own
 
@@ -22,9 +22,9 @@ keep the values already in `api/classes.gbapi`.
 
 ## How it fits
 
-- **Uses:** `engine/core` only (instances and values). No third-party
-  library in step 1; text adds FreeType (step 2) and images add stb_image
-  (step 3), both already named as planned in `THIRD_PARTY_NOTICES.md`.
+- **Uses:** `engine/core` (instances and values), and from step 2
+  stb_truetype (one header) with the built-in font; images add stb_image
+  (step 3).
 - **Used by:** `engine/render` (draws the list) and `editor` (picks the
   root and the screen size each frame).
 - **Public interface:** `engine/gui/gui_layout.hpp`:
@@ -84,11 +84,19 @@ while playing, otherwise `StarterGui` when `ShowDevelopmentGui` is on.
 1. This note, `engine/gui` layout with backgrounds, borders, clipping,
    `UIPadding`, `ScrollingFrame` canvas and bars, the GUI pass in the
    renderer, and the editor hook.
-2. Text: FreeType, one bundled OFL font (Source Sans 3, which matches the
-   look of Roblox's long-time default `SourceSans` and is not Roblox's
-   own work), a glyph atlas, `TextSize`, `TextColor3`, alignment,
-   `TextWrapped`, `TextScaled`, `TextTruncate`, `LineHeight`.
-   `TextBounds` and `TextFits` written back.
+2. Text (`text.hpp/.cpp`, done): stb_truetype and one built-in OFL font
+   (Source Sans 3 Regular, which matches the look of Roblox's long-time
+   default `SourceSans` and is not Roblox's own work), both fetched at
+   configure time by `cmake/Text.cmake` and checked by SHA-256; letters
+   rasterised on demand into one 1024-pixel 8-bit atlas, at output pixels
+   so they stay sharp on high-density screens. `TextSize`, `TextColor3`,
+   `TextTransparency`, both alignments, `TextWrapped` (at spaces),
+   `TextScaled` (largest whole size up to 100 that fits), `TextTruncate`
+   (ellipsis), `LineHeight`, and the TextBox placeholder. `TextBounds` and
+   `TextFits` are written back in step 4 with the other read-only sizes.
+   Not yet: `Font`/`FontFace` (one font for all), `RichText` tags (shown
+   as typed), `TextStrokeColor3`/`TextStrokeTransparency`,
+   `MaxVisibleGraphemes`, right-to-left and complex scripts (no shaping).
 3. Images: stb_image, `Image` from a local file path or `rbxasset://`
    (mapped to a local content folder; `rbxassetid://` ids are online and
    draw nothing), `ImageColor3`, `ImageTransparency`, `ScaleType`
@@ -111,6 +119,14 @@ while playing, otherwise `StarterGui` when `ShowDevelopmentGui` is on.
 - **Clip in the shader, not with scissor rectangles.** One draw call for
   the whole interface and no state changes, at the cost of a compare per
   pixel.
+- **stb_truetype, not FreeType.** The plan named FreeType; one
+  public-domain header does what interface text needs (outlines to
+  coverage, metrics, kerning) with nothing to compile into the dependency
+  bundle. FreeType (with HarfBuzz for shaping) is the upgrade if complex
+  scripts or hinting are needed.
+- **The font built into the program**, not a file beside it, the same way
+  shaders are: nothing to find at run time, in the Flatpak or a build
+  folder.
 - **No `Rotation` yet.** Rotated objects are drawn unrotated until a later
   step; few interfaces use it.
 

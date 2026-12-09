@@ -8,6 +8,7 @@
 #include <variant>
 
 #include "engine/core/instance.hpp"
+#include "text.hpp"
 
 namespace goblocks::gui {
 
@@ -78,7 +79,7 @@ struct Placed {
 
 class Builder {
 public:
-    explicit Builder(GuiDrawList& out) : out_(out) {}
+    Builder(GuiDrawList& out, TextEngine* text) : out_(out), text_(text) {}
 
     void screen_gui(const Instance& sg, Vector2 screen) {
         placed_.clear();
@@ -133,6 +134,7 @@ private:
         std::stable_sort(kids.begin(), kids.end(), [&](size_t a, size_t b) { return placed_[a].z < placed_[b].z; });
         for (size_t i : kids) {
             draw_object(placed_[i]);
+            draw_text(placed_[i]);
             draw_sibling(placed_[i].children);
             draw_scroll_bars(placed_[i]);
         }
@@ -146,7 +148,10 @@ private:
         for (size_t i = 0; i < order.size(); ++i) order[i] = i;
         std::stable_sort(order.begin(), order.end(),
                          [&](size_t a, size_t b) { return placed_[a].z < placed_[b].z; });
-        for (size_t i : order) draw_object(placed_[i]);
+        for (size_t i : order) {
+            draw_object(placed_[i]);
+            draw_text(placed_[i]);
+        }
         for (size_t i : order) draw_scroll_bars(placed_[i]);
     }
 
@@ -179,6 +184,30 @@ private:
         add({outer.right() - s, outer.y + s, s, outer.h - 2 * s}, c, opacity, p.clip);
     }
 
+    // TextLabels, TextButtons and TextBoxes draw their Text inside their
+    // content box (UIPadding applies). An empty TextBox shows its
+    // PlaceholderText in PlaceholderColor3.
+    void draw_text(const Placed& p) {
+        const Instance& o = *p.object;
+        if (!text_ || !(o.is_a("TextLabel") || o.is_a("TextButton") || o.is_a("TextBox"))) return;
+        TextStyle st;
+        st.text = get_or<std::string>(o, "Text", "");
+        st.color = get_or<Color3>(o, "TextColor3", st.color);
+        if (st.text.empty() && o.is_a("TextBox")) {
+            st.text = get_or<std::string>(o, "PlaceholderText", "");
+            st.color = get_or<Color3>(o, "PlaceholderColor3", st.color);
+        }
+        st.size = number(o, "TextSize", 14);
+        st.transparency = number(o, "TextTransparency", 0);
+        st.x_align = enum_value(o, "TextXAlignment", 2);
+        st.y_align = enum_value(o, "TextYAlignment", 1);
+        st.wrapped = get_or<bool>(o, "TextWrapped", false);
+        st.scaled = get_or<bool>(o, "TextScaled", false);
+        st.truncate = enum_value(o, "TextTruncate", 0);
+        st.line_height = number(o, "LineHeight", 1);
+        text_->draw(st, content_box(o, p.rect), p.clip, out_);
+    }
+
     // A ScrollingFrame shows a bar along each axis it can scroll when the
     // canvas is bigger than the window. The bar's length is the share of
     // the canvas in view, and its place the share scrolled past.
@@ -207,6 +236,7 @@ private:
     }
 
     GuiDrawList& out_;
+    TextEngine* text_;  // null: no text
     std::vector<Placed> placed_;
     std::vector<size_t> top_;  // the ScreenGui's own GuiObject children
 };
@@ -237,7 +267,7 @@ Box place(const UDim2& position, const UDim2& size, const Vector2& anchor, int32
     return b;
 }
 
-GuiDrawList build_gui(const Instance& root, Vector2 screen_size) {
+GuiDrawList build_gui(const Instance& root, Vector2 screen_size, TextEngine* text) {
     std::vector<const Instance*> screens;
     for (const auto& c : root.children())
         if (c->is_a("ScreenGui") && get_or<bool>(*c, "Enabled", true)) screens.push_back(c.get());
@@ -245,7 +275,7 @@ GuiDrawList build_gui(const Instance& root, Vector2 screen_size) {
         return number(*a, "DisplayOrder", 0) < number(*b, "DisplayOrder", 0);
     });
     GuiDrawList out;
-    Builder builder(out);
+    Builder builder(out, text);
     for (const Instance* sg : screens) builder.screen_gui(*sg, screen_size);
     return out;
 }

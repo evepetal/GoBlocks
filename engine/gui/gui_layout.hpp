@@ -31,12 +31,16 @@ struct Box {
 // overlap.
 Box intersect(const Box& a, const Box& b);
 
-// One filled rectangle to draw. Pixels outside `clip` are not drawn, which
-// is how ClipsDescendants and ScrollingFrame windows cut their children.
+// One rectangle to draw: filled, or (textured) a letter whose shape is the
+// coverage in the glyph atlas (text.hpp) between u0,v0 and u1,v1. Pixels
+// outside `clip` are not drawn, which is how ClipsDescendants and
+// ScrollingFrame windows cut their children.
 struct GuiQuad {
     Box rect;
     float r = 1, g = 1, b = 1, a = 1;  // colour, 0..1 (sRGB, like Color3), a = opacity
     Box clip;
+    bool textured = false;
+    float u0 = 0, v0 = 0, u1 = 0, v1 = 0;
 };
 
 // Everything to draw, back to front.
@@ -53,9 +57,12 @@ float resolve(const UDim& u, float parent);
 Box place(const UDim2& position, const UDim2& size, const Vector2& anchor, int32_t size_constraint,
           const Box& parent);
 
+class TextEngine;  // text.hpp
+
 // Lays out every enabled ScreenGui directly under root (a StarterGui or a
 // PlayerGui), lowest DisplayOrder first, over a screen of the given size,
-// and returns what to draw. Anything else under root is ignored.
-GuiDrawList build_gui(const Instance& root, Vector2 screen_size);
+// and returns what to draw. Anything else under root is ignored. Without a
+// text engine, labels and buttons draw no text.
+GuiDrawList build_gui(const Instance& root, Vector2 screen_size, TextEngine* text = nullptr);
 
 }  // namespace goblocks::gui

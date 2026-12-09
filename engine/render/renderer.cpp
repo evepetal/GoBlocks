@@ -117,12 +117,14 @@ struct GuiInstance {
     float rect[4];   // x, y, width, height in GUI pixels
     float color[4];  // sRGB, a = opacity
     float clip[4];   // x0, y0, x1, y1 in GUI pixels
+    float uv[4];     // atlas u0, v0, u1, v1 for letters; u0 = -1 for filled rectangles
 };
 
 GuiInstance make_gui_instance(const gui::GuiQuad& q) {
     return {{q.rect.x, q.rect.y, q.rect.w, q.rect.h},
             {q.r, q.g, q.b, q.a},
-            {q.clip.x, q.clip.y, q.clip.right(), q.clip.bottom()}};
+            {q.clip.x, q.clip.y, q.clip.right(), q.clip.bottom()},
+            {q.textured ? q.u0 : -1, q.v0, q.u1, q.v1}};
 }
 
 // Uniform blocks, laid out as std140 in the shaders (vec4s and a mat4 only,
@@ -199,7 +201,7 @@ bool Renderer::init(SDL_GPUDevice* device, std::string* error) {
     SDL_GPUShader* skin_shadow_vs =
         shader(bytes(kSkinned_shadowVert), sizeof kSkinned_shadowVert, SDL_GPU_SHADERSTAGE_VERTEX, 1, 0, error, 1);
     SDL_GPUShader* gui_vs = shader(bytes(kGuiVert), sizeof kGuiVert, SDL_GPU_SHADERSTAGE_VERTEX, 1, 0, error);
-    SDL_GPUShader* gui_fs = shader(bytes(kGuiFrag), sizeof kGuiFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 0, error);
+    SDL_GPUShader* gui_fs = shader(bytes(kGuiFrag), sizeof kGuiFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 1, error);
     const bool shaders_ok = sky_vs && sky_fs && part_vs && part_fs && grid_vs && grid_fs && shadow_vs && shadow_fs &&
                             skin_vs && skin_shadow_vs && gui_vs && gui_fs;
 
@@ -340,13 +342,13 @@ bool Renderer::init(SDL_GPUDevice* device, std::string* error) {
         gui_buffer.slot = 0;
         gui_buffer.pitch = sizeof(GuiInstance);
         gui_buffer.input_rate = SDL_GPU_VERTEXINPUTRATE_INSTANCE;
-        SDL_GPUVertexAttribute gui_attrs[3]{};
-        for (Uint32 i = 0; i < 3; ++i) gui_attrs[i] = {i, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, i * 16};
+        SDL_GPUVertexAttribute gui_attrs[4]{};
+        for (Uint32 i = 0; i < 4; ++i) gui_attrs[i] = {i, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, i * 16};
         SDL_GPUGraphicsPipelineCreateInfo gui = base_info(gui_vs, gui_fs, &blend_target);
         gui.vertex_input_state.vertex_buffer_descriptions = &gui_buffer;
         gui.vertex_input_state.num_vertex_buffers = 1;
         gui.vertex_input_state.vertex_attributes = gui_attrs;
-        gui.vertex_input_state.num_vertex_attributes = 3;
+        gui.vertex_input_state.num_vertex_attributes = 4;
         gui_pipeline_ = SDL_CreateGPUGraphicsPipeline(device, &gui);
     }
     for (SDL_GPUShader* s :
@@ -371,7 +373,22 @@ bool Renderer::init(SDL_GPUDevice* device, std::string* error) {
     si.enable_compare = true;
     si.compare_op = SDL_GPU_COMPAREOP_LESS_OR_EQUAL;
     shadow_sampler_ = SDL_CreateGPUSampler(device, &si);
-    if (!shadow_sampler_ || !ensure_shadow_map()) {
+    // The glyph atlas: one 8-bit channel, filtered linearly, filled from
+    // the GlyphAtlas when text first needs it.
+    SDL_GPUTextureCreateInfo ai{};
+    ai.type = SDL_GPU_TEXTURETYPE_2D;
+    ai.format = SDL_GPU_TEXTUREFORMAT_R8_UNORM;
+    ai.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
+    ai.width = ai.height = Uint32(gui::GlyphAtlas::kSize);
+    ai.layer_count_or_depth = 1;
+    ai.num_levels = 1;
+    glyph_atlas_ = SDL_CreateGPUTexture(device, &ai);
+    SDL_GPUSamplerCreateInfo gs{};
+    gs.min_filter = gs.mag_filter = SDL_GPU_FILTER_LINEAR;
+    gs.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_NEAREST;
+    gs.address_mode_u = gs.address_mode_v = gs.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+    glyph_sampler_ = SDL_CreateGPUSampler(device, &gs);
+    if (!shadow_sampler_ || !glyph_atlas_ || !glyph_sampler_ || !ensure_shadow_map()) {
         if (error) *error = std::string("could not create the shadow map: ") + SDL_GetError();
         release();
         return false;
@@ -548,6 +565,9 @@ void Renderer::release() {
         if (*p) SDL_ReleaseGPUGraphicsPipeline(device_, *p), *p = nullptr;
     if (shadow_map_) SDL_ReleaseGPUTexture(device_, shadow_map_), shadow_map_ = nullptr;
     if (shadow_sampler_) SDL_ReleaseGPUSampler(device_, shadow_sampler_), shadow_sampler_ = nullptr;
+    if (glyph_atlas_) SDL_ReleaseGPUTexture(device_, glyph_atlas_), glyph_atlas_ = nullptr;
+    if (glyph_sampler_) SDL_ReleaseGPUSampler(device_, glyph_sampler_), glyph_sampler_ = nullptr;
+    glyph_version_ = 0;
     for (SDL_GPUBuffer** b : {&mesh_vertices_, &mesh_indices_, &instances_, &bones_, &gui_instances_})
         if (*b) SDL_ReleaseGPUBuffer(device_, *b), *b = nullptr;
     if (gui_upload_) SDL_ReleaseGPUTransferBuffer(device_, gui_upload_), gui_upload_ = nullptr;
@@ -838,6 +858,26 @@ SDL_GPUTexture* Renderer::render(SDL_GPUCommandBuffer* cmd, int width, int heigh
             SDL_GPUTransferBufferLocation src{gui_upload_, 0};
             SDL_GPUBufferRegion region{gui_instances_, 0, Uint32(gui_count * sizeof(GuiInstance))};
             SDL_UploadToGPUBuffer(copy, &src, &region, true);
+            // The glyph atlas, when letters were added since the last upload.
+            const gui::GlyphAtlas* atlas = frame.gui_atlas;
+            if (atlas && atlas->version != glyph_version_) {
+                const Uint32 bytes = Uint32(atlas->pixels.size());
+                SDL_GPUTransferBufferCreateInfo tb{SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, bytes, 0};
+                SDL_GPUTransferBuffer* up = SDL_CreateGPUTransferBuffer(device_, &tb);
+                void* p = up ? SDL_MapGPUTransferBuffer(device_, up, false) : nullptr;
+                if (p) {
+                    std::memcpy(p, atlas->pixels.data(), bytes);
+                    SDL_UnmapGPUTransferBuffer(device_, up);
+                    SDL_GPUTextureTransferInfo from{up, 0, 0, 0};
+                    SDL_GPUTextureRegion to{};
+                    to.texture = glyph_atlas_;
+                    to.w = to.h = Uint32(gui::GlyphAtlas::kSize);
+                    to.d = 1;
+                    SDL_UploadToGPUTexture(copy, &from, &to, false);
+                    glyph_version_ = atlas->version;
+                }
+                if (up) SDL_ReleaseGPUTransferBuffer(device_, up);  // freed once the copy is done
+            }
             SDL_EndGPUCopyPass(copy);
         }
     }
@@ -976,6 +1016,8 @@ SDL_GPUTexture* Renderer::render(SDL_GPUCommandBuffer* cmd, int width, int heigh
         const Vec4 screen{float(width) / scale, float(height) / scale, 0, 0};
         SDL_BindGPUGraphicsPipeline(pass, gui_pipeline_);
         SDL_PushGPUVertexUniformData(cmd, 0, &screen, sizeof screen);
+        const SDL_GPUTextureSamplerBinding glyphs{glyph_atlas_, glyph_sampler_};
+        SDL_BindGPUFragmentSamplers(pass, 0, &glyphs, 1);
         SDL_GPUBufferBinding gb{gui_instances_, 0};
         SDL_BindGPUVertexBuffers(pass, 0, &gb, 1);
         SDL_DrawGPUPrimitives(pass, 6, Uint32(gui_count), 0, 0);

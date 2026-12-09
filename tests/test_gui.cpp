@@ -2,13 +2,16 @@
 // SizeConstraint, UIPadding), what is drawn and in which order
 // (Visible, Enabled, DisplayOrder, ZIndexBehavior), clipping, borders and
 // ScrollingFrame canvases and bars.
+#include <algorithm>
 #include <cstdio>
+#include <utility>
 #include <memory>
 #include <string>
 
 #include "check.hpp"
 #include "engine/core/instance.hpp"
 #include "engine/gui/gui_layout.hpp"
+#include "engine/gui/text.hpp"
 
 using namespace goblocks;
 using namespace goblocks::gui;
@@ -212,9 +215,100 @@ void test_scrolling_frame() {
     CHECK(quad_of(build_gui(*p.starter, kScreen), 0.5f) == nullptr);
 }
 
+size_t letters(const GuiDrawList& list) {
+    size_t n = 0;
+    for (const GuiQuad& q : list.quads) n += q.textured;
+    return n;
+}
+
+// Leftmost and rightmost edges of the letters in a list.
+std::pair<float, float> letter_span(const GuiDrawList& list) {
+    float lo = 1e9f, hi = -1e9f;
+    for (const GuiQuad& q : list.quads)
+        if (q.textured) lo = std::min(lo, q.rect.x), hi = std::max(hi, q.rect.right());
+    return {lo, hi};
+}
+
+void test_utf8() {
+    CHECK(decode_utf8("Ab") == U"Ab");
+    CHECK(decode_utf8("\xC3\xA9\xE2\x82\xAC\xF0\x9F\x98\x80") == U"\u00E9\u20AC\U0001F600");
+    CHECK(decode_utf8("a\x80" "b") == U"a\uFFFDb");  // stray continuation byte
+    CHECK(decode_utf8("a\xE2\x82") == U"a\uFFFD\uFFFD");  // cut short at the end
+}
+
+void test_measure_and_wrap() {
+    TextEngine text;
+    const Vector2 one = text.measure("Hello", 20);
+    const Vector2 two = text.measure("Hello Hello", 20);
+    CHECK(one.x > 20 && two.x > 2 * one.x - 1 && std::fabs(one.y - 20) < 1e-3f);
+    // Wrapped at about one word's width: two lines, so twice as tall less
+    // nothing (LineHeight 1).
+    const Vector2 wrapped = text.measure("Hello Hello", 20, 1, one.x + 2);
+    CHECK(std::fabs(wrapped.y - 40) < 1e-3f && wrapped.x <= one.x + 2);
+    CHECK(std::fabs(text.measure("a\nb", 10, 1.5f).y - 25) < 1e-3f);  // 1.5 lines apart, plus one line
+}
+
+void test_text_alignment_scaling_and_truncation() {
+    TextEngine text;
+    const Box box{100, 100, 300, 50};
+    const Box screen{0, 0, 800, 600};
+    TextStyle st;
+    st.text = "Hi";
+    st.size = 20;
+    st.x_align = 0;
+    GuiDrawList left;
+    text.draw(st, box, screen, left);
+    CHECK(letters(left) == 2);
+    CHECK(letter_span(left).first >= 100 && letter_span(left).first < 105);
+    st.x_align = 1;
+    GuiDrawList right;
+    text.draw(st, box, screen, right);
+    CHECK(letter_span(right).second <= 400 && letter_span(right).second > 395);
+
+    // TextScaled grows short text to the box's height.
+    st.scaled = true;
+    GuiDrawList scaled;
+    text.draw(st, box, screen, scaled);
+    float tallest = 0;
+    for (const GuiQuad& q : scaled.quads) tallest = std::max(tallest, q.rect.h);
+    CHECK(tallest > 25);  // an "H" at size 50 is far taller than at 20
+
+    // AtEnd truncation: a line too wide for the box ends in an ellipsis
+    // and stays inside it.
+    TextStyle lng;
+    lng.text = "This sentence is much too long for the box";
+    lng.size = 20;
+    lng.x_align = 0;
+    lng.truncate = 1;
+    GuiDrawList cut;
+    text.draw(lng, {0, 0, 120, 30}, screen, cut);
+    CHECK(letters(cut) > 3 && letters(cut) < 20);
+    CHECK(letter_span(cut).second <= 121);
+}
+
+// Through build_gui: a TextLabel draws letters, a TextBox with no Text
+// draws its placeholder, and nothing is drawn without a text engine.
+void test_labels_in_layout() {
+    Place p;
+    Instance* label = frame(p.gui, px(10, 10), px(200, 40), 0.1f, "TextLabel");
+    label->set("Text", std::string("Score"), Access::Engine);
+    CHECK(letters(build_gui(*p.starter, kScreen)) == 0);
+    TextEngine text;
+    CHECK(letters(build_gui(*p.starter, kScreen, &text)) == 5);
+    Instance* box = frame(p.gui, px(10, 60), px(200, 40), 0.2f, "TextBox");
+    box->set("Text", std::string(""), Access::Engine);
+    box->set("PlaceholderText", std::string("Name"), Access::Engine);
+    CHECK(letters(build_gui(*p.starter, kScreen, &text)) == 9);
+    CHECK(text.atlas().version > 1);  // letters were rasterised into the atlas
+}
+
 }  // namespace
 
 int main() {
+    test_utf8();
+    test_measure_and_wrap();
+    test_text_alignment_scaling_and_truncation();
+    test_labels_in_layout();
     test_place();
     test_nesting_and_padding();
     test_visibility_and_display_order();

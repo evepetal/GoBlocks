@@ -1,11 +1,13 @@
 #version 450
 // Draws the on-screen interface (engine/gui): one instance per GuiQuad,
-// a filled rectangle in GUI pixels with its colour and clip rectangle.
+// a rectangle in GUI pixels with its colour and clip rectangle, either
+// filled or a letter taken from the glyph atlas.
 // The six corners come from the vertex index, so there is no mesh.
 
 layout(location = 0) in vec4 in_rect;   // x, y, width, height in GUI pixels (y down)
 layout(location = 1) in vec4 in_color;  // sRGB colour, a = opacity
 layout(location = 2) in vec4 in_clip;   // x0, y0, x1, y1 in GUI pixels
+layout(location = 3) in vec4 in_uv;     // atlas u0, v0, u1, v1; u0 < 0 for a filled rectangle
 
 layout(set = 1, binding = 0) uniform Screen {
     vec4 screen;  // width, height in GUI pixels
@@ -14,6 +16,8 @@ layout(set = 1, binding = 0) uniform Screen {
 layout(location = 0) out vec2 gui_pos;
 layout(location = 1) flat out vec4 color;
 layout(location = 2) flat out vec4 clip;
+layout(location = 3) out vec2 uv;
+layout(location = 4) flat out float textured;
 
 void main() {
     // Two triangles: (0,0) (1,0) (1,1) and (0,0) (1,1) (0,1).
@@ -21,6 +25,8 @@ void main() {
     gui_pos = in_rect.xy + corners[gl_VertexIndex] * in_rect.zw;
     color = in_color;
     clip = in_clip;
+    uv = mix(in_uv.xy, in_uv.zw, corners[gl_VertexIndex]);
+    textured = in_uv.x < 0.0 ? 0.0 : 1.0;
     // GUI pixels to clip space: x right, y down on screen, so y flips.
     gl_Position = vec4(gui_pos.x / screen.x * 2.0 - 1.0, 1.0 - gui_pos.y / screen.y * 2.0, 0.0, 1.0);
 }

@@ -125,7 +125,9 @@ endforeach()
 # Character rigs (Blocky and Jointed). See engine/characters/CMakeLists.txt.
 add_subdirectory(engine/characters)
 
-# The on-screen interface (ScreenGuis). See engine/gui/CMakeLists.txt.
+# The on-screen interface (ScreenGuis), with its text rasteriser and font.
+# See engine/gui/CMakeLists.txt and cmake/Text.cmake.
+include(cmake/Text.cmake)
 add_subdirectory(engine/gui)
 
 # Reading and writing place and model files (native formats, Roblox import).
