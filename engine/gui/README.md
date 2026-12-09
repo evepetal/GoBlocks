@@ -11,6 +11,7 @@ player's `PlayerGui` in Play).
 | `gui_layout.hpp` | `GuiQuad`, `GuiDrawList`, `build_gui`, and the small rules (`resolve`, `place`, `intersect`). Start here. |
 | `gui_layout.cpp` | The layout pass: placing each object, size constraints, list and grid layouts, clipping, `UIPadding`, `ScrollingFrame` canvases and bars, `ZIndex` order, backgrounds and borders, and handing each label's text to the text engine. |
 | `text.hpp/.cpp` | `TextEngine`: measuring, wrapping, scaling, truncating and placing text, and the `GlyphAtlas` its letters are rasterised into (stb_truetype). `decode_utf8`. |
+| `world_gui.cpp` | `build_world_gui`: `BillboardGui`s and `SurfaceGui`s, each laid out on its own canvas (`build_layer`), and where the canvas goes in the world (design note 0017). |
 | `images.hpp/.cpp` | `ImageCache`: loads the file an `Image` names, once (stb_image); `local_path` says which ids are local files. |
 | `gui_font_data.cpp` (build folder) | The built-in font as a byte array, made by `cmake/GuiDependencies.cmake`. |
 

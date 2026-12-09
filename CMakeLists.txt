@@ -95,6 +95,7 @@ add_library(goblocks_script STATIC
     engine/script/datastore_api.cpp
     engine/script/lighting_api.cpp
     engine/script/remotes.cpp
+    engine/script/humanoid_api.cpp
     engine/script/run_service.cpp
     engine/script/collection_service.cpp
     engine/script/animation_api.cpp
@@ -352,6 +353,10 @@ if(GOBLOCKS_BUILD_TESTS)
     goblocks_warnings(test_codeedit)
     add_test(NAME codeedit COMMAND test_codeedit)
 
+    add_executable(test_humanoid tests/test_humanoid.cpp)
+    target_link_libraries(test_humanoid PRIVATE goblocks_characters)
+    goblocks_warnings(test_humanoid)
+    add_test(NAME humanoid COMMAND test_humanoid)
     add_executable(test_character_play tests/test_character_play.cpp)
     target_link_libraries(test_character_play PRIVATE goblocks_characters goblocks_physics)
     goblocks_warnings(test_character_play)

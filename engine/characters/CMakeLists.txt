@@ -7,7 +7,9 @@ add_library(goblocks_characters STATIC
     body_skin.cpp
     spawn.cpp
     humanoid_controller.cpp
-    follow_camera.cpp)
+    follow_camera.cpp
+    humanoid_state.cpp
+    respawn.cpp)
 target_link_libraries(goblocks_characters PUBLIC goblocks_core goblocks_geometry)
 goblocks_warnings(goblocks_characters)
 # goblocks_warnings only turns warnings into errors (GOBLOCKS_WERROR); the

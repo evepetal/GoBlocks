@@ -24,6 +24,7 @@ void register_signals(lua_State* L);       // signals.cpp: RBXScriptSignal and C
 void register_datastore_api(lua_State* L); // datastore_api.cpp: DataStoreService methods
 void register_remote_api(lua_State* L);    // remotes.cpp: RemoteEvent methods and events
 void register_lighting_api(lua_State* L);  // lighting_api.cpp: the clock, sun and moon
+void register_humanoid_api(lua_State* L);  // humanoid_api.cpp: Humanoid states and Player characters
 void register_run_service(lua_State* L);   // run_service.cpp: RunService methods and events
 void register_collection_service(lua_State* L);  // collection_service.cpp: CollectionService
 void register_animation_api(lua_State* L); // animation_api.cpp: Animator and AnimationTrack

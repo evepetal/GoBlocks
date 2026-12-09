@@ -157,6 +157,8 @@ constexpr float kGridLift = 0.04f;
 
 Vec4 v4(Vec3 v, float w) { return {v.x, v.y, v.z, w}; }
 
+Vec3 vec(goblocks::Vector3 v) { return {v.x, v.y, v.z}; }
+
 SkyParams sky_params(const SceneLighting& l) {
     const SceneAtmosphere& a = l.atmosphere;
     constexpr float kRadians = kPi / 180;
@@ -174,6 +176,50 @@ SkyParams sky_params(const SceneLighting& l) {
 }
 
 }  // namespace
+
+Mat4 screen_to_clip(float gui_w, float gui_h) {
+    // x right, y down on screen, so y flips; depth 0 (the far plane with
+    // reversed depth, which the screen pipeline does not test).
+    Mat4 m;
+    m.at(0, 0) = 2 / gui_w;
+    m.at(0, 3) = -1;
+    m.at(1, 1) = -2 / gui_h;
+    m.at(1, 3) = 1;
+    m.at(2, 2) = 0;
+    return m;
+}
+
+bool world_gui_to_clip(const gui::WorldGui& w, const Mat4& view_projection, float gui_w, float gui_h, Mat4* out) {
+    if (!w.billboard) {
+        // Canvas (x, y) to the world, then on through the camera.
+        Mat4 canvas;
+        const Vec3 ax = vec(w.axis_x), ay = vec(w.axis_y), o = vec(w.origin);
+        canvas.at(0, 0) = ax.x, canvas.at(1, 0) = ax.y, canvas.at(2, 0) = ax.z;
+        canvas.at(0, 1) = ay.x, canvas.at(1, 1) = ay.y, canvas.at(2, 1) = ay.z;
+        canvas.at(0, 3) = o.x, canvas.at(1, 3) = o.y, canvas.at(2, 3) = o.z;
+        *out = view_projection * canvas;
+        return true;
+    }
+    // A billboard is flat on the screen around its projected anchor, at
+    // the anchor's depth: one canvas pixel per GUI pixel. Written in clip
+    // space (before the divide by w), so the anchor's w scales the steps.
+    const Vec3 a3 = vec(w.anchor);
+    const Mat4& vp = view_projection;
+    float clip[4];
+    for (int r = 0; r < 4; ++r) clip[r] = vp.at(r, 0) * a3.x + vp.at(r, 1) * a3.y + vp.at(r, 2) * a3.z + vp.at(r, 3);
+    if (clip[3] <= 0) return false;  // behind the camera
+    Mat4 m;
+    m.at(0, 0) = 2 * clip[3] / gui_w;
+    m.at(1, 1) = -2 * clip[3] / gui_h;
+    m.at(2, 2) = 0;
+    m.at(3, 3) = 0;
+    m.at(0, 3) = clip[0] - m.at(0, 0) * w.pivot.x;
+    m.at(1, 3) = clip[1] - m.at(1, 1) * w.pivot.y;
+    m.at(2, 3) = clip[2];
+    m.at(3, 3) = clip[3];
+    *out = m;
+    return true;
+}
 
 SDL_GPUShader* Renderer::shader(const unsigned char* code, size_t size, SDL_GPUShaderStage stage,
                                 Uint32 uniform_buffers, Uint32 samplers, std::string* error,
@@ -382,13 +428,21 @@ bool Renderer::init(SDL_GPUDevice* device, std::string* error) {
         gui.vertex_input_state.vertex_attributes = gui_attrs;
         gui.vertex_input_state.num_vertex_attributes = 5;
         gui_pipeline_ = SDL_CreateGPUGraphicsPipeline(device, &gui);
+        // World interfaces that are not AlwaysOnTop: tested against the
+        // scene's depth, without writing it.
+        SDL_GPUGraphicsPipelineCreateInfo gui_depth = gui;
+        gui_depth.depth_stencil_state.enable_depth_test = true;
+        gui_depth.depth_stencil_state.enable_depth_write = false;
+        gui_depth.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_GREATER_OR_EQUAL;  // reversed depth
+        gui_depth_pipeline_ = SDL_CreateGPUGraphicsPipeline(device, &gui_depth);
     }
     for (SDL_GPUShader* s :
          {sky_vs, sky_fs, part_vs, part_fs, grid_vs, grid_fs, shadow_vs, shadow_fs, skin_vs, skin_shadow_vs, gui_vs,
           gui_fs})
         if (s) SDL_ReleaseGPUShader(device, s);
     if (!sky_pipeline_ || !part_pipeline_ || !part_blend_pipeline_ || !grid_pipeline_ || !shadow_pipeline_ ||
-        !skin_pipeline_ || !skin_blend_pipeline_ || !skin_shadow_pipeline_ || !gui_pipeline_) {
+        !skin_pipeline_ || !skin_blend_pipeline_ || !skin_shadow_pipeline_ || !gui_pipeline_ ||
+        !gui_depth_pipeline_) {
         if (error && error->empty()) *error = std::string("could not create the 3D pipelines: ") + SDL_GetError();
         release();
         return false;
@@ -593,7 +647,7 @@ void Renderer::release() {
     skin_meshes_.clear();
     for (SDL_GPUGraphicsPipeline** p : {&sky_pipeline_, &part_pipeline_, &part_blend_pipeline_, &grid_pipeline_,
                                         &shadow_pipeline_, &skin_pipeline_, &skin_blend_pipeline_,
-                                        &skin_shadow_pipeline_, &gui_pipeline_})
+                                        &skin_shadow_pipeline_, &gui_pipeline_, &gui_depth_pipeline_})
         if (*p) SDL_ReleaseGPUGraphicsPipeline(device_, *p), *p = nullptr;
     if (shadow_map_) SDL_ReleaseGPUTexture(device_, shadow_map_), shadow_map_ = nullptr;
     if (shadow_sampler_) SDL_ReleaseGPUSampler(device_, shadow_sampler_), shadow_sampler_ = nullptr;
@@ -876,9 +930,15 @@ SDL_GPUTexture* Renderer::render(SDL_GPUCommandBuffer* cmd, int width, int heigh
     }
     release_unused_meshes();
 
-    // The interface's quads, uploaded before the passes begin. If the
-    // upload fails the frame is drawn without the interface.
-    size_t gui_count = frame.gui ? frame.gui->quads.size() : 0;
+    // The interfaces' quads, uploaded before the passes begin: the world
+    // interfaces' lists, then the screen's, one after another in one
+    // buffer. If the upload fails the frame is drawn without them.
+    std::vector<const gui::GuiDrawList*> gui_lists;
+    if (frame.world_gui)
+        for (const gui::WorldGui& w : *frame.world_gui) gui_lists.push_back(&w.list);
+    if (frame.gui) gui_lists.push_back(frame.gui);
+    size_t gui_count = 0;
+    for (const gui::GuiDrawList* l : gui_lists) gui_count += l->quads.size();
     if (gui_count > 0) {
         auto* gdst = ensure_gui_capacity(gui_count)
                          ? static_cast<GuiInstance*>(SDL_MapGPUTransferBuffer(device_, gui_upload_, true))
@@ -886,7 +946,8 @@ SDL_GPUTexture* Renderer::render(SDL_GPUCommandBuffer* cmd, int width, int heigh
         if (!gdst) {
             gui_count = 0;
         } else {
-            for (size_t i = 0; i < gui_count; ++i) gdst[i] = make_gui_instance(frame.gui->quads[i]);
+            for (const gui::GuiDrawList* l : gui_lists)
+                for (const gui::GuiQuad& q : l->quads) *gdst++ = make_gui_instance(q);
             SDL_UnmapGPUTransferBuffer(device_, gui_upload_);
             SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
             SDL_GPUTransferBufferLocation src{gui_upload_, 0};
@@ -913,8 +974,9 @@ SDL_GPUTexture* Renderer::render(SDL_GPUCommandBuffer* cmd, int width, int heigh
                 if (up) SDL_ReleaseGPUTransferBuffer(device_, up);  // freed once the copy is done
             }
             // Images seen for the first time.
-            for (size_t i = 0; i < gui_count && frame.gui_images; ++i) {
-                const uint32_t id = frame.gui->quads[i].image;
+            for (const gui::GuiDrawList* l : gui_lists)
+            for (size_t i = 0; i < l->quads.size() && frame.gui_images; ++i) {
+                const uint32_t id = l->quads[i].image;
                 if (!id || gui_images_.count(id)) continue;
                 const gui::Image* img = frame.gui_images->get(id);
                 SDL_GPUTexture* t = nullptr;
@@ -1086,34 +1148,50 @@ SDL_GPUTexture* Renderer::render(SDL_GPUCommandBuffer* cmd, int width, int heigh
             SDL_DrawGPUIndexedPrimitives(pass, s.index_count, 1, s.first_index, s.vertex_offset, instance);
         }
     }
-    // The interface goes over everything, in its own order (engine/gui
-    // already sorted it back to front).
+    // The interfaces, each in its own order (engine/gui already sorted
+    // them back to front): world interfaces far first, then the screen
+    // interface over everything.
     if (gui_count > 0) {
         const float scale = frame.gui_scale > 0 ? frame.gui_scale : 1;
-        const Vec4 screen{float(width) / scale, float(height) / scale, 0, 0};
-        SDL_BindGPUGraphicsPipeline(pass, gui_pipeline_);
-        SDL_PushGPUVertexUniformData(cmd, 0, &screen, sizeof screen);
+        const float gui_w = float(width) / scale, gui_h = float(height) / scale;
         SDL_GPUBufferBinding gb{gui_instances_, 0};
-        SDL_BindGPUVertexBuffers(pass, 0, &gb, 1);
+        size_t base = 0;  // the list's first quad in the instance buffer
         // One draw per run of quads that read the same texture: the glyph
         // atlas for fills and letters, or one image. Runs keep list order.
-        auto texture_of = [&](size_t i) {
-            const uint32_t id = frame.gui->quads[i].image;
-            if (!id) return glyph_atlas_;
-            auto it = gui_images_.find(id);
-            return it == gui_images_.end() ? static_cast<SDL_GPUTexture*>(nullptr) : it->second;
-        };
-        for (size_t first = 0; first < gui_count;) {
-            SDL_GPUTexture* t = texture_of(first);
-            size_t last = first + 1;
-            while (last < gui_count && texture_of(last) == t) ++last;
-            if (t) {  // an image that failed to upload is skipped
-                const SDL_GPUTextureSamplerBinding b{t, glyph_sampler_};
-                SDL_BindGPUFragmentSamplers(pass, 0, &b, 1);
-                SDL_DrawGPUPrimitives(pass, 6, Uint32(last - first), 0, Uint32(first));
+        auto draw_list = [&](const gui::GuiDrawList& list, const Mat4& to_clip, SDL_GPUGraphicsPipeline* pipeline) {
+            const size_t n = list.quads.size();
+            if (n == 0) return;
+            SDL_BindGPUGraphicsPipeline(pass, pipeline);
+            SDL_PushGPUVertexUniformData(cmd, 0, &to_clip, sizeof to_clip);
+            SDL_BindGPUVertexBuffers(pass, 0, &gb, 1);
+            auto texture_of = [&](size_t i) {
+                const uint32_t id = list.quads[i].image;
+                if (!id) return glyph_atlas_;
+                auto it = gui_images_.find(id);
+                return it == gui_images_.end() ? static_cast<SDL_GPUTexture*>(nullptr) : it->second;
+            };
+            for (size_t first = 0; first < n;) {
+                SDL_GPUTexture* t = texture_of(first);
+                size_t last = first + 1;
+                while (last < n && texture_of(last) == t) ++last;
+                if (t) {  // an image that failed to upload is skipped
+                    const SDL_GPUTextureSamplerBinding b{t, glyph_sampler_};
+                    SDL_BindGPUFragmentSamplers(pass, 0, &b, 1);
+                    SDL_DrawGPUPrimitives(pass, 6, Uint32(last - first), 0, Uint32(base + first));
+                }
+                first = last;
             }
-            first = last;
-        }
+            base += n;
+        };
+        if (frame.world_gui)
+            for (const gui::WorldGui& w : *frame.world_gui) {
+                Mat4 to_clip;
+                if (world_gui_to_clip(w, view_projection, gui_w, gui_h, &to_clip))
+                    draw_list(w.list, to_clip, w.always_on_top ? gui_pipeline_ : gui_depth_pipeline_);
+                else
+                    base += w.list.quads.size();  // behind the camera: skipped
+            }
+        if (frame.gui) draw_list(*frame.gui, screen_to_clip(gui_w, gui_h), gui_pipeline_);
     }
     SDL_EndGPURenderPass(pass);
     return color_;

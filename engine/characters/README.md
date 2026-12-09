@@ -22,6 +22,8 @@ editor only ever shows the names Blocky and Jointed.
 | `humanoid_controller.hpp/.cpp` | `step_humanoids`, once per Play step on the server, before physics: walking at `WalkSpeed`, jumping, `AutoRotate`, staying upright. It sets the root part's velocity; physics does the colliding. |
 | `follow_camera.hpp/.cpp` | `FollowCamera`: the orbit-behind-the-character maths (right-drag turns, wheel zooms). The editor's viewport feeds it the mouse. |
 | `skin_builder.hpp` | Private: the inputs `rig_presets.cpp` hands to the skin builder. |
+| `humanoid_state.hpp/.cpp` | Humanoid states (`HumanoidState`, `next_state`, `update_state`), health clamping, death and joint breaking. The state lives in engine-only Humanoid properties (`State`, `DisabledStates`, `RunSpeed`). Design note 0017. |
+| `respawn.hpp/.cpp` | `load_character` (Player:LoadCharacter) and `Respawner`, which brings dead characters back after `Players.RespawnTime`. Takes the spawn function as a callback. |
 
 How it works, and why it is built this way, is in
 `docs/design/0005-rig-presets.md`. In short:
@@ -42,9 +44,10 @@ How it works, and why it is built this way, is in
   third-party library. `engine/physics` is listed only because the
   `character_play` test walks a character over a real physics world.
 - Public headers: `rig_presets.hpp`, `body_skin.hpp`, `spawn.hpp`,
-  `humanoid_controller.hpp` and `follow_camera.hpp`.
+  `humanoid_controller.hpp`, `follow_camera.hpp`, `humanoid_state.hpp` and
+  `respawn.hpp`.
 - A `BodySkin` never changes after `build_rig` makes it: clones share it.
-- Tests: `tests/test_characters.cpp` (rigs and skins) and `tests/test_character_play.cpp` (spawn, walk, jump, camera).
+- Tests: `tests/test_characters.cpp` (rigs and skins) and `tests/test_character_play.cpp` (spawn, walk, jump, camera) and `tests/test_humanoid.cpp` (states, death, respawn).
 
 ## Not done yet
 
