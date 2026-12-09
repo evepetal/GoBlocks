@@ -9,6 +9,7 @@
 
 #include <filesystem>
 
+#include "engine/profile/profiler.hpp"
 #include "paths.hpp"
 #include "style.hpp"
 
@@ -107,6 +108,12 @@ void Editor::shutdown() {
 }
 
 void Editor::frame() {
+    profile::Profiler& prof = profile::Profiler::get();
+    // The frame starts here so the timeline shows event handling too. A
+    // minimised window returns below and its frame is filed by the next
+    // begin_frame, which ends an open frame first.
+    prof.begin_frame();
+    prof.begin_zone("Events");
     SDL_Event e;
     while (SDL_PollEvent(&e)) {
         ImGui_ImplSDL3_ProcessEvent(&e);
@@ -116,7 +123,9 @@ void Editor::frame() {
             (e.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED && e.window.windowID == SDL_GetWindowID(window_)))
             leave_place(Leave::Quit);
     }
+    prof.end_zone();
     if (SDL_GetWindowFlags(window_) & SDL_WINDOW_MINIMIZED) {
+        prof.end_frame();
         SDL_Delay(10);
         return;
     }
@@ -159,11 +168,19 @@ void Editor::frame() {
             if (io.KeyShift) stop_play();
             else start_play();
         }
+        if (io.KeyCtrl && io.KeyAlt && ImGui::IsKeyPressed(ImGuiKey_F6, false)) show_profiler_ = !show_profiler_;
     }
 
-    step_play(io.DeltaTime);  // physics before anything draws this frame's place
-    // Plugins run task.wait and Heartbeat-style loops in edit mode too.
-    if (plugin_runner_) plugin_runner_->step(SDL_GetTicks() / 1000.0);
+    {
+        GOBLOCKS_PROFILE_ZONE("Play step");
+        step_play(io.DeltaTime);  // physics before anything draws this frame's place
+    }
+    {
+        // Plugins run task.wait and Heartbeat-style loops in edit mode too.
+        GOBLOCKS_PROFILE_ZONE("Plugins");
+        if (plugin_runner_) plugin_runner_->step(SDL_GetTicks() / 1000.0);
+    }
+    prof.begin_zone("Panels");
     draw_menu_bar();
     draw_ribbon();
     draw_status_bar();  // outermost: the very bottom row
@@ -179,6 +196,7 @@ void Editor::frame() {
     if (show_explorer_) draw_explorer();
     if (show_properties_) draw_properties();
     if (show_output_) draw_output();
+    if (show_profiler_) draw_profiler();
     if (show_demo_) ImGui::ShowDemoWindow(&show_demo_);
     draw_unsaved_prompt();
     draw_plugin_manager();
@@ -201,7 +219,9 @@ void Editor::frame() {
     if (!history_->pending().empty()) set_dirty(true);  // edits from any source, tools included
     if (!ImGui::IsAnyItemActive() && !history_->pending().empty()) checkpoint(pending_step_);
     sync_selection(false);  // give plugins what the editor selected
+    prof.end_zone();  // Panels
 
+    prof.begin_zone("Render");
     ImGui::Render();
     ImDrawData* draw = ImGui::GetDrawData();
     SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(device_);
@@ -219,7 +239,14 @@ void Editor::frame() {
         ImGui_ImplSDLGPU3_RenderDrawData(draw, cmd, pass);
         SDL_EndGPURenderPass(pass);
     }
-    SDL_SubmitGPUCommandBuffer(cmd);
+    prof.end_zone();  // Render
+    {
+        // Includes waiting for the GPU when it is behind, which is often
+        // where a slow frame's time really goes.
+        GOBLOCKS_PROFILE_ZONE("Submit");
+        SDL_SubmitGPUCommandBuffer(cmd);
+    }
+    prof.end_frame();
 }
 
 void Editor::default_layout(unsigned dockspace) {
@@ -236,6 +263,7 @@ void Editor::default_layout(unsigned dockspace) {
     ImGui::DockBuilderDockWindow(kExplorer, right);
     ImGui::DockBuilderDockWindow(kProperties, right_bottom);
     ImGui::DockBuilderDockWindow(kOutput, bottom);
+    ImGui::DockBuilderDockWindow(kProfiler, bottom);  // a tab beside Output
     ImGui::DockBuilderFinish(dockspace);
 }
 

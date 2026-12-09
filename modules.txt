@@ -50,6 +50,10 @@ module engine/core
   about The object model: values, reflection, instances, signals, attributes.
   tests properties signals
 
+module engine/profile
+  about The frame profiler: named zones per frame and a short frame history.
+  tests profile
+
 module engine/history
   about Undo and redo for one place.
   uses engine/core
@@ -99,7 +103,7 @@ module engine/plugins
 
 module editor
   about The editor window: panels, ribbon, tools and the 3D view.
-  uses engine/core engine/history engine/geometry engine/modeling engine/formats engine/script engine/physics engine/render engine/plugins
+  uses engine/core engine/history engine/geometry engine/modeling engine/formats engine/script engine/physics engine/render engine/plugins engine/profile
   libraries sdl3 imgui nanosvg
   tests tools editor_headless
 

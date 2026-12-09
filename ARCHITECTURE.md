@@ -29,6 +29,7 @@ layers, and each layer only uses the layers below it:
   ├── engine/geometry    shapes as triangle meshes, and booleans on solids
   │
  engine/core         the object model: values, classes, instances, signals
+ engine/profile      frame profiler: named zones per frame (uses nothing, like core)
   ▲
  api/*.gbapi         every class, property and enum, as plain text
 ```
@@ -395,6 +396,26 @@ tests without Luau.
 - **Not yet**: dock widgets (M6), plugin menus and drag (`StartDrag`,
   `DragEnter`). They raise "not supported by GoBlocks yet".
 
+## Frame profiling (`engine/profile`)
+
+One `Profiler` (`Profiler::get()`) records where each frame's time goes.
+The editor's frame loop calls `begin_frame`/`end_frame`, and code marks
+work with `GOBLOCKS_PROFILE_ZONE("Name")`, an RAII zone that ends at the
+end of the scope. Zones nest, and each finished frame keeps its zones with
+start, end and depth, so the Profiler panel can draw them as a timeline.
+
+- **No dependencies.** Like `engine/core` it uses no other module, so any
+  module may mark zones without pulling in the editor.
+- **One thread.** The profiler belongs to the thread that first began a
+  frame; zones from other threads are ignored rather than locked, because
+  everything timed today runs on the main thread.
+- **Bounded.** The last 300 frames are kept (`set_history`) and at most
+  20,000 zones a frame; extra zones are counted as dropped, not stored.
+  Zone names are interned, so a frame's record holds pointers, not strings.
+- **Paused** keeps the history still for reading; frames still run but are
+  not recorded.
+- Script zones (`debug.profilebegin`) are a later plan item.
+
 ## Physics (`engine/physics`)
 
 `PhysicsWorld` watches one Workspace the way History watches a place:
@@ -471,6 +492,7 @@ Jolt is linked privately; no header outside this folder includes it.
 | `properties.cpp` | Properties panel: one widget per value type, grouped by category. |
 | `toolbox.cpp` | Toolbox panel: local parts and materials only (no online store). |
 | `output.cpp` | Output panel: the log with filters. |
+| `profiler.cpp` | Profiler panel (View > Profiler, Ctrl+Alt+F6): a frame-time graph of recent frames (click a bar to inspect it), a timeline of that frame's zones, and per-zone totals. Data comes from `engine/profile`. |
 | `play.cpp` | Play, Pause and Stop (also F5 and Shift+F5). Play copies the place with `Instance::clone` (references inside it move to the copies), swaps it in as `game_`, and runs `engine/physics` on it; Stop throws the copy away, so nothing done while playing reaches the place being edited. Undo and redo are off while playing; Save writes the edit place, and opening or starting a place stops play. |
 | `viewport.cpp` | The Viewport panel: shows the renderer's texture, turns mouse and keys into camera moves, clicks into selection, and records the 3D pass each frame. |
 | `transform_tools.cpp` | Connects `editor/tools` to the editor: fills a `ToolFrame` from Dear ImGui input, applies a requested selection, draws the overlay. Called first in `viewport_input`, so a tool that takes the mouse blocks camera drags and clicks. |
@@ -573,6 +595,7 @@ not look at CanQuery or CanTouch, so queries and drawing stay independent.
 | Change what a drag does | `editor/tools/drag.cpp` |
 | Change camera controls | `engine/render/camera.cpp` for the movement, `editor/viewport.cpp` for which keys and buttons |
 | Make an editor action undoable | nothing to record by hand: change the instances, then call `history.set_waypoint("Action name")` |
+| Time a piece of work in the Profiler panel | `GOBLOCKS_PROFILE_ZONE("Name");` at the top of the scope (`engine/profile/profiler.hpp`, and `engine/profile` in the module's `uses` line) |
 | Show plugin toolbars or actions differently | the editor's ribbon code, reading `PluginHost::plugins()`; nothing in `engine/plugins` |
 | Support a new plugin file type | register a `ModelLoader` for its extension with `PluginHost::set_model_loader` |
 | Change how parts collide or weigh | `engine/physics/part_shapes.cpp` (shapes) or `materials.cpp` (densities, friction) |

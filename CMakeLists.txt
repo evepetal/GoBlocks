@@ -144,6 +144,17 @@ else()
 endif()
 goblocks_warnings(goblocks_history)
 
+# The frame profiler: named zones per frame for the editor's Profiler panel.
+# No dependencies, so any module may mark zones.
+add_library(goblocks_profile STATIC engine/profile/profiler.cpp)
+target_include_directories(goblocks_profile PUBLIC ${CMAKE_SOURCE_DIR})
+if(MSVC)
+    target_compile_options(goblocks_profile PRIVATE /W4)
+else()
+    target_compile_options(goblocks_profile PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+goblocks_warnings(goblocks_profile)
+
 # Plugin host, Selection and ChangeHistoryService. No Luau here: the script
 # runtime plugs in through PluginRunner, so this builds and tests on its own.
 add_library(goblocks_plugins STATIC
@@ -209,10 +220,10 @@ add_subdirectory(editor/tools)
 if(GOBLOCKS_BUILD_EDITOR)
     add_library(goblocks_editor STATIC
         editor/editor.cpp editor/actions.cpp editor/toolbar.cpp editor/style.cpp editor/icons.cpp
-        editor/explorer.cpp editor/properties.cpp editor/toolbox.cpp editor/output.cpp editor/viewport.cpp
+        editor/explorer.cpp editor/properties.cpp editor/toolbox.cpp editor/output.cpp editor/profiler.cpp editor/viewport.cpp
         editor/transform_tools.cpp editor/tools/overlay_imgui.cpp
         editor/self_test.cpp editor/files.cpp editor/modeling.cpp editor/play.cpp editor/plugins.cpp editor/plugin_input.cpp)
-    target_link_libraries(goblocks_editor PUBLIC goblocks_core goblocks_history goblocks_formats goblocks_modeling goblocks_plugins goblocks_plugins_luau goblocks_renderer goblocks_tools goblocks_script imgui nanosvg Luau.VM Luau.Compiler goblocks_physics)
+    target_link_libraries(goblocks_editor PUBLIC goblocks_core goblocks_profile goblocks_history goblocks_formats goblocks_modeling goblocks_plugins goblocks_plugins_luau goblocks_renderer goblocks_tools goblocks_script imgui nanosvg Luau.VM Luau.Compiler goblocks_physics)
     target_compile_definitions(goblocks_editor PRIVATE
         GOBLOCKS_VERSION="${PROJECT_VERSION}" GOBLOCKS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
     if(NOT MSVC)
@@ -307,6 +318,10 @@ if(GOBLOCKS_BUILD_TESTS)
     target_link_libraries(test_history PRIVATE goblocks_history)
     goblocks_warnings(test_history)
     add_test(NAME history COMMAND test_history)
+    add_executable(test_profile tests/test_profile.cpp)
+    target_link_libraries(test_profile PRIVATE goblocks_profile)
+    goblocks_warnings(test_profile)
+    add_test(NAME profile COMMAND test_profile)
     add_executable(test_plugins tests/test_plugins.cpp)
     target_link_libraries(test_plugins PRIVATE goblocks_plugins)
     goblocks_warnings(test_plugins)

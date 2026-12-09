@@ -90,6 +90,7 @@ private:
     void draw_properties();
     void draw_toolbox();
     void draw_output();
+    void draw_profiler();  // profiler.cpp
     void draw_viewport();
     void viewport_input(float width, float height, float origin_x, float origin_y);
     // Runs the Move, Scale and Rotate tools for this frame (transform_tools.cpp).
@@ -214,7 +215,9 @@ private:
 
     // Panel visibility.
     bool show_explorer_ = true, show_properties_ = true, show_toolbox_ = true,
-         show_output_ = true, show_demo_ = false, show_about_ = false;
+         show_output_ = true, show_profiler_ = false, show_demo_ = false, show_about_ = false;
+    // The frame the Profiler panel inspects, by index; -1 follows the newest.
+    long long profiler_frame_ = -1;
     int ribbon_tab_ = 0;
     Tool tool_ = Tool::Select;
     bool snap_move_ = true, snap_rotate_ = true;

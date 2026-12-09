@@ -14,6 +14,7 @@ inline constexpr const char* kExplorer = "Explorer";
 inline constexpr const char* kProperties = "Properties";
 inline constexpr const char* kToolbox = "Toolbox";
 inline constexpr const char* kOutput = "Output";
+inline constexpr const char* kProfiler = "Profiler";
 inline constexpr const char* kViewport = "Place1";
 
 // Palette: deep slate panels with a teal accent (original to GoBlocks).
