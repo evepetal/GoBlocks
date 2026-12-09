@@ -17,6 +17,8 @@ layers, and each layer only uses the layers below it:
   │
  editor              the window: panels, ribbon, Move/Scale/Rotate tools, 3D view
   │
+  ├── engine/input       UserInputService and ContextActionService in Play
+  │        │  uses script
   ├── engine/plugins     Studio plugins: plugin global, toolbars, Selection, ChangeHistoryService
   │        │  uses history and script
   ├── engine/script      Luau: sandboxed VM, task scheduler, instance API, data types
@@ -579,13 +581,14 @@ Jolt is linked privately; no header outside this folder includes it.
 | `toolbar.cpp` | Menu bar, ribbon tabs and buttons, command bar (runs Luau on the open place, or on the world shown during Play), status bar. |
 | `explorer.cpp` | Explorer panel: the instance tree, search, Shift-click ranges, drag the selection to reparent, open to a selected row. |
 | `properties.cpp` | Properties panel: one widget per value type, grouped by category. With several objects selected, the shared properties, edited on all at once. |
+| `avatar.cpp` | Avatar Settings window: the place's player character (`StarterPlayer.CharacterRig`: Blocky, Jointed or Custom) and the custom rig, a Model named StarterCharacter in StarterPlayer. |
 | `toolbox.cpp` | Toolbox panel: parts, materials and My Models (saved `.gbm` files); local only, no online store. |
 | `output.cpp` | Output panel: the log with filters. |
 | `profiler.cpp` | Profiler panel (View > Profiler, Ctrl+Alt+F6): a frame-time graph of recent frames (click a bar to inspect it), a timeline of that frame's zones, and per-zone totals. Data comes from `engine/profile`. |
 | `play.cpp` | Play, Pause and Stop (also F5 and Shift+F5). Play copies the place with `Instance::clone` (references inside it move to the copies) into the server world, which runs `engine/physics` and the server's scripts; `engine/replication` makes the client world from it, which runs the LocalScripts and is shown as `game_` (the "Current: Client/Server" button switches; note 0010). Stop throws both worlds away, so nothing done while playing reaches the place being edited. Undo and redo are off while playing; Save writes the edit place, and opening or starting a place stops play. |
 | `viewport.cpp` | The Viewport panel: shows the renderer's texture, turns mouse and keys into camera moves, clicks into selection, and records the 3D pass each frame. |
 | `transform_tools.cpp` | Connects `editor/tools` to the editor: fills a `ToolFrame` from Dear ImGui input, applies a requested selection, draws the overlay. Called first in `viewport_input`, so a tool that takes the mouse blocks camera drags and clicks. |
-| `script_editor.cpp`, `code_view.cpp` | Script tabs: double-click a script in the Explorer to edit its Source in a tab beside the 3D view, with line numbers, colours, error underlines and completions (`engine/codeedit` does the text work; note 0015). Typing writes Source at once, so Save and Play see it; everything typed while a tab has the keyboard is one undo step. Read-only during Play. |
+| `script_editor.cpp`, `code_view.cpp` | Script tabs: double-click a script in the Explorer to edit its Source in a tab beside the 3D view, with line numbers, colours, error underlines and completions (`engine/codeedit` does the text work; note 0017). Typing writes Source at once, so Save and Play see it; everything typed while a tab has the keyboard is one undo step. Read-only during Play. |
 | `self_test.cpp` | `goblocks --editor-test`: opens the real editor offscreen, draws frames, runs the main actions and checks every panel drew. CTest runs it as `editor_headless`; CI runs it on software Vulkan (lavapipe) and fails if it cannot start. |
 | `style.hpp/.cpp` | Colours, theme and shared UI helpers. Change the look here. |
 | `icons.hpp/.cpp` | Loads `icons.map`, rasterises Lucide SVGs with NanoSVG and uploads them as GPU textures. |
@@ -600,7 +603,7 @@ actions to change it.
 
 ## The transform tools (`editor/tools`)
 
-The Select, Move, Scale and Rotate tools, built as plain C++ so tests can
+The Select, Move, Scale, Rotate and Transform tools (Transform shows the Move arrows and the Rotate rings together, and follows the Move/Rotate axis rule below), built as plain C++ so tests can
 drive them with a scripted pointer (`tests/test_tools.cpp`).
 
 | File | Job |
@@ -688,6 +691,16 @@ current CFrames (linear blend skinning with the parts as bones), and
 moves to the GPU and bends the skins there (`docs/design/0007-skinned-mesh-rendering.md`).
 Files do not store skins yet. Design: `docs/design/0005-rig-presets.md`.
 
+The default character in Play lives here too. When Play starts, the editor
+calls `spawn_character` for the joined player (in the server world, before
+the client world is copied from it). Each step, before physics runs,
+`step_humanoids` sets every character's root part velocity from its
+Humanoid (`MoveDirection`, `WalkSpeed`, `Jump`) and keeps it upright; physics
+does the colliding. The camera maths is `FollowCamera`; the viewport applies
+it when `Camera.CameraType` is Custom with a Humanoid subject, and turns
+WASD and Space into the Humanoid's `MoveDirection` and `Jump`. Design:
+`docs/design/0015-default-character.md`.
+
 ## The on-screen interface (`engine/gui`)
 
 `build_gui(root, screen_size)` lays out every enabled `ScreenGui` under a
@@ -712,6 +725,19 @@ by the shader from a radius and band width on each quad. While playing,
 mouse wheel scrolls ScrollingFrames (`scroll_at`). Button and text input
 come next. Design: `docs/design/0009-gui-objects.md`, layouts
 `docs/design/0014-gui-layouts.md`.
+
+## Player input (`engine/input`)
+
+While playing, the editor (`editor/play_input.cpp`) turns the keys and
+mouse over the 3D view, and SDL gamepads, into `Enum.KeyCode` and
+`Enum.UserInputType` numbers and reports them to the client world's
+`InputHost`. The host keeps what is held, updates one reused `InputObject`
+per key, button or stick, calls the ContextActionService actions bound to
+that input (highest priority first, until one does not pass), then fires
+UserInputService's InputBegan, InputChanged or InputEnded. The server
+world has a host too, never fed, so its scripts can call the methods.
+Keys reach scripts only while the 3D view has focus and no text field is
+being typed in. Design: `docs/design/0016-player-input.md`.
 
 ## Where to make common changes
 

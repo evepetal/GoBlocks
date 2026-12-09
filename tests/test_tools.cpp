@@ -133,6 +133,14 @@ int main() {
         CHECK(rings[1].screen.size() > 8);
         CHECK(hit_test(rings, rings[1].screen[5]) == (Handle{HandleKind::Rotate, 1, 1}));
 
+        // The Transform tool shows the rings and the arrows together, and
+        // each is picked as what it is.
+        const auto both = layout_handles(HandleKind::Transform, box, view);
+        CHECK(both.size() == 9);
+        CHECK(hit_test(both, move[0].screen[1]) == (Handle{HandleKind::Move, 0, 1}));
+        CHECK(hit_test(both, rings[1].screen[5]) == (Handle{HandleKind::Rotate, 1, 1}));
+        CHECK(layout_handles(HandleKind::Transform, box, ViewInfo{}).empty());  // no camera, nothing
+
         const auto balls = layout_handles(HandleKind::Scale, box, view);
         CHECK(hit_test(balls, balls[2].screen[1]) == (Handle{HandleKind::Scale, 1, 1}));
 
@@ -334,6 +342,24 @@ int main() {
         CHECK(near(to_vec(part_cframe(*part).pos), Vec3{6, 1, 0}));
         CHECK(history.undo());
         CHECK(near(to_vec(part_cframe(*part).pos), Vec3{0, 1, 0}));
+    }
+    {
+        // The Transform tool drags with the Move arrows and the Rotate rings.
+        const auto arrows = layout_handles(HandleKind::Move, box, view);
+        const Vec2 grip = arrows[0].screen[1];
+        frame(HandleKind::Transform, grip, true, true, false);
+        CHECK(tools.dragging());
+        frame(HandleKind::Transform, screen_of(view, arrows[0].tip + X * 2), false, true, false);
+        frame(HandleKind::Transform, screen_of(view, arrows[0].tip + X * 2), false, false, true);
+        CHECK(history.undo_steps().size() == 1 && history.undo_steps().back().name == "Move");
+        CHECK(near(to_vec(part_cframe(*part).pos), Vec3{2, 1, 0}));
+        CHECK(history.undo());
+
+        const auto rings = layout_handles(HandleKind::Rotate, box, view);
+        frame(HandleKind::Transform, rings[1].screen[5], true, true, false);
+        CHECK(tools.dragging() && tools.hovered() == (Handle{HandleKind::Rotate, 1, 1}));
+        frame(HandleKind::Transform, rings[1].screen[5], false, true, false, true);  // Escape
+        CHECK(!tools.dragging() && history.undo_steps().empty());
     }
     {
         // Escape mid-drag puts the part back and leaves no step.

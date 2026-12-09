@@ -1,5 +1,5 @@
 // Script tabs: each open Script, LocalScript or ModuleScript gets a tab
-// beside the 3D view, where its Source is edited (design note 0015).
+// beside the 3D view, where its Source is edited (design note 0017).
 //
 // The tab writes Source back to the instance as you type, so saving, Play
 // and the Properties panel always see the current text. Everything typed
