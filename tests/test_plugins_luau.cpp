@@ -85,7 +85,19 @@ button.Click:Connect(function() print("clicked " .. button.Name) end)
 action.Triggered:Connect(function() print("action triggered") end)
 plugin.Unloading:Connect(function() print("unloading toolbar plugin") end)
 plugin.Deactivation:Connect(function() print("deactivated") end)
-assert(not pcall(function() plugin:GetMouse() end))
+local mouse = plugin:GetMouse()
+assert(mouse == plugin:GetMouse() and mouse:IsA("Mouse") and mouse.ClassName == "PluginMouse")
+mouse.Icon = "rbxasset://textures/ArrowCursor.png"
+mouse.TargetFilter = workspace
+assert(mouse.TargetFilter == workspace)
+mouse.TargetFilter = nil
+mouse.Button1Down:Connect(function()
+    local target = mouse.Target
+    print(string.format("down at %d,%d on %s hit y=%g surface %s ray z=%g", mouse.X, mouse.Y,
+        target and target.Name or "nothing", mouse.Hit.Position.Y, mouse.TargetSurface.Name, mouse.UnitRay.Direction.Z))
+end)
+mouse.KeyDown:Connect(function(key) print("key " .. key) end)
+assert(not pcall(function() mouse.X = 1 end))
 assert(game:IsA("DataModel"))
 print("toolbar plugin ran " .. runs)
 )");
@@ -143,6 +155,30 @@ print("waited in edit mode")
         CHECK(!tb->plugin->actions().at(0)->enabled());
 
         CHECK(log.has("services ok"));
+
+        // The viewport's mouse reaches the plugin once it activates.
+        {
+            auto part = Instance::create("Part", Access::Engine);
+            part->set("Name", std::string("Floor"), Access::Engine);
+            history.set_enabled(false);  // keep the undo checks below about "Paint"
+            part->set_parent(game->find_first_child("Workspace"));
+            history.set_enabled(true);
+            MouseState ms;
+            ms.x = 12;
+            ms.y = 34;
+            ms.hit.pos = Vector3{0, 5, 0};
+            ms.target = part;
+            ms.ray_direction = Vector3{0, 0, -1};
+            host.mouse_event(MouseEvent::Button1Down, ms);
+            CHECK(!log.has("down at"));  // not active yet
+            tb->plugin->activate(true);
+            CHECK(host.mouse_event(MouseEvent::Button1Down, ms));
+            CHECK(log.has("down at 12,34 on Floor hit y=5 surface Top ray z=-1"));
+            host.key_event(true, "q");
+            CHECK(log.has("key q"));
+            CHECK(host.active_mouse()->icon() == "rbxasset://textures/ArrowCursor.png");
+            host.deactivate_active();
+        }
         CHECK(log.has("finished Paint true"));
         CHECK(history.can_undo() == std::optional<std::string>("Paint"));
         // The services are in the place but never saved and not undoable.

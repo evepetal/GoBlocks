@@ -261,14 +261,42 @@ void PluginHost::set_active(Plugin* plugin, bool /*exclusive_mouse*/) {
     Plugin* previous = active_;
     active_ = plugin;
     // The previous plugin hears about it after the switch, so if its
-    // handler asks IsActivated() it already gets false.
+    // handler asks IsActivated() it already gets false. The editor hears
+    // last, once the plugins agree on who is active.
     if (previous) previous->deactivation().fire();
+    active_changed_.fire(active_);
 }
 
 void PluginHost::clear_active(Plugin* plugin) {
     if (active_ != plugin) return;
     active_ = nullptr;
     plugin->deactivation().fire();
+    active_changed_.fire(nullptr);
+}
+
+void PluginHost::deactivate_active() {
+    if (active_) clear_active(active_);
+}
+
+PluginMouse* PluginHost::active_mouse() const { return active_ ? &active_->mouse() : nullptr; }
+
+bool PluginHost::mouse_event(MouseEvent event, const MouseState& state) {
+    Plugin* p = active_;
+    if (!p) return false;
+    // Read before delivering: a handler may deactivate the plugin (a tool
+    // that finishes on click), and the click it finished with was still
+    // the plugin's.
+    const bool exclusive = p->exclusive_mouse();
+    p->mouse().deliver(event, state);
+    return exclusive;
+}
+
+bool PluginHost::key_event(bool down, const std::string& key) {
+    Plugin* p = active_;
+    if (!p) return false;
+    const bool exclusive = p->exclusive_mouse();
+    p->mouse().deliver_key(down, key);
+    return exclusive;
 }
 
 // The disabled list is a JSON array of plugin ids in <state>/plugins.json,
@@ -293,15 +321,17 @@ void PluginHost::load_disabled() {
     }
 }
 
-void PluginHost::save_disabled() const {
+void PluginHost::save_disabled() {
     if (state_dir_.empty()) return;
     SettingArray ids(disabled_.begin(), disabled_.end());
     SettingTable t;
     t["disabled"] = SettingValue(std::move(ids));
-    std::error_code ec;
-    fs::create_directories(state_dir_, ec);
-    std::ofstream out(state_dir_ / "plugins.json", std::ios::binary | std::ios::trunc);
-    out << to_json(SettingValue(std::move(t))) << '\n';
+    try {
+        write_json_file(state_dir_ / "plugins.json", SettingValue(std::move(t)));
+    } catch (const std::exception& e) {
+        // The choice still holds for this session; say why it won't stick.
+        output_.fire(std::string("Could not save the disabled plugins list: ") + e.what(), MessageKind::Warning);
+    }
 }
 
 }  // namespace goblocks

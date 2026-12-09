@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "change_history.hpp"
+#include "plugin_mouse.hpp"
 #include "engine/core/signal.hpp"
 #include "settings.hpp"
 
@@ -162,6 +163,9 @@ public:
     // and connections still exist, so it can tidy up.
     Signal<>& unloading() { return unloading_; }
 
+    // GetMouse. Events reach it only while this plugin is active.
+    PluginMouse& mouse() { return mouse_; }
+
     // ChangeHistoryService for this plugin's calls (recordings belong to it).
     ChangeHistoryService& change_history() { return change_history_; }
 
@@ -178,6 +182,7 @@ private:
     std::vector<std::unique_ptr<PluginToolbar>> toolbars_;
     std::vector<std::unique_ptr<PluginAction>> actions_;
     bool exclusive_mouse_ = false;
+    PluginMouse mouse_;
     Signal<> deactivation_, unloading_;
 };
 

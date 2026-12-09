@@ -113,6 +113,29 @@ public:
     // The active plugin (plugin:Activate), or null.
     Plugin* active_plugin() const { return active_; }
 
+    // ---- Tool activation ----
+    // An active plugin is a tool, like the editor's own Select or Move: at
+    // most one tool is in use. When a plugin activates, active_changed fires
+    // and the editor drops its own tool; when the user picks an editor
+    // tool, the editor calls deactivate_active(), and the plugin gets its
+    // Deactivation event.
+    Signal<Plugin*>& active_changed() { return active_changed_; }
+    void deactivate_active();
+
+    // ---- Mouse input from the viewport ----
+    // Delivers a viewport mouse event to the active plugin's PluginMouse.
+    // Returns true when the plugin took the mouse exclusively
+    // (Activate(true)), in which case the editor's own tools ignore the
+    // event; with Activate(false) both the plugin and the editor see it.
+    // Returns false when no plugin is active.
+    bool mouse_event(MouseEvent event, const MouseState& state);
+    // Key presses while the viewport has focus, for the deprecated
+    // KeyDown/KeyUp events. Same return rule as mouse_event.
+    bool key_event(bool down, const std::string& key);
+    // The active plugin's mouse, so the viewport can read TargetFilter
+    // before picking and Icon to choose the cursor. Null if none is active.
+    PluginMouse* active_mouse() const;
+
     // Something the shell draws changed: a plugin loaded or unloaded, or a
     // toolbar, button or action was added or changed. The shell can redraw
     // every frame anyway; this is for anything that caches.
@@ -135,7 +158,7 @@ private:
     std::shared_ptr<Instance> read_plugin(const std::filesystem::path& p) const;
     std::filesystem::path settings_file(const std::string& id) const;
     void load_disabled();
-    void save_disabled() const;
+    void save_disabled();
     void say(const std::string& text, MessageKind kind) { output_.fire(text, kind); }
 
     std::filesystem::path plugins_dir_, state_dir_;
@@ -148,6 +171,7 @@ private:
     std::vector<std::string> disabled_;
     Plugin* active_ = nullptr;
     Signal<> ui_changed_;
+    Signal<Plugin*> active_changed_;
     Signal<const std::string&, MessageKind> output_;
 };
 

@@ -12,6 +12,7 @@
 #include "engine/plugins/plugin_host.hpp"
 #include "engine/script/luau_util.hpp"
 #include "engine/script/signals.hpp"
+#include "engine/script/types/types.hpp"
 #include "engine/script/script_vm.hpp"
 
 namespace goblocks {
@@ -26,6 +27,7 @@ enum : int {
     kTagPluginToolbar,
     kTagPluginToolbarButton,
     kTagPluginAction,
+    kTagPluginMouse,
 };
 
 // Registry key of the table that makes one C++ object always the same Luau
@@ -62,6 +64,7 @@ PluginToolbar& check_toolbar(lua_State* L, int idx) {
 PluginToolbarButton& check_button(lua_State* L, int idx) {
     return check<PluginToolbarButton>(L, idx, kTagPluginToolbarButton, "PluginToolbarButton");
 }
+PluginMouse& check_mouse(lua_State* L, int idx) { return check<PluginMouse>(L, idx, kTagPluginMouse, "PluginMouse"); }
 PluginAction& check_action(lua_State* L, int idx) { return check<PluginAction>(L, idx, kTagPluginAction, "PluginAction"); }
 
 void push_string(lua_State* L, std::string_view s) { lua_pushlstring(L, s.data(), s.size()); }
@@ -232,7 +235,10 @@ int plugin_get_full_name(lua_State* L) {
     push_string(L, check_plugin(L, 1).id());
     return 1;
 }
-int plugin_get_mouse(lua_State* L) { not_supported(L, "Plugin:GetMouse"); }
+int plugin_get_mouse(lua_State* L) {
+    push_object(L, &check_plugin(L, 1).mouse(), kTagPluginMouse);
+    return 1;
+}
 int plugin_create_dock_widget(lua_State* L) { not_supported(L, "Plugin:CreateDockWidgetPluginGui"); }
 int plugin_create_menu(lua_State* L) { not_supported(L, "Plugin:CreatePluginMenu"); }
 
@@ -394,6 +400,68 @@ int action_tostring(lua_State* L) {
     return 1;
 }
 
+// ---------------------------------------------------------------- PluginMouse
+
+int mouse_is_a(lua_State* L) {
+    check_mouse(L, 1);
+    std::string_view want = check_sv(L, 2);
+    lua_pushboolean(L, want == "PluginMouse" || want == "Mouse" || want == "Instance");
+    return 1;
+}
+const luaL_Reg kMouseMethods[] = {{"IsA", mouse_is_a}, {nullptr, nullptr}};
+
+int mouse_index(lua_State* L) {
+    PluginMouse& m = check_mouse(L, 1);
+    std::string_view key = check_sv(L, 2);
+    const MouseState& st = m.state();
+    // Lower-case hit and target are the deprecated spellings old plugins use.
+    if (key == "Hit" || key == "hit") push_cframe(L, st.hit);
+    else if (key == "Target" || key == "target") push_instance(L, st.target.lock().get());
+    else if (key == "X") lua_pushnumber(L, st.x);
+    else if (key == "Y") lua_pushnumber(L, st.y);
+    else if (key == "ViewSizeX") lua_pushnumber(L, st.view_size_x);
+    else if (key == "ViewSizeY") lua_pushnumber(L, st.view_size_y);
+    else if (key == "UnitRay") push_udata(L, kTagRay, Ray{st.ray_origin, st.ray_direction});
+    else if (key == "Origin") push_cframe(L, st.origin);
+    else if (key == "TargetSurface") push_enum_item(L, "NormalId", st.target_surface);
+    else if (key == "TargetFilter") push_instance(L, m.target_filter().get());
+    else if (key == "Icon") push_string(L, m.icon());
+    else if (key == "Name") lua_pushstring(L, "PluginMouse");
+    else if (key == "ClassName") lua_pushstring(L, "PluginMouse");
+    // No keep-alive: the mouse belongs to the Plugin, which outlives its VM.
+    else if (key == "Button1Down") push_signal(L, "Button1Down", m.button1_down(), nullptr);
+    else if (key == "Button1Up") push_signal(L, "Button1Up", m.button1_up(), nullptr);
+    else if (key == "Button2Down") push_signal(L, "Button2Down", m.button2_down(), nullptr);
+    else if (key == "Button2Up") push_signal(L, "Button2Up", m.button2_up(), nullptr);
+    else if (key == "Move") push_signal(L, "Move", m.move(), nullptr);
+    else if (key == "WheelForward") push_signal(L, "WheelForward", m.wheel_forward(), nullptr);
+    else if (key == "WheelBackward") push_signal(L, "WheelBackward", m.wheel_backward(), nullptr);
+    else if (key == "Idle") push_signal(L, "Idle", m.idle(), nullptr);
+    else if (key == "KeyDown" || key == "keyDown") push_signal(L, "KeyDown", m.key_down(), nullptr);
+    else if (key == "KeyUp") push_signal(L, "KeyUp", m.key_up(), nullptr);
+    else if (key == "DragEnter") not_supported(L, "PluginMouse.DragEnter");
+    else if (!push_method(L, 1, key)) member_error(L, key, "PluginMouse");
+    return 1;
+}
+int mouse_newindex(lua_State* L) {
+    PluginMouse& m = check_mouse(L, 1);
+    std::string_view key = check_sv(L, 2);
+    if (key == "TargetFilter") {
+        Instance* f = lua_isnil(L, 3) ? nullptr : &check_instance(L, 3);
+        m.set_target_filter(f ? f->shared_from_this() : nullptr);
+    } else if (key == "Icon") {
+        m.set_icon(std::string(check_sv(L, 3)));
+    } else {
+        luaL_error(L, "%s cannot be assigned to", luaL_checkstring(L, 2));
+    }
+    return 0;
+}
+int mouse_tostring(lua_State* L) {
+    check_mouse(L, 1);
+    lua_pushstring(L, "PluginMouse");
+    return 1;
+}
+
 }  // namespace
 
 void install_plugin_api(ScriptVM& vm, Plugin& plugin) {
@@ -412,6 +480,9 @@ void install_plugin_api(ScriptVM& vm, Plugin& plugin) {
     define_type(L, kTagPluginToolbar, "Instance", toolbar_meta, kToolbarMethods);
     define_type(L, kTagPluginToolbarButton, "Instance", button_meta, kButtonMethods);
     define_type(L, kTagPluginAction, "Instance", action_meta, kActionMethods);
+    static const luaL_Reg mouse_meta[] = {
+        {"__index", mouse_index}, {"__newindex", mouse_newindex}, {"__tostring", mouse_tostring}, {nullptr, nullptr}};
+    define_type(L, kTagPluginMouse, "Instance", mouse_meta, kMouseMethods);
 
     lua_newtable(L);
     lua_setfield(L, LUA_REGISTRYINDEX, kObjectCache);

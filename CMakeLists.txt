@@ -151,7 +151,8 @@ add_library(goblocks_plugins STATIC
     engine/plugins/change_history.cpp
     engine/plugins/settings.cpp
     engine/plugins/plugin.cpp
-    engine/plugins/plugin_host.cpp)
+    engine/plugins/plugin_host.cpp
+    engine/plugins/plugin_mouse.cpp)
 target_link_libraries(goblocks_plugins PUBLIC goblocks_history)
 if(MSVC)
     target_compile_options(goblocks_plugins PRIVATE /W4)

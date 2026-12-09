@@ -4,9 +4,10 @@
 // keeps them as JSON too. Each plugin gets its own file so one broken file
 // never loses another plugin's settings.
 //
-// The JSON reader and writer are hand-written and small on purpose: they
-// only ever see files GoBlocks wrote, and avoiding a JSON library keeps the
-// engine free of third-party code.
+// The JSON reader and writer are hand-written and small on purpose: the
+// files are tiny, and avoiding a JSON library keeps the engine free of
+// third-party code. The reader still treats every file as untrusted, since
+// people can and do edit these by hand.
 #pragma once
 
 #include <filesystem>
@@ -48,6 +49,10 @@ struct SettingValue {
 std::string to_json(const SettingValue& v);
 // Parses JSON. Throws std::runtime_error with a position on bad input.
 SettingValue from_json(std::string_view text);
+
+// Writes `value` as JSON to `file` through a temporary file and a rename,
+// so the old file survives a crash mid-write. Throws std::runtime_error.
+void write_json_file(const std::filesystem::path& file, const SettingValue& value);
 
 // One plugin's settings, loaded from and saved to one file. Saving happens
 // on every set(): settings change rarely (a toggle, a remembered size) and

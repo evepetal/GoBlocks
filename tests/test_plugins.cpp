@@ -158,6 +158,9 @@ static void test_settings_json() {
     CHECK(from_json(" { \"a\" : [ ] , \"b\" : {} } ") ==
           SettingValue(SettingTable{{"a", SettingValue(SettingArray{})}, {"b", SettingValue(SettingTable{})}}));
     CHECK(from_json("\"\\u00e9\\ud83d\\ude00\"") == SettingValue("\xC3\xA9\xF0\x9F\x98\x80"));
+    // A lone surrogate becomes U+FFFD instead of invalid UTF-8.
+    CHECK(from_json("\"\\ud800\"") == SettingValue("\xEF\xBF\xBD"));
+    CHECK(from_json("\"\\udc00x\"") == SettingValue("\xEF\xBF\xBDx"));
 
     for (const char* bad : {"", "{", "[1,]", "{\"a\" 1}", "tru", "\"open", "1 2", "{1:2}"}) {
         bool threw = false;
@@ -291,6 +294,38 @@ static void test_host() {
     CHECK(!a->plugin->is_activated() && a_deactivated == 1);
     c->plugin->deactivate();
     CHECK(!host.active_plugin());
+
+    // Tool activation: the editor hears who is active, and mouse events
+    // reach only the active plugin, taken exclusively with Activate(true).
+    std::vector<Plugin*> active_log;
+    Connection active_conn = host.active_changed().connect([&](Plugin* p) { active_log.push_back(p); });
+    int a_moves = 0, c_moves = 0, a_clicks = 0;
+    a->plugin->mouse().move().connect([&] { ++a_moves; });
+    c->plugin->mouse().move().connect([&] { ++c_moves; });
+    a->plugin->mouse().button1_down().connect([&] {
+        ++a_clicks;
+        CHECK(a->plugin->mouse().state().x == 40);  // state is stored before the event fires
+    });
+    MouseState ms;
+    ms.x = 40;
+    CHECK(!host.mouse_event(MouseEvent::Move, ms));  // nobody active
+    CHECK(!host.active_mouse());
+    a->plugin->activate(true);
+    CHECK((active_log == std::vector<Plugin*>{a->plugin.get()}));
+    CHECK(host.active_mouse() == &a->plugin->mouse());
+    CHECK(host.mouse_event(MouseEvent::Move, ms));  // exclusive: the editor ignores it
+    CHECK(host.mouse_event(MouseEvent::Button1Down, ms));
+    CHECK(a_moves == 1 && c_moves == 0 && a_clicks == 1);
+    c->plugin->activate(false);
+    CHECK(!host.mouse_event(MouseEvent::Move, ms));  // shared with the editor's tools
+    CHECK(a_moves == 1 && c_moves == 1);
+    std::vector<std::string> keys;
+    c->plugin->mouse().key_down().connect([&](const std::string& k) { keys.push_back(k); });
+    CHECK(!host.key_event(true, "e") && keys == std::vector<std::string>{"e"});
+    // The user picks an editor tool: the plugin is deactivated.
+    host.deactivate_active();
+    CHECK(!host.active_plugin() && active_log.back() == nullptr);
+    active_conn.disconnect();
 
     // Settings survive a reload.
     a->plugin->set_setting("size", SettingValue(12));

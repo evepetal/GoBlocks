@@ -2,11 +2,10 @@
 #include "luau_runner.hpp"
 
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 #include "plugin_api.hpp"
-
-#include <string>
 
 namespace goblocks {
 
@@ -73,6 +72,9 @@ void LuauPluginRunner::step(double now) {
     std::vector<script::ScriptVM*> vms;
     for (auto& [p, vm] : vms_) vms.push_back(vm.get());
     for (script::ScriptVM* vm : vms) {
+        // Comparing addresses is safe: a VM freed during this loop cannot
+        // have its address reused by a new one, because plugins only start
+        // from PluginHost calls the editor makes outside step().
         bool alive = false;
         for (auto& [p, v] : vms_) alive |= v.get() == vm;
         if (alive) vm->step(now);

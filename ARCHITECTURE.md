@@ -330,7 +330,17 @@ plugin store, no installing by id and no auto-update: GoBlocks is offline.
   plugin actions are listed the same way and run with `trigger()`.
   `ui_changed()` fires when any of that changes.
 - **Activate** is host-wide: one plugin is active at a time, and the one it
-  replaces gets `Deactivation`.
+  replaces gets `Deactivation`. An active plugin counts as a tool:
+  `active_changed()` tells the editor to drop its own tool, and the editor
+  calls `deactivate_active()` when the user picks one of its tools.
+- **PluginMouse** (`plugin_mouse.*`) does no picking. The viewport works out
+  the pointer, the ray and the part hit (skipping the active mouse's
+  `target_filter()`), fills a `MouseState`, and calls
+  `PluginHost::mouse_event`, which updates the active plugin's mouse and
+  fires the event. It returns true when the plugin took the mouse
+  exclusively (`Activate(true)`), and then the editor's tools ignore the
+  event. The editor sends `Idle` once a frame when the pointer did not
+  move.
 - **Settings** (`settings.*`) are JSON-shaped values in
   `<state>/settings/<plugin id>.json`, written through a temporary file on
   every SetSetting. The JSON reader and writer are a few hundred lines of
@@ -376,8 +386,11 @@ tests without Luau.
   The runner creates both services in the DataModel up front, with history
   off and Archivable off, so GetService never makes an undoable insert and
   place files never store them.
-- **Not yet**: dock widgets (M6), plugin menus, `GetMouse` and drag. They
-  raise "not supported by GoBlocks yet".
+- `GetMouse` returns the PluginMouse userdata: Hit, Target, X, Y,
+  ViewSize, UnitRay, Origin, TargetSurface, TargetFilter and Icon, and
+  the button, wheel, move, idle and key events.
+- **Not yet**: dock widgets (M6), plugin menus and drag (`StartDrag`,
+  `DragEnter`). They raise "not supported by GoBlocks yet".
 
 ## Physics (`engine/physics`)
 

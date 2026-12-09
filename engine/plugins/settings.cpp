@@ -240,6 +240,9 @@ private:
                         if (lo >= 0xDC00 && lo < 0xE000) cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
                         else fail("bad surrogate pair");
                     }
+                    // A lone surrogate is not a character; writing it out
+                    // would make invalid UTF-8. Use the replacement mark.
+                    if (cp >= 0xD800 && cp < 0xE000) cp = 0xFFFD;
                     append_utf8(out, cp);
                     break;
                 }
@@ -310,21 +313,24 @@ void PluginSettings::set(std::string_view key, SettingValue value) {
     save();
 }
 
-void PluginSettings::save() const {
-    if (file_.empty()) return;
+void write_json_file(const std::filesystem::path& file, const SettingValue& value) {
     std::error_code ec;
-    std::filesystem::create_directories(file_.parent_path(), ec);
+    std::filesystem::create_directories(file.parent_path(), ec);
     // Write a temporary file and rename it over the old one, so a crash
-    // mid-write leaves the previous settings rather than half a file.
-    auto tmp = file_;
+    // mid-write leaves the previous contents rather than half a file.
+    auto tmp = file;
     tmp += ".tmp";
     {
         std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-        out << to_json(SettingValue(values_)) << '\n';
+        out << to_json(value) << '\n';
         if (!out) throw std::runtime_error("could not write " + tmp.string());
     }
-    std::filesystem::rename(tmp, file_, ec);
-    if (ec) throw std::runtime_error("could not replace " + file_.string() + ": " + ec.message());
+    std::filesystem::rename(tmp, file, ec);
+    if (ec) throw std::runtime_error("could not replace " + file.string() + ": " + ec.message());
+}
+
+void PluginSettings::save() const {
+    if (!file_.empty()) write_json_file(file_, SettingValue(values_));
 }
 
 }  // namespace goblocks
