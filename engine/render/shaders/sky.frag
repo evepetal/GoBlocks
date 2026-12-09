@@ -65,5 +65,5 @@ void main() {
         float glow = pow(max(1.0 - s / max(r, 1e-4), 0.0), 2.0);
         c += to_linear(vec3(1.0, 0.96, 0.86)) * (core * 6.0 + glow * 0.6) * above;
     }
-    out_color = vec4(to_srgb(c * sky.misc.z), 1.0);
+    out_color = vec4(c * sky.misc.z, kSkyDistance);  // linear: post effects turn it to sRGB
 }

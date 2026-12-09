@@ -46,7 +46,7 @@ write a new note and set the old one's status to `Replaced by NNNN`.
 | [0014: GUI layouts and size constraints](0014-gui-layouts.md) | Accepted |
 | [0016: Player input](0016-player-input.md) | Done |
 | [0017: BillboardGui, SurfaceGui and UIGradient](0017-world-gui.md) | Accepted |
-| [0017: Lighting, sky, atmosphere and post effects](0017-lighting-sky-post-effects.md) | Accepted |
+| [0017: Lighting, sky, atmosphere and post effects](0017-lighting-sky-post-effects.md) | Done |
 | [0019: The wider script services](0019-wider-services.md) | Accepted |
 | [0017: Animation playback](0017-animation-playback.md) | Accepted |
 | [0017: Humanoid states, death and respawn](0017-humanoid-states.md) | Accepted |

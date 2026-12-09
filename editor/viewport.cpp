@@ -286,6 +286,7 @@ void Editor::render_viewport(SDL_GPUCommandBuffer* cmd) {
     frame.grid = render::find_grid_plane(*ws);
     frame.show_grid = settings_.boolean("view.grid");
     frame.lighting = render::read_lighting(service("Lighting"));
+    frame.post = render::read_post_effects(service("Lighting"), place_camera(ws));
     // Sun shadows: the parts the sun's view can see may cast, including
     // ones outside the camera's view (a tower behind the camera still
     // shadows the ground in front of it).

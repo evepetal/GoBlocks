@@ -17,7 +17,7 @@ layout(location = 0) out vec4 out_color;
 
 layout(set = 3, binding = 0) uniform Light {
     vec4 sun_direction;    // xyz toward the light (the sun, or the moon at night), w = Lighting.Brightness
-    vec4 light_color;      // that light's colour and strength, linear
+    vec4 light_color;      // that light's colour and strength, linear; w = 1 while drawing see-through parts
     vec4 ambient;          // Lighting.Ambient
     vec4 outdoor_ambient;  // Lighting.OutdoorAmbient
     vec4 shift_top;        // Lighting.ColorShift_Top
@@ -231,5 +231,8 @@ void main() {
 
     float alpha = color.a;
     if (kind == 13) alpha *= 0.35 + 0.5 * pat.y;
-    out_color = vec4(to_srgb(lit), alpha);
+    // Linear colour for the post effects. Solid parts put their distance in
+    // alpha (depth of field and sun rays read it); see-through parts are
+    // blended by their alpha and leave the distance behind them alone.
+    out_color = vec4(lit, light_color.w > 0.5 ? alpha : min(dist, kSkyDistance));
 }

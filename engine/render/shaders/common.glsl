@@ -89,6 +89,11 @@ struct SkyParams {
     vec4 fog_range;  // x = FogStart, y = FogEnd
 };
 
+// The distance the sky writes into the colour image's alpha (the scene
+// image keeps each pixel's distance there for depth of field and sun rays).
+// Under half-float's largest value.
+const float kSkyDistance = 60000.0;
+
 // How far away the sky counts as being, for Lighting's fog: a FogEnd
 // below this greys the sky too, as a small FogEnd does in Studio.
 const float kSkyFogDistance = 5000.0;

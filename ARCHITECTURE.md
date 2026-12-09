@@ -31,7 +31,7 @@ layers, and each layer only uses the layers below it:
   ├── engine/replication Play's client world, kept in step with the server world
   ├── engine/history     undo and redo
   ├── engine/formats     open and save place and model files
-  ├── engine/render      draws the place on the GPU (only renderer.* touches the GPU)
+  ├── engine/render      draws the place on the GPU (only renderer.* and post_effects.* touch the GPU)
   │        │  uses gui (the interface it draws over the 3D view)
   ├── engine/gui         lays out ScreenGuis (frames, scrolling frames) into rectangles
   ├── engine/physics     Jolt physics, only during Play and only on unanchored parts
@@ -686,8 +686,9 @@ drive them with a scripted pointer (`tests/test_tools.cpp`).
 | `materials.hpp/.cpp` | One row per `Enum.Material`: which procedural pattern, its scale, contrast, roughness, highlight and glow. |
 | `camera.hpp/.cpp` | The Studio-style editor camera: WASD/QE, right-drag look, middle-drag pan, wheel zoom to the pointer, F focus, `,` `.` orbit. |
 | `render_math.hpp` | The few vector and matrix helpers the above need. |
-| `renderer.hpp/.cpp` | SDL GPU code: pipelines, the five shape meshes (from `engine/geometry`'s `make_part_mesh` at size 1, scaled per part in the shader), one instanced draw per shape, one instanced draw per union mesh (copies of a union share one mesh, uploaded once and kept while it is used), skinned parts (Jointed bodies) through their own pipelines, one instanced draw per skin, with each frame's bone moves in a storage buffer (design note 0007), transparent parts back to front, the interface (`engine/gui`) last in one instanced draw, a depth-only shadow pass before the main pass, 4x MSAA when available. |
-| `shaders/` | GLSL: `part.*` (patterns, lighting and shadow lookup), `shadow.*` (depth only, for the shadow map), `skinned.vert` and `skinned_shadow.vert` (the same, with each vertex first bent by its bones in `skin.glsl`), `gui.*` (the interface's rectangles, clipped per rectangle), `sky.*` (the sky dome with sun, moon and stars), `grid.*`, and `common.glsl` (noise, the sky model and the air: fog and Atmosphere). Compiled to SPIR-V headers by `cmake/Shaders.cmake`. |
+| `renderer.hpp/.cpp` | SDL GPU code: pipelines, the five shape meshes (from `engine/geometry`'s `make_part_mesh` at size 1, scaled per part in the shader), one instanced draw per shape, one instanced draw per union mesh (copies of a union share one mesh, uploaded once and kept while it is used), skinned parts (Jointed bodies) through their own pipelines, one instanced draw per skin, with each frame's bone moves in a storage buffer (design note 0007), transparent parts back to front into a half-float scene image (distance in alpha), a depth-only shadow pass before the main pass, 4x MSAA when available; then the post effects into the 8-bit picture and the interface (`engine/gui`) over it. |
+| `post_effects.hpp/.cpp` | The post-effect passes (design note 0017): bloom and blur through chains of half-size images, depth of field, sun rays, then ColorCorrection after bloom. Public only because `renderer.hpp` holds it. |
+| `shaders/` | GLSL: `part.*` (patterns, lighting and shadow lookup), `shadow.*` (depth only, for the shadow map), `skinned.vert` and `skinned_shadow.vert` (the same, with each vertex first bent by its bones in `skin.glsl`), `gui.*` (the interface's rectangles, clipped per rectangle), `sky.*` (the sky dome with sun, moon and stars), `post_down.frag`, `post_up.frag`, `sun_rays.frag` and `composite.frag` (the post effects, run by `post_effects.cpp`), `grid.*`, and `common.glsl` (noise, the sky model and the air: fog and Atmosphere). Compiled to SPIR-V headers by `cmake/Shaders.cmake`. |
 
 Conventions: studs, Y up, right-handed; cameras look down their own -Z.
 The camera's depth is reversed (near plane at 1, far plane at 0), which
