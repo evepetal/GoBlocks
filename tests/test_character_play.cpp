@@ -7,6 +7,7 @@
 
 #include "../engine/characters/follow_camera.hpp"
 #include "../engine/characters/humanoid_controller.hpp"
+#include "../engine/characters/humanoid_state.hpp"
 #include "../engine/characters/spawn.hpp"
 #include "../engine/physics/physics_world.hpp"
 #include "check.hpp"
@@ -181,6 +182,37 @@ void test_no_control_when_dead() {
     CHECK_NEAR(w.pos().x, x0, 0.5);
 }
 
+// The controller keeps the Humanoid's state (design note 0017): standing
+// is Running, a jump goes Jumping, Freefall, Landed, then Running again;
+// Physics stops the controller moving it.
+void test_states_in_play() {
+    World w;
+    physics::PhysicsWorld physics(w.workspace);
+    physics.set_running(true);
+    run(w, physics, 1.5);
+    CHECK(get_state(*w.humanoid) == HumanoidState::Running);
+    w.humanoid->set("Jump", true, Access::Engine);
+    step_humanoids(*w.workspace, 1.0 / 60);
+    CHECK(get_state(*w.humanoid) == HumanoidState::Jumping);
+    physics.step(1.0 / 60);
+    std::vector<HumanoidState> seen;
+    for (int i = 0; i < 90; ++i) {
+        step_humanoids(*w.workspace, 1.0 / 60);
+        physics.step(1.0 / 60);
+        HumanoidState s = get_state(*w.humanoid);
+        if (seen.empty() || seen.back() != s) seen.push_back(s);
+    }
+    const std::vector<HumanoidState> want{HumanoidState::Freefall, HumanoidState::Landed, HumanoidState::Running};
+    CHECK(seen == want);
+
+    set_state(*w.humanoid, HumanoidState::Physics);
+    const float x0 = w.pos().x;
+    w.humanoid->set("MoveDirection", Vector3{1, 0, 0}, Access::Engine);
+    run(w, physics, 0.5);
+    CHECK(get_state(*w.humanoid) == HumanoidState::Physics);
+    CHECK_NEAR(w.pos().x, x0, 0.5);
+}
+
 void test_follow_camera() {
     FollowCamera cam;
     const Vector3 focus{10, 5, 10};
@@ -209,6 +241,7 @@ int main() {
     test_walk_and_stop();
     test_jump();
     test_no_control_when_dead();
+    test_states_in_play();
     test_follow_camera();
     if (failures) std::fprintf(stderr, "%d failure(s)\n", failures);
     else std::printf("character_play: all tests passed\n");

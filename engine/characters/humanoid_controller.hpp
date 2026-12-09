@@ -22,9 +22,10 @@ struct HumanoidStatus {
 //     clears Jump;
 //   - when AutoRotate is on, turns to face the way it walks;
 //   - writes Humanoid.FloorMaterial.
-// Does nothing for a Humanoid with no RootPart, one with PlatformStand, Sit
-// or no Health left, or a root part that is Anchored; the returned status
-// still says where it stands.
+// First updates the Humanoid's state (humanoid_state.hpp) from where it
+// stands. Does not move a Humanoid with no RootPart, an Anchored root part,
+// or a state it does not walk in (Dead, Physics, Seated, PlatformStanding,
+// Ragdoll, FallingDown); the returned status still says where it stands.
 HumanoidStatus step_humanoid(Instance& humanoid, Instance& workspace, double dt);
 
 // step_humanoid for every Humanoid in a character Model under `workspace`.

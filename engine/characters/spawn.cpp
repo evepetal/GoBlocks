@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <vector>
 
 #include "../geometry/cframe_math.hpp"
 
@@ -116,6 +117,24 @@ static std::shared_ptr<Instance> place_character(Instance& game, Instance& playe
         if (const Instance* scripts = child_of_class(*starter, "StarterCharacterScripts"))
             for (const auto& child : scripts->children())
                 if (auto copy = child->clone(Access::Script)) copy->set_parent(rig.get());
+
+    // A landing character must not bounce: with the floor's elasticity it
+    // bounced three times after each jump, flickering between Freefall and
+    // Landed. Our fix; parts a custom rig already tuned are left alone.
+    std::vector<Instance*> stack{rig.get()};
+    while (!stack.empty()) {
+        Instance* i = stack.back();
+        stack.pop_back();
+        for (const auto& c : i->children()) stack.push_back(c.get());
+        if (!i->is_a("BasePart")) continue;
+        const Value custom = i->get("CustomPhysicalProperties", Access::Engine);
+        const auto* set = std::get_if<std::optional<PhysicalProperties>>(&custom);
+        if (set && *set) continue;
+        PhysicalProperties no_bounce;  // Plastic's density and friction
+        no_bounce.elasticity = 0;
+        no_bounce.elasticity_weight = 100;
+        i->set("CustomPhysicalProperties", std::optional<PhysicalProperties>(no_bounce), Access::Engine);
+    }
 
     rig->set_parent(workspace);
     player.set("Character", InstanceRef(rig), Access::Engine);

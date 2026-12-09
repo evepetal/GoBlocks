@@ -1,6 +1,6 @@
 # 0017: Humanoid states, death and respawn
 
-- **Status:** Accepted (step 1 of 2: rules, script API, respawn timer; step 2 wires them into Play)
+- **Status:** Done (step 1: rules, script API, respawn timer; step 2: wired into Play)
 - **Module:** `engine/characters` (the rules), `engine/script` (what scripts see), `editor` (Play wiring)
 - **Pull request:** the pull request that claims this plan task
 
@@ -90,3 +90,9 @@ scripts see them.
 - Unverified: when the reference engine fires `Running` (we fire on
   entering Running and whenever the speed changes by more than 0.1).
 - `TakeDamage` ignores ForceField once that class exists; it does not yet.
+- Not done: on respawn the reference engine copies StarterGui into PlayerGui
+  again (ScreenGui.ResetOnSpawn); we keep the first copy.
+- Characters get CustomPhysicalProperties with no elasticity at spawn, so
+  they do not bounce on landing (our fix; a custom rig's own values stay).
+- Studio probe 10 (studio-probes/10-humanoid-states.luau) checks the
+  guesses above.
