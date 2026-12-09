@@ -19,7 +19,7 @@ assemblies move, and anchored parts stay static.
 ## Rules
 
 - Uses `engine/core`, `engine/geometry` (for CFrame maths in
-  `cframe_math.hpp`) and Jolt (`cmake/Jolt.cmake`). Only this folder
+  `engine/geometry/cframe_math.hpp`) and Jolt (`cmake/Jolt.cmake`). Only this folder
   includes Jolt headers.
 - Tests: `tests/test_physics.cpp`.
 - How assemblies, edit and run modes, and bad values work is in

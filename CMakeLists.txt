@@ -82,6 +82,17 @@ add_library(goblocks_script STATIC
     engine/script/types/sequences.cpp
     engine/script/types/random.cpp)
 target_link_libraries(goblocks_script PUBLIC goblocks_core Luau.VM Luau.Compiler)
+# Each engine/script/types/*.cpp names its Luau callbacks after the
+# metamethod they implement (index, tostring, m_lerp…), in an anonymous
+# namespace. That reads well, but two such files in one unity batch would
+# define the same names twice, so these files are always compiled alone.
+set_source_files_properties(
+    engine/script/types/math.cpp engine/script/types/vector3.cpp
+    engine/script/types/vector2.cpp engine/script/types/color3.cpp
+    engine/script/types/cframe.cpp engine/script/types/udim.cpp
+    engine/script/types/brickcolor.cpp engine/script/types/misc.cpp
+    engine/script/types/sequences.cpp engine/script/types/random.cpp
+    PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
 target_compile_definitions(goblocks_script PRIVATE GOBLOCKS_VERSION="${PROJECT_VERSION}")
 if(MSVC)
     target_compile_options(goblocks_script PRIVATE /W4)
