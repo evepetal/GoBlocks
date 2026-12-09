@@ -241,6 +241,13 @@ How it fits together:
   scripts have run, delivers them into the other world's VM with
   `deliver_remote`, with instances swapped for their twins
   (`docs/design/0010-server-and-client-worlds.md`).
+- **RunService.** `run_service.cpp` gives RunService its events and
+  methods. A played frame goes: client `pre_render` (BindToRenderStep
+  functions by priority, then PreRender/RenderStepped), server
+  `pre_simulation` (PreAnimation, PreSimulation, Stepped), physics, server
+  `step` (PostSimulation/Heartbeat, then waiting threads), replication and
+  remotes, then the client's `pre_simulation` and `step`. IsClient and
+  IsServer follow the runner's side; edit mode counts as the server.
 - **Data stores.** `datastore_api.cpp` gives `DataStoreService` and
   `DataStore` their methods. Values go through `pack.hpp` and
   `codec::to_json` into `engine/datastore`'s `LocalStore`: one JSON file
@@ -509,7 +516,7 @@ Jolt is linked privately; no header outside this folder includes it.
 - **Frame order** (`step(dt)`): PreSimulation → apply pending edits →
   fixed 240 Hz steps (at most 8 a frame) → write CFrames and velocities
   back → PostSimulation. PreAnimation runs before and Heartbeat after;
-  the caller (play mode, later) owns those. The write-back covers only
+  the caller (`editor/play.cpp`, through the script runners) owns those. The write-back covers only
   what moves (CFrame, the two velocities, AssemblyCenterOfMass); what a
   rebuild fixes (Mass, AssemblyMass, AssemblyRootPart and the like) is
   written when the body is built, and again if something overwrites it.
@@ -592,7 +599,7 @@ actions to change it.
 
 ## The transform tools (`editor/tools`)
 
-The Select, Move, Scale and Rotate tools, built as plain C++ so tests can
+The Select, Move, Scale, Rotate and Transform tools (Transform shows the Move arrows and the Rotate rings together, and follows the Move/Rotate axis rule below), built as plain C++ so tests can
 drive them with a scripted pointer (`tests/test_tools.cpp`).
 
 | File | Job |
@@ -679,6 +686,16 @@ current CFrames (linear blend skinning with the parts as bones), and
 `bone_moves` gives the per-bone moves it blends. The renderer sends those
 moves to the GPU and bends the skins there (`docs/design/0007-skinned-mesh-rendering.md`).
 Files do not store skins yet. Design: `docs/design/0005-rig-presets.md`.
+
+The default character in Play lives here too. When Play starts, the editor
+calls `spawn_character` for the joined player (in the server world, before
+the client world is copied from it). Each step, before physics runs,
+`step_humanoids` sets every character's root part velocity from its
+Humanoid (`MoveDirection`, `WalkSpeed`, `Jump`) and keeps it upright; physics
+does the colliding. The camera maths is `FollowCamera`; the viewport applies
+it when `Camera.CameraType` is Custom with a Humanoid subject, and turns
+WASD and Space into the Humanoid's `MoveDirection` and `Jump`. Design:
+`docs/design/0015-default-character.md`.
 
 ## The on-screen interface (`engine/gui`)
 

@@ -6,6 +6,8 @@
 
 #include <algorithm>
 
+#include "engine/characters/humanoid_controller.hpp"
+#include "engine/characters/spawn.hpp"
 #include "engine/datastore/local_store.hpp"
 #include "engine/script/remotes.hpp"
 #include "engine/script/sound_api.hpp"
@@ -113,6 +115,14 @@ void Editor::start_play() {
         place_path_.empty() ? std::filesystem::path() : LocalStore::folder_for_place(place_path_),
         LocalStore::Writes::ToOverlay));
     server_scripts_->start();
+    // The player's character joins the server world before the client world
+    // is copied from it. Jointed, the smooth-bending rig, is the default
+    // until the Avatar Settings panel lets the user choose.
+    for (const auto& players : copy->children()) {
+        if (!players->is_a("Players") || players->children().empty()) continue;
+        characters::spawn_character(*copy, *players->children().back(), characters::RigPreset::Jointed);
+    }
+    following_ = false;
 
     // Then the client world: a copy of the server world as it is now, with
     // the joined player as its local player.
@@ -191,12 +201,18 @@ void Editor::step_play(double dt) {
     // server's changes reach the client, whose scripts run last.
     // Remotes are delivered after the sender's scripts have run, so a Fire
     // call is never received in the same step it was made.
+    client_scripts_->pre_render(dt);
+    server_scripts_->pre_simulation(dt);
+    // After the scripts, so a script's Jump or velocity is seen this step.
+    for (const auto& child : server_game_->children())
+        if (child->is_a("Workspace")) characters::step_humanoids(*child, dt);
     physics_->step(dt);
     server_scripts_->step(dt);
     replicator_->flush();
     remote_bus_->deliver_to_client(*replicator_, [this](const replication::RemoteMessage& m) {
         script::deliver_remote(client_scripts_->vm(), to_script(m));
     });
+    client_scripts_->pre_simulation(dt);  // the client has no physics of its own yet
     client_scripts_->step(dt);
     remote_bus_->deliver_to_server(*replicator_, [this](const replication::RemoteMessage& m) {
         script::deliver_remote(server_scripts_->vm(), to_script(m));

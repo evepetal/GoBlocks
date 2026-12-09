@@ -3,6 +3,7 @@
 #include <string>
 
 #include "local_player.hpp"
+#include "run_service.hpp"
 
 namespace goblocks::script {
 namespace {
@@ -73,6 +74,7 @@ bool should_run(const Instance& script, const Instance& game, Side side) {
 
 ScriptRunner::ScriptRunner(std::shared_ptr<Instance> game, OutputSink sink, VMLimits limits, Side side)
     : game_(std::move(game)), side_(side), vm_(game_, std::move(sink), limits) {
+    vm_.set_playing(side);
     watch(*game_);
 }
 
@@ -91,9 +93,14 @@ void ScriptRunner::start() {
     start_queued();
 }
 
+void ScriptRunner::pre_render(double dt) { fire_pre_render(vm_, dt); }
+
+void ScriptRunner::pre_simulation(double dt) { fire_pre_simulation(vm_, now_, dt); }
+
 void ScriptRunner::step(double dt) {
     start_queued();
     now_ += dt;
+    fire_post_simulation(vm_, dt);
     vm_.step(now_);
 }
 

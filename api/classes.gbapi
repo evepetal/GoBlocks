@@ -439,6 +439,9 @@ class Humanoid : Instance
   NameDisplayDistance float = 100
   NameOcclusion Enum.NameOcclusion = OccludeAll
 
+# Frame events and the context scripts run in (engine/script/run_service.cpp).
+class RunService : Instance service nocreate
+
 class Players : Instance service nocreate
   @Data
   LocalPlayer Ref<Player> !ro !nosave
@@ -782,3 +785,7 @@ class UITextSizeConstraint : UIConstraint
   @Behavior
   MinTextSize int = 1
   MaxTextSize int = 100
+
+class UIScale : UIComponent
+  @Behavior
+  Scale float = 1
