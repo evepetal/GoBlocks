@@ -11,6 +11,7 @@
 #include "../engine/physics/limits.hpp"
 #include "../engine/physics/materials.hpp"
 #include "../engine/physics/physics_world.hpp"
+#include "../engine/modeling/solid_modeling.hpp"
 
 using namespace goblocks;
 using physics::PhysicsWorld;
@@ -446,6 +447,73 @@ static void test_sleep_and_wake() {
     CHECK(position(a).y < 0);
 }
 
+// A union's collision follows its CollisionFidelity. The union is a block
+// with a notch cut across its top; a cube dropped over the notch falls into
+// it when the union collides as convex pieces (Default, Precise), and lands
+// on top when it collides as one hull or a box.
+static double drop_into_notch(int fidelity) {
+    auto ws = make("Workspace");
+    auto floor = part(ws.get(), {0, 0, 0}, {64, 2, 64});
+    floor->set("Anchored", true);
+    auto base = part(nullptr, {0, 3, 0}, {6, 4, 4});     // y from 1 to 5
+    base->set("Anchored", true);
+    auto notch = part(nullptr, {0, 4, 0}, {2, 2, 6});    // x from -1 to 1, y from 3 to 5
+    auto negated = modeling::negate(*notch).result;
+    auto u = modeling::union_parts({base.get(), negated.get()}).result;
+    CHECK(u != nullptr);
+    if (!u) return 0;
+    u->set("CollisionFidelity", EnumValue{"CollisionFidelity", fidelity});
+    u->set_parent(ws.get());
+    auto cube = part(ws.get(), {0, 9, 0}, {1, 1, 1});
+    PhysicsWorld world(ws);
+    world.set_running(true);
+    run(world, 2.0);
+    return position(cube).y;
+}
+
+static void test_union_collision_fidelity() {
+    CHECK_NEAR(drop_into_notch(0), 3.5, 0.1);  // Default: rests on the notch floor (y = 3)
+    CHECK_NEAR(drop_into_notch(3), 3.5, 0.1);  // PreciseConvexDecomposition
+    CHECK_NEAR(drop_into_notch(1), 5.5, 0.1);  // Hull: the notch is covered over
+    CHECK_NEAR(drop_into_notch(2), 5.5, 0.1);  // Box
+
+    // Mass comes from the pieces, so the notch weighs nothing.
+    auto ws = make("Workspace");
+    auto base = part(nullptr, {0, 3, 0}, {6, 4, 4});
+    auto notch = part(nullptr, {0, 4, 0}, {2, 2, 6});
+    auto negated = modeling::negate(*notch).result;
+    auto u = modeling::union_parts({base.get(), negated.get()}).result;
+    u->set_parent(ws.get());
+    auto block = part(ws.get(), {20, 3, 0}, {6, 4, 4});
+    PhysicsWorld world(ws);
+    world.sync();
+    double ratio = number(u, "Mass") / number(block, "Mass");
+    CHECK_NEAR(ratio, (96.0 - 16.0) / 96.0, 0.01);
+
+    // Changing CollisionFidelity on a union already in the world rebuilds
+    // it: as a Box it weighs as much as the plain block.
+    u->set("CollisionFidelity", EnumValue{"CollisionFidelity", 2});
+    world.sync();
+    CHECK_NEAR(number(u, "Mass") / number(block, "Mass"), 1.0, 0.01);
+
+    // A union with a curved part (more corners than one Jolt hull allows)
+    // still gets a shape and falls onto the floor.
+    auto ws2 = make("Workspace");
+    auto floor = part(ws2.get(), {0, 0, 0}, {64, 2, 64});
+    floor->set("Anchored", true);
+    auto ball = part(nullptr, {0, 6, 0}, {4, 4, 4});
+    ball->set("Shape", EnumValue{"PartType", 0});
+    auto rod = part(nullptr, {3, 6, 0}, {6, 1, 1});
+    auto rounded = modeling::union_parts({ball.get(), rod.get()}).result;
+    rounded->set("CollisionFidelity", EnumValue{"CollisionFidelity", 3});
+    rounded->set_parent(ws2.get());
+    PhysicsWorld world2(ws2);
+    world2.set_running(true);
+    CHECK(world2.is_simulated(*rounded));
+    run(world2, 3.0);
+    CHECK(position(rounded).y > 1 && position(rounded).y < 4);
+}
+
 int main() {
     test_materials();
     test_assemblies();
@@ -461,6 +529,7 @@ int main() {
     test_edits_stay_local();
     test_fast_falls();
     test_sleep_and_wake();
+    test_union_collision_fidelity();
     if (failures) {
         std::fprintf(stderr, "%d physics check(s) failed\n", failures);
         return 1;

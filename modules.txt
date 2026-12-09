@@ -101,7 +101,7 @@ module engine/script
 
 module engine/physics
   about Jolt physics for unanchored parts during Play.
-  uses engine/core engine/geometry
+  uses engine/core engine/geometry engine/modeling
   libraries jolt
   public physics_world.hpp
   tests physics

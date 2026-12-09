@@ -32,9 +32,10 @@ also describes an "Awake parts" view for debugging. Research notes:
   rebuilt or removed. `physics_world.cpp` therefore sends every reason to
   wake through two functions, `Impl::wake(body)` and
   `Impl::wake_around(box)`. They are called by velocity writes, CFrame
-  writes (at the old place and the new one), body creation, body
+  writes (at the old place and the new one), body creation, and body
   removal (which also covers rebuilds, for example a CanCollide or
-  Anchored change), and Gravity changes. Edit mode never wakes anything.
+  Anchored change). A Gravity change wakes every unanchored body
+  directly, with no neighbour search. Edit mode never wakes anything.
 - `PhysicsWorld::wake(part)` is the public way in, for scripts and the
   editor.
 - In the editor, View > Awake Parts outlines every part whose assembly

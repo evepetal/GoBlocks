@@ -484,8 +484,9 @@ Jolt is linked privately; no header outside this folder includes it.
   are ignored, and large ones are capped (`limits.hpp`).
 - **Sleep.** Jolt puts resting bodies to sleep (0.33 studs/s, the
   documented threshold). Every reason to wake an assembly and what rests
-  on it (velocity or CFrame writes, a body built or removed, Gravity)
-  goes through `Impl::wake` and `Impl::wake_around`. `PhysicsWorld::wake`
+  on it (velocity or CFrame writes, a body built or removed) goes through
+  `Impl::wake` and `Impl::wake_around`; a Gravity change wakes every
+  unanchored body directly. `PhysicsWorld::wake`
   is the public entry point. The editor's View > Awake Parts outlines
   awake parts while playing. See `docs/design/0003-physics-sleep.md`.
 - **Handlers can edit during write-back.** Writes suppress only their own
@@ -495,8 +496,13 @@ Jolt is linked privately; no header outside this folder includes it.
   Changed fires for simulation-driven CFrame changes (Roblox does not
   fire it for those); a quiet engine write in `engine/core` would fix it.
   For the same reason History would record simulated CFrames, so play
-  mode must pause or detach History while it runs. Unions collide as a
-  box of their Size until `engine/geometry` lands.
+  mode must pause or detach History while it runs.
+- **Unions collide by CollisionFidelity** (`part_shapes.cpp`): Box is a
+  box of Size, Hull the hull of the solid, and Default and
+  PreciseConvexDecomposition a compound of convex pieces from
+  `geometry::Solid::convex_pieces`, which `OperationData` keeps per level.
+  Mass comes from the pieces, so a cut-out weighs nothing. See
+  `docs/design/0004-union-collision-fidelity.md`.
 
 ## The editor (`editor/`)
 

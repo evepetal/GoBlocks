@@ -75,10 +75,11 @@ public:
     // Every part whose assembly is awake, for the "Awake parts" overlay.
     std::vector<Instance*> awake_parts();
 
-    // Wakes the part's assembly, and in run mode anything resting against
-    // it. Every reason to wake (a velocity write, a move, a body rebuilt or
-    // removed, a gravity change) goes through this one function, as the
-    // reference engine's sleep system describes. Does nothing in edit mode.
+    // Wakes the part's assembly and anything resting against it, for
+    // scripts and the editor. Does nothing in edit mode. The world wakes
+    // assemblies itself on every change that needs it (a velocity write, a
+    // move, a body rebuilt or removed); inside physics_world.cpp those
+    // paths share Impl::wake and Impl::wake_around.
     void wake(Instance& part);
     // True when the part has a body. Parts with a non-finite or far-away
     // CFrame, or a non-finite Size, have none: they stay frozen where they

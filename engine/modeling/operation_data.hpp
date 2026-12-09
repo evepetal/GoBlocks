@@ -59,6 +59,14 @@ struct OperationData : EngineData {
         return built_->error;
     }
 
+    // Convex pieces that fill the solid, each as its corner points, in the
+    // same frame and size as solid(). Physics builds a union's collision
+    // shape from them (CollisionFidelity Default, or PreciseConvexDecomposition
+    // when `precise`). Made on first use, once per detail level, and kept:
+    // copies of a union share them. Safe to call from several threads.
+    using Pieces = std::vector<std::vector<Vector3>>;
+    const Pieces& collision_pieces(bool precise) const;
+
     Vector3 original_size;
     // Where the operation was when it was made. Separate uses it to work out
     // how far the operation has moved and been resized since.
@@ -75,6 +83,9 @@ private:
     mutable std::optional<Built> built_;
     mutable std::function<Built()> build_;
     mutable std::atomic<bool> is_built_ = false;
+    // collision_pieces, [0] Default and [1] precise.
+    mutable std::once_flag pieces_once_[2];
+    mutable Pieces pieces_[2];
 };
 
 // The object model has no property type for geometry, so the data rides in

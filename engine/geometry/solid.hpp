@@ -53,6 +53,22 @@ public:
     // (UsePartColor).
     Mesh to_mesh(float smoothing_angle, std::optional<Color3> one_color = std::nullopt) const;
 
+    // Every corner point of the solid, once each. Their convex hull is the
+    // solid's hull (CollisionFidelity Hull).
+    std::vector<Vector3> points() const;
+
+    // Splits the solid into convex pieces that fill it without overlapping,
+    // for collision shapes (CollisionFidelity Default and
+    // PreciseConvexDecomposition). Each piece comes back as its corner
+    // points. See convex_pieces in solid.cpp for how the cuts are chosen.
+    //   concavity   a piece is done once its hull is at most this fraction
+    //               bigger than the piece (0.01 = 1%)
+    //   max_pieces  stop splitting here
+    // A piece can stay concave, and then collides as its hull, when
+    // max_pieces is reached or no single face-plane cut improves it (a
+    // hollow shell, or a good cut that was not among the planes tried).
+    std::vector<std::vector<Vector3>> convex_pieces(double concavity, int max_pieces) const;
+
     struct Impl;
 
 private:

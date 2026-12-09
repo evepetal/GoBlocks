@@ -44,7 +44,7 @@ bool is_joint(const Instance& i) { return i.is_a("JointInstance") || i.is_a("Wel
 bool rebuilds_body(const std::string& prop) {
     static const std::unordered_set<std::string> props = {
         "Size", "Shape", "Anchored", "CanCollide", "Massless", "CustomPhysicalProperties",
-        "Material", "RootPriority"};
+        "Material", "RootPriority", "CollisionFidelity"};
     return props.count(prop) != 0;
 }
 
@@ -225,8 +225,13 @@ struct PhysicsWorld::Impl {
         if (!std::isfinite(g)) return;  // keep the last usable value
         g = std::clamp(g, -double(kMaxGravity), double(kMaxGravity));
         system.SetGravity(JPH::Vec3(0, -static_cast<float>(g), 0));
-        // Gravity changes wake every assembly, as they do in Roblox.
-        for (auto& [ptr, record] : bodies) wake(*record);
+        // Gravity changes wake every assembly, as they do in Roblox. Every
+        // unanchored body wakes anyway, so no neighbour search is needed
+        // (a box query per body is slow in a place with thousands of parts).
+        if (!running) return;
+        JPH::BodyInterface& bi = system.GetBodyInterface();
+        for (auto& [ptr, record] : bodies)
+            if (!record->assembly.anchored && !record->id.IsInvalid()) bi.ActivateBody(record->id);
     }
 
     // ---- sleep ----

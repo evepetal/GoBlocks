@@ -26,9 +26,10 @@ struct PartShape {
 //   WedgePart / Part.Shape Wedge: full height at +Z, sloping down to the
 //     bottom front edge at -Z
 //   CornerWedgePart / Shape CornerWedge: pyramid with its tip at (+X,+Y,-Z)
-// PartOperation (unions) use a box of Size for now. TODO: once
-// engine/geometry is on main, build convex hulls from the union's mesh
-// according to CollisionFidelity.
+//   PartOperation (unions, intersections, negated parts): by
+//     CollisionFidelity, from the operation's geometry (part_shapes.cpp,
+//     operation_shape). Default and Precise give a compound of convex
+//     hulls; every leaf of it needs the part's Surface (body_builder).
 PartShape make_part_shape(const Instance& part);
 
 }  // namespace goblocks::physics

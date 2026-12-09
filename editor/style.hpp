@@ -16,6 +16,8 @@ inline constexpr const char* kToolbox = "Toolbox";
 inline constexpr const char* kOutput = "Output";
 inline constexpr const char* kProfiler = "Profiler";
 inline constexpr const char* kViewport = "Place1";
+// View menu toggles that are not panels.
+inline constexpr const char* kAwakeParts = "Awake Parts";
 
 // Palette: deep slate panels with a teal accent (original to GoBlocks).
 inline ImVec4 rgb(int r, int g, int b, float a = 1.0f) { return ImVec4(r / 255.f, g / 255.f, b / 255.f, a); }

@@ -300,7 +300,42 @@ static void test_lazy_rebuild() {
     CHECK(!rebuild_operation_data(*neg, {a, b}, size, cf).error.empty());
 }
 
+// convex_pieces keeps splitting every piece that is still too concave, not
+// only the one with the biggest overhang: a big block with a shallow dent
+// (3% overhang, within the 5% limit) beside a small block with a deep notch
+// (32%). The notched block must still come apart.
+static void test_convex_pieces_relative_limit() {
+    using geometry::Solid;
+    using geometry::PartShape;
+    auto at = [](float x, float y, float z) {
+        CFrame c;
+        c.pos = {x, y, z};
+        return c;
+    };
+    Color3 white{1, 1, 1};
+    std::vector<geometry::CombineInput> in = {
+        {Solid::from_part(PartShape::Block, {20, 10, 20}, at(0, 0, 0), white), false},
+        {Solid::from_part(PartShape::Block, {18, 0.4f, 18}, at(0, 4.8f, 0), white), true},  // shallow dent
+        {Solid::from_part(PartShape::Block, {2, 2, 2}, at(15, 0, 0), white), false},
+        {Solid::from_part(PartShape::Block, {0.8f, 1.6f, 3}, at(15, 0.2f, 0), white), true},  // deep notch
+    };
+    auto r = geometry::combine(geometry::Combine::Union, in);
+    CHECK(r.solid.has_value());
+    if (!r.solid) return;
+    auto pieces = r.solid->convex_pieces(0.05, 16);
+    // The notched block: every piece that lies in it (x > 12) must be
+    // convex, so the notch splits it into at least two prongs.
+    int small = 0;
+    for (const auto& piece : pieces) {
+        bool in_small = true;
+        for (Vector3 p : piece) in_small = in_small && p.x > 12;
+        small += in_small;
+    }
+    CHECK(small >= 2);
+}
+
 int main() {
+    test_convex_pieces_relative_limit();
     test_union();
     test_rotated_main_part();
     test_negate_and_subtract();

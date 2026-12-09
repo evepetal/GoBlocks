@@ -61,7 +61,7 @@ void Editor::draw_menu_bar() {
         ImGui::MenuItem(kProfiler, "Ctrl+Alt+F6", &show_profiler_);
         ImGui::Separator();
         // Outlines only show while playing; nothing is awake while editing.
-        ImGui::MenuItem("Awake Parts", nullptr, &show_awake_parts_);
+        ImGui::MenuItem(kAwakeParts, nullptr, &show_awake_parts_);
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("Plugins")) {

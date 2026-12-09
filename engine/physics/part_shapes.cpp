@@ -9,7 +9,11 @@
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
 #include <Jolt/Physics/Collision/Shape/CylinderShape.h>
+#include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
+#include <Jolt/Physics/Collision/Shape/StaticCompoundShape.h>
+
+#include "engine/modeling/operation_data.hpp"
 
 namespace goblocks::physics {
 
@@ -33,6 +37,94 @@ JPH::RefConst<JPH::Shape> hull(const JPH::Array<JPH::Vec3>& points, JPH::Vec3 ha
     return r.IsValid() ? r.Get() : box(half);
 }
 
+// The hull of a cloud of points, such as one convex piece of a union. Jolt
+// allows at most 256 corners per hull, and a piece with a curved face
+// (a cylinder or ball cut into a union) can have more, so the hull is
+// retried with a looser tolerance, which merges nearby corners, until it
+// fits. Null when the points are degenerate (flat or a single point).
+JPH::RefConst<JPH::Shape> hull_of(const std::vector<Vector3>& points) {
+    if (points.size() < 4) return nullptr;
+    JPH::Array<JPH::Vec3> pts;
+    JPH::AABox bounds;
+    for (Vector3 p : points) {
+        pts.push_back(JPH::Vec3(p.x, p.y, p.z));
+        bounds.Encapsulate(pts.back());
+    }
+    JPH::Vec3 half = bounds.GetExtent();
+    if (half.ReduceMin() <= 0) return nullptr;
+    JPH::ConvexHullShapeSettings settings(pts, convex_radius_for(half));
+    float extent = half.ReduceMax();
+    for (float tolerance : {1e-3f, 0.005f * extent, 0.02f * extent, 0.05f * extent}) {
+        settings.mHullTolerance = tolerance;
+        settings.ClearCachedResult();
+        JPH::ShapeSettings::ShapeResult r = settings.Create();
+        if (r.IsValid()) return r.Get();
+    }
+    return nullptr;
+}
+
+// CollisionFidelity values, from api/enums.gbapi.
+enum Fidelity { Default = 0, Hull = 1, Box = 2, PreciseConvexDecomposition = 3, Tunable = 4 };
+
+// A union, intersection or negated part, by its CollisionFidelity:
+//   Box       a box of Size
+//   Hull      the hull of the whole solid
+//   Default, PreciseConvexDecomposition (and Tunable, which the docs do
+//             not describe yet, treated as Default)
+//             the solid's convex pieces, coarser for Default
+// Null means "use a box of Size": no geometry, or Jolt refused it.
+JPH::RefConst<JPH::Shape> operation_shape(const Instance& part, Vector3 size) {
+    auto data = modeling::operation_data(part);
+    if (!data) return nullptr;
+    Value v = part.get("CollisionFidelity", Access::Engine);
+    auto* e = std::get_if<EnumValue>(&v);
+    int fidelity = e ? e->value : Default;
+    if (fidelity == Box) return nullptr;
+
+    // The stored geometry is at the size the union was made; follow any
+    // resize since, as drawing does.
+    auto ratio = [](float now, float then) { return then != 0 ? now / then : 1.0f; };
+    Vector3 scale{ratio(size.x, data->original_size.x), ratio(size.y, data->original_size.y),
+                  ratio(size.z, data->original_size.z)};
+    auto scaled = [&](std::vector<Vector3> pts) {
+        for (Vector3& p : pts) p = {p.x * scale.x, p.y * scale.y, p.z * scale.z};
+        return pts;
+    };
+
+    if (fidelity == Hull) return hull_of(scaled(data->solid().points()));
+    const modeling::OperationData::Pieces& pieces = data->collision_pieces(fidelity == PreciseConvexDecomposition);
+    JPH::StaticCompoundShapeSettings compound;
+    JPH::RefConst<JPH::Shape> only;
+    for (const auto& piece : pieces) {
+        std::vector<Vector3> pts = scaled(piece);
+        JPH::RefConst<JPH::Shape> h = hull_of(pts);
+        JPH::Vec3 at = JPH::Vec3::sZero();
+        if (!h) {
+            // Jolt refused the hull. A flat sliver can go, but anything with
+            // depth becomes a box of its bounds, so no hole opens up.
+            JPH::AABox bounds;
+            for (Vector3 p : pts) bounds.Encapsulate(JPH::Vec3(p.x, p.y, p.z));
+            if (pts.empty() || bounds.GetExtent().ReduceMin() <= 1e-3f) continue;
+            h = box(bounds.GetExtent());
+            at = bounds.GetCenter();
+        }
+        compound.AddShape(at, JPH::Quat::sIdentity(), h);
+        only = h;
+    }
+    // Jolt wants two or more shapes in a compound. A single hull is used
+    // as it is; a single box stand-in is moved to where its piece was.
+    if (compound.mSubShapes.size() == 1 && compound.mSubShapes[0].mPosition == JPH::Vec3::sZero()) return only;
+    if (compound.mSubShapes.size() == 1) {
+        const auto& sub = compound.mSubShapes[0];
+        JPH::ShapeSettings::ShapeResult r =
+            JPH::RotatedTranslatedShapeSettings(sub.mPosition, sub.mRotation, sub.mShapePtr).Create();
+        return r.IsValid() ? r.Get() : nullptr;
+    }
+    if (compound.mSubShapes.empty()) return nullptr;
+    JPH::ShapeSettings::ShapeResult r = compound.Create();
+    return r.IsValid() ? r.Get() : nullptr;
+}
+
 int32_t part_type(const Instance& part) {
     if (part.is_a("WedgePart")) return 3;
     if (part.is_a("CornerWedgePart")) return 4;
@@ -52,6 +144,11 @@ PartShape make_part_shape(const Instance& part) {
     size = clamp_size(size);
     JPH::Vec3 half(size.x * 0.5f, size.y * 0.5f, size.z * 0.5f);
     float hx = half.GetX(), hy = half.GetY(), hz = half.GetZ();
+
+    if (part.is_a("PartOperation")) {
+        JPH::RefConst<JPH::Shape> shape = operation_shape(part, size);
+        return {shape ? shape : box(half)};
+    }
 
     switch (part_type(part)) {
         case 0:  // Ball

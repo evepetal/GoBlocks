@@ -11,7 +11,7 @@ assemblies move, and anchored parts stay static.
 | `physics_world.cpp` | Watching the tree, regrouping parts into bodies, applying edits, writing results back. |
 | `assemblies.*` | Which parts are welded together and which is the root. No Jolt. |
 | `body_builder.*` | One assembly's Jolt shape, mass, centre of mass and inertia. |
-| `part_shapes.*` | One part's collision shape. |
+| `part_shapes.*` | One part's collision shape, including unions by CollisionFidelity. |
 | `materials.*` | Per-material density, friction and elasticity. |
 | `limits.hpp` | The values allowed into Jolt; anything else freezes the part. |
 | `jolt_glue.hpp` | Jolt setup, layers, contact rules, type conversions. |
@@ -20,7 +20,8 @@ assemblies move, and anchored parts stay static.
 
 - Its interface is `physics_world.hpp`: the only header other modules may include (the `public` line in `modules.txt`). Everything else here is private and can change freely.
 - Uses `engine/core`, `engine/geometry` (for CFrame maths in
-  `engine/geometry/cframe_math.hpp`) and Jolt (`cmake/Jolt.cmake`). Only this folder
+  `engine/geometry/cframe_math.hpp`), `engine/modeling` (a union's
+  geometry, through `operation_data.hpp`) and Jolt (`cmake/Jolt.cmake`). Only this folder
   includes Jolt headers.
 - Tests: `tests/test_physics.cpp`.
 - How assemblies, edit and run modes, and bad values work is in

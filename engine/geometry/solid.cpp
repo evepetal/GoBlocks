@@ -6,6 +6,7 @@
 #include <cmath>
 #include <map>
 #include <numbers>
+#include <optional>
 #include <tuple>
 
 #include <manifold/manifold.h>
@@ -109,6 +110,154 @@ Solid::Box Solid::bounds_in(const CFrame& frame) const {
     if (is_empty()) return {};
     manifold::vec3 c = (b.min + b.max) * 0.5, s = b.max - b.min;
     return {{float(c.x), float(c.y), float(c.z)}, {float(s.x), float(s.y), float(s.z)}};
+}
+
+namespace {
+
+std::vector<Vector3> corner_points(const manifold::Manifold& m) {
+    manifold::MeshGL gl = m.GetMeshGL();
+    std::vector<Vector3> out;
+    // Vertices split at colour seams repeat a position; the merge list
+    // names the repeats, so skip those.
+    std::vector<bool> repeat(gl.NumVert(), false);
+    for (uint32_t v : gl.mergeFromVert) repeat[v] = true;
+    for (size_t v = 0; v < gl.NumVert(); ++v) {
+        if (repeat[v]) continue;
+        const float* p = &gl.vertProperties[v * gl.numProp];
+        out.push_back({p[0], p[1], p[2]});
+    }
+    return out;
+}
+
+// How much bigger a solid's hull is than the solid itself, in cubic studs.
+// Zero (up to rounding) for a convex solid.
+double hull_gap(const manifold::Manifold& m) { return std::max(0.0, m.Hull().Volume() - m.Volume()); }
+
+struct Plane {
+    manifold::vec3 normal;
+    double offset;  // points p with dot(normal, p) == offset
+};
+
+// The planes of the solid's own faces that cut through it: the solid has
+// material on both sides. On a convex solid there are none. These are the
+// natural cuts: a union of boxes, or a box with a doorway cut out, comes
+// apart into exact convex pieces along them.
+std::vector<Plane> cutting_planes(const manifold::Manifold& m) {
+    manifold::MeshGL gl = m.GetMeshGL();
+    auto pos = [&](uint32_t v) {
+        const float* p = &gl.vertProperties[size_t(v) * gl.numProp];
+        return manifold::vec3(p[0], p[1], p[2]);
+    };
+    manifold::Box box = m.BoundingBox();
+    const double eps = 1e-4 * std::max(1e-6, manifold::la::length(box.max - box.min));
+
+    // One entry per distinct plane: faces split into several triangles, and
+    // the coplanar faces of different parts, share it.
+    std::map<std::tuple<long, long, long, long>, Plane> unique;
+    for (size_t t = 0; t < gl.NumTri(); ++t) {
+        manifold::vec3 a = pos(gl.triVerts[3 * t]), b = pos(gl.triVerts[3 * t + 1]), c = pos(gl.triVerts[3 * t + 2]);
+        manifold::vec3 n = manifold::la::cross(b - a, c - a);
+        double len = manifold::la::length(n);
+        if (len < 1e-12) continue;  // a sliver triangle has no reliable plane
+        n = n / len;
+        double d = manifold::la::dot(n, a);
+        // A plane and its mirror (both faces of a thin slot) are the same
+        // cut; keep one sign so they share an entry.
+        if (n.x < 0 || (n.x == 0 && (n.y < 0 || (n.y == 0 && n.z < 0)))) {
+            n = -n;
+            d = -d;
+        }
+        auto q = [](double x, double s) { return std::lround(x * s); };
+        unique.try_emplace({q(n.x, 1e4), q(n.y, 1e4), q(n.z, 1e4), q(d, 1e3)}, Plane{n, d});
+    }
+    std::vector<Plane> out;
+    for (const auto& [key, plane] : unique) {
+        double lo = 0, hi = 0;
+        for (size_t v = 0; v < gl.NumVert(); ++v) {
+            double s = manifold::la::dot(plane.normal, pos(static_cast<uint32_t>(v))) - plane.offset;
+            lo = std::min(lo, s);
+            hi = std::max(hi, s);
+        }
+        if (lo < -eps && hi > eps) out.push_back(plane);
+    }
+    return out;
+}
+
+}  // namespace
+
+std::vector<Vector3> Solid::points() const {
+    if (!impl_->valid) return {};
+    return corner_points(impl_->manifold);
+}
+
+// Greedy splitting, a small cousin of hierarchical convex decomposition:
+//   1. Start with the whole solid as one piece.
+//   2. Take the piece whose hull overhangs it the most (hull_gap) among
+//      those not done. If that overhang is within `concavity` of its hull,
+//      mark it done and take the next. Stop when every piece is done.
+//   3. Try each plane of its own faces that cuts through it (about
+//      kMaxTries of them, spread evenly when there are more), and keep the
+//      cut that leaves the two halves with the least overhang in total. If
+//      no cut helps (a hollow shell), the piece is done as it is.
+//   4. Repeat from 2 until max_pieces.
+// Cuts along face planes make the pieces exact for flat-faced solids
+// (blocks, wedges and their unions and cut-outs). Curved surfaces are
+// already flat facets here, and are convex on their own, so they only
+// need cuts where they meet other shapes.
+std::vector<std::vector<Vector3>> Solid::convex_pieces(double concavity, int max_pieces) const {
+    if (!impl_->valid || impl_->manifold.IsEmpty()) return {};
+    constexpr size_t kMaxTries = 32;
+    struct Piece {
+        manifold::Manifold m;
+        double gap;
+        bool done = false;  // no cut helps any more
+    };
+    auto make_piece = [](manifold::Manifold m) {
+        double gap = hull_gap(m);
+        return Piece{std::move(m), gap};
+    };
+    std::vector<Piece> pieces;
+    pieces.push_back(make_piece(impl_->manifold));
+
+    while (static_cast<int>(pieces.size()) < max_pieces) {
+        Piece* worst = nullptr;
+        for (Piece& p : pieces)
+            if (!p.done && (!worst || p.gap > worst->gap)) worst = &p;
+        if (!worst) break;
+        double hull_volume = worst->m.Volume() + worst->gap;
+        // The test is relative, so a piece with a bigger overhang can pass
+        // while a smaller one with a deep notch still fails: mark this one
+        // done and look at the rest, rather than stopping here.
+        if (worst->gap <= concavity * hull_volume) {
+            worst->done = true;
+            continue;
+        }
+
+        std::vector<Plane> planes = cutting_planes(worst->m);
+        size_t stride = std::max<size_t>(1, planes.size() / kMaxTries);
+        double tiny = 1e-9 * hull_volume;
+        std::optional<std::pair<Piece, Piece>> best;
+        double best_gap = worst->gap;  // a cut must improve on not cutting
+        for (size_t i = 0; i < planes.size(); i += stride) {
+            auto [a, b] = worst->m.SplitByPlane(planes[i].normal, planes[i].offset);
+            if (a.Volume() <= tiny || b.Volume() <= tiny) continue;
+            Piece pa = make_piece(std::move(a)), pb = make_piece(std::move(b));
+            if (pa.gap + pb.gap < best_gap) {
+                best_gap = pa.gap + pb.gap;
+                best.emplace(std::move(pa), std::move(pb));
+            }
+        }
+        if (!best) {
+            worst->done = true;
+            continue;
+        }
+        *worst = std::move(best->first);
+        pieces.push_back(std::move(best->second));
+    }
+
+    std::vector<std::vector<Vector3>> out;
+    for (const Piece& p : pieces) out.push_back(corner_points(p.m));
+    return out;
 }
 
 Mesh Solid::to_mesh(float smoothing_angle, std::optional<Color3> one_color) const {

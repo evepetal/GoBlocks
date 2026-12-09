@@ -194,7 +194,7 @@ add_library(goblocks_physics STATIC
     engine/physics/part_shapes.cpp
     engine/physics/body_builder.cpp
     engine/physics/physics_world.cpp)
-target_link_libraries(goblocks_physics PUBLIC goblocks_core PRIVATE Jolt)
+target_link_libraries(goblocks_physics PUBLIC goblocks_core PRIVATE goblocks_modeling Jolt)
 if(MSVC)
     target_compile_options(goblocks_physics PRIVATE /W4)
 else()
@@ -345,7 +345,7 @@ if(GOBLOCKS_BUILD_TESTS)
     add_test(NAME plugins COMMAND test_plugins)
 
     add_executable(test_physics tests/test_physics.cpp)
-    target_link_libraries(test_physics PRIVATE goblocks_physics)
+    target_link_libraries(test_physics PRIVATE goblocks_physics goblocks_modeling)
     goblocks_warnings(test_physics)
     add_test(NAME physics COMMAND test_physics)
 

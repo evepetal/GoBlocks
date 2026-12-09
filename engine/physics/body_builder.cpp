@@ -42,7 +42,13 @@ BuiltBody build_body(const Assembly& assembly) {
         surface->props = effective_properties(part);
         surface->can_collide = get_bool(part, "CanCollide", true);
         // Shapes are made fresh per part, so the user value is ours alone.
-        const_cast<JPH::Shape*>(ps.shape.GetPtr())->SetUserData(reinterpret_cast<JPH::uint64>(surface.get()));
+        // Contact rules look the Surface up on the leaf shape that touched,
+        // so a union's compound of hulls tags each hull too.
+        auto tag = reinterpret_cast<JPH::uint64>(surface.get());
+        const_cast<JPH::Shape*>(ps.shape.GetPtr())->SetUserData(tag);
+        if (ps.shape->GetType() == JPH::EShapeType::Compound)
+            for (const auto& sub : static_cast<const JPH::CompoundShape*>(ps.shape.GetPtr())->GetSubShapes())
+                const_cast<JPH::Shape*>(sub.mShape.GetPtr())->SetUserData(tag);
 
         const CFrame& off = assembly.offsets[i];
         JPH::Vec3 pos = jolt::to_jolt(off.pos);
