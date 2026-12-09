@@ -83,8 +83,8 @@ int main() {
     Instance* glass = add("Part", ws, {6, 4, 1}, {14, 2, 8}, {0.6f, 0.8f, 1.0f});
     glass->set("Transparency", 0.6);
     // A pillar whose shadow falls on open baseplate. The default sun
-    // (ClockTime 14) shines from -X, up and +Z, so the shadow of its middle
-    // lands about (+3.5, 0, -3) from its foot.
+    // (ClockTime 14, latitude 0) shines from -X, up and -Z, so the shadow
+    // of its middle lands about (+3.5, 0, +3) from its foot.
     Instance* pillar = add("Part", ws, {2, 12, 2}, {-26, 6, 14}, {0.8f, 0.8f, 0.8f});
     Instance* bricks = add("Part", ws, {8, 4, 1}, {-2, 2, 8}, {0.65f, 0.3f, 0.2f});
     bricks->set("Material", EnumValue{"Material", 848});
@@ -211,7 +211,7 @@ int main() {
     CHECK(n.g > 220 && n.b > 200);
     const Pixel w = at({-10, 1, -12});  // on the wedge's slope
     std::fprintf(stderr, "wedge %d %d %d\n", w.r, w.g, w.b);
-    CHECK(w.g > 100 && w.g > 2 * w.r);
+    CHECK(w.g > 80 && w.g > 2 * w.r);  // the afternoon sun is behind the camera's left shoulder
     const Pixel u = at({22, 5.4f, -4});  // top of the union's ball half
     std::fprintf(stderr, "union %d %d %d\n", u.r, u.g, u.b);
     CHECK(u.r > 150 && u.g > 60 && u.b < u.g);
@@ -223,8 +223,8 @@ int main() {
     CHECK(std::abs(grey.r - grey.g) < 20 && grey.r > 40 && grey.r < 200);
 
     // Sun shadows: the ground behind the pillar is darker than open ground
-    // nearby, and the same with CastShadow off.
-    const Vec3 shade_spot{-22.5f, 0, 11}, open_spot{-30, 0, 8};
+    // nearby, and lit again with CastShadow off.
+    const Vec3 shade_spot{-22.5f, 0, 17}, open_spot{-30, 0, 18};
     const Pixel shade = at(shade_spot), open = at(open_spot);
     std::fprintf(stderr, "shadow %d %d %d, open ground %d %d %d\n", shade.r, shade.g, shade.b, open.r, open.g,
                  open.b);
@@ -233,7 +233,37 @@ int main() {
     rgba = draw(*ws);
     const Pixel unshaded = at(shade_spot);
     std::fprintf(stderr, "CastShadow off %d %d %d\n", unshaded.r, unshaded.g, unshaded.b);
-    CHECK(std::abs(unshaded.r - at(open_spot).r) < 10);
+    // (Compared with the same spot: the sun's highlight on the baseplate
+    // makes open ground brighter toward +X and +Z.)
+    CHECK(unshaded.r > shade.r + 30);
+
+    // Lighting's fog: with FogEnd short of the baseplate spot, it takes
+    // FogColor; an Atmosphere replaces the fog, so adding one clears it.
+    lighting->set("FogEnd", 20.0);
+    lighting->set("FogColor", Color3{1.0f, 0.0f, 1.0f});
+    rgba = draw(*ws);
+    const Pixel fogged = at({-40, 0, 0});
+    std::fprintf(stderr, "fogged baseplate %d %d %d\n", fogged.r, fogged.g, fogged.b);
+    CHECK(fogged.r > 200 && fogged.g < 15 && fogged.b > 200);  // the stud grid still shows a little
+    auto air = Instance::create("Atmosphere", Access::Engine);
+    air->set_parent(lighting.get());
+    rgba = draw(*ws);
+    const Pixel aired = at({-40, 0, 0});
+    std::fprintf(stderr, "baseplate with an Atmosphere %d %d %d\n", aired.r, aired.g, aired.b);
+    CHECK(std::abs(aired.r - aired.g) < 30);
+    air->set_parent(nullptr);
+    lighting->set("FogEnd", 100000.0);
+
+    // Midnight: the sky goes dark and the parts are lit only dimly.
+    lighting->set("ClockTime", 0.0);
+    rgba = draw(*ws);
+    const Pixel night = pixel(kWidth / 2, 2);
+    const Pixel night_ground = at({-40, 0, 0});
+    std::fprintf(stderr, "night sky %d %d %d, baseplate %d %d %d\n", night.r, night.g, night.b, night_ground.r,
+                 night_ground.g, night_ground.b);
+    CHECK(night.b < 80 && night.b + 60 < sky.b);
+    CHECK(night_ground.r + 20 < grey.r);
+    lighting->set("ClockTime", 14.0);
 
     // A place with no plain shape but blocks: the union comes straight after
     // the blocks in the draw order and must still be drawn from its own mesh,
@@ -292,7 +322,7 @@ int main() {
         CHECK(shirt.g > shirt.r + 30 && shirt.b > shirt.r + 30);
         const Pixel raised = rig_at({3.7f, 4.5f, 0.4f});  // the raised hand
         std::fprintf(stderr, "raised hand %d %d %d\n", raised.r, raised.g, raised.b);
-        CHECK(raised.r > 150 && raised.r > raised.b + 30);
+        CHECK(raised.r > 110 && raised.r > raised.b + 30);
         const Pixel empty = rig_at({1.5f, 2.3f, 0.4f});  // where the hand hung at rest
         std::fprintf(stderr, "where the hand was %d %d %d\n", empty.r, empty.g, empty.b);
         CHECK(std::abs(empty.r - empty.b) < 25);

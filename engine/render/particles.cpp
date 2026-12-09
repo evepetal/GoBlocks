@@ -1,4 +1,4 @@
-// See particles.hpp and docs/design/0017-particle-emitters.md.
+// See particles.hpp and docs/design/0020-particle-emitters.md.
 #include "particles.hpp"
 
 #include <algorithm>

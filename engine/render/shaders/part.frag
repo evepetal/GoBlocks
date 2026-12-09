@@ -16,12 +16,16 @@ layout(location = 7) flat in vec4 size;
 layout(location = 0) out vec4 out_color;
 
 layout(set = 3, binding = 0) uniform Light {
-    vec4 sun_direction;    // xyz toward the sun, w = brightness
+    vec4 sun_direction;    // xyz toward the light (the sun, or the moon at night), w = Lighting.Brightness
+    vec4 light_color;      // that light's colour and strength, linear
     vec4 ambient;          // Lighting.Ambient
     vec4 outdoor_ambient;  // Lighting.OutdoorAmbient
+    vec4 shift_top;        // Lighting.ColorShift_Top
+    vec4 shift_bottom;     // Lighting.ColorShift_Bottom, w = Lighting.ShadowSoftness
     vec4 camera_position;  // xyz, w = seconds since start (for ForceField)
     mat4 shadow_matrix;    // world to the sun's shadow map (shadows.hpp)
     vec4 shadow_params;    // on (1/0), studs per map texel, 1 / map depth range in studs, shadow distance
+    SkyParams sky;
 };
 
 // The sun's shadow map, compared in hardware: a lookup returns how much of
@@ -41,7 +45,8 @@ float sun_visibility(vec3 p, vec3 n) {
     float depth = c.z - texel * shadow_params.z;  // and a texel of bias in depth
     // 3x3 taps, each already filtered over 2x2 texels: soft enough to hide
     // the texel steps, cheap enough for every pixel.
-    vec2 step = 1.0 / vec2(textureSize(shadow_map, 0));
+    // ShadowSoftness spreads the taps: the default 0.2 keeps them a texel apart.
+    vec2 step = (0.5 + 2.5 * shift_bottom.w) / vec2(textureSize(shadow_map, 0));
     float lit = 0.0;
     for (int y = -1; y <= 1; ++y)
         for (int x = -1; x <= 1; ++x) lit += texture(shadow_map, vec3(uv + vec2(x, y) * step, depth));
@@ -191,26 +196,38 @@ void main() {
     vec3 v = normalize(camera_position.xyz - world_pos);
     float brightness = sun_direction.w;
 
-    // Sun: wrapped diffuse so faces turned away are not pitch black, and
-    // only a quarter where another part blocks it (shadows stay soft, as
-    // the sky lights them).
+    // Sun (or moon): wrapped diffuse so faces turned away are not pitch
+    // black, and only a quarter where another part blocks it (shadows stay
+    // soft, as the sky lights them).
     float visible = sun_visibility(world_pos, n);
-    float diffuse = clamp(dot(n, l) * 0.8 + 0.2, 0.0, 1.0) * mix(0.25, 1.0, visible);
-    vec3 sun = to_linear(vec3(1.0, 0.97, 0.9)) * diffuse * (0.35 * brightness / 3.0 + 0.45);
-    // Sky light from above, Ambient from below, mixed by how much the face looks up.
-    vec3 amb = mix(to_linear(ambient.rgb) + 0.12, to_linear(outdoor_ambient.rgb) + 0.32, n.y * 0.5 + 0.5);
+    float facing = dot(n, l);
+    float diffuse = clamp(facing * 0.8 + 0.2, 0.0, 1.0) * mix(0.25, 1.0, visible);
+    vec3 sun = light_color.rgb * diffuse * (0.35 * brightness / 3.0 + 0.45);
+    // ColorShift_Top tints faces lit by the sun, ColorShift_Bottom the faces
+    // turned away from it.
+    sun += to_linear(shift_top.rgb) * light_color.rgb * max(facing, 0.0) * visible;
+    sun += to_linear(shift_bottom.rgb) * light_color.rgb * max(-facing, 0.0);
+    // Sky light from above, Ambient from below, mixed by how much the face
+    // looks up. The open sky gives less at night.
+    float day = sky.misc.x;
+    vec3 amb = mix(to_linear(ambient.rgb) + 0.12, to_linear(outdoor_ambient.rgb) + 0.32 * mix(0.15, 1.0, day),
+                   n.y * 0.5 + 0.5);
     vec3 lit = base * (sun + amb);
 
     vec3 h = normalize(l + v);
     float shininess = exp2(10.0 * (1.0 - roughness) + 1.0);
-    lit += vec3(specular * pow(max(dot(n, h), 0.0), shininess) * diffuse * visible);
+    lit += light_color.rgb * (specular * pow(max(dot(n, h), 0.0), shininess) * diffuse * visible);
 
     // Reflectance mirrors the sky, more at glancing angles.
     float fresnel = pow(1.0 - max(dot(n, v), 0.0), 5.0);
-    lit = mix(lit, sky_color(reflect(-v, n), l), clamp(reflectance + reflectance * fresnel, 0.0, 1.0));
+    lit = mix(lit, sky_dome(reflect(-v, n), sky), clamp(reflectance + reflectance * fresnel, 0.0, 1.0));
 
     // Neon and other glowing looks ignore lighting and bloom a little past white.
     lit = mix(lit, to_linear(color.rgb) * 1.4 * max(pat.x, 0.5), emissive);
+
+    // Fog or Atmosphere between the camera and this point, then exposure.
+    float dist = length(world_pos - camera_position.xyz);
+    lit = apply_air(lit, -v, dist, sky) * sky.misc.z;
 
     float alpha = color.a;
     if (kind == 13) alpha *= 0.35 + 0.5 * pat.y;

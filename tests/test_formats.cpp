@@ -432,6 +432,32 @@ static void test_damaged_and_extreme_input() {
     CHECK(dup.warnings.size() == 1 && contains(dup.warnings[0], "more than one Workspace"));
 }
 
+// Old Snap and Glue joints arrive as Welds that keep their parts and offsets.
+static void test_old_joints_become_welds() {
+    const char* text =
+        "<roblox version=\"4\">"
+        "<Item class=\"Part\" referent=\"a\"/><Item class=\"Part\" referent=\"b\"/>"
+        "<Item class=\"Snap\" referent=\"s\"><Properties><string name=\"Name\">Snap</string>"
+        "<Ref name=\"Part0\">a</Ref><Ref name=\"Part1\">b</Ref>"
+        "<CoordinateFrame name=\"C0\"><X>0</X><Y>1</Y><Z>0</Z><R00>1</R00><R01>0</R01><R02>0</R02>"
+        "<R10>0</R10><R11>1</R11><R12>0</R12><R20>0</R20><R21>0</R21><R22>1</R22></CoordinateFrame>"
+        "</Properties></Item>"
+        "<Item class=\"Glue\" referent=\"g\"/></roblox>";
+    LoadResult r = import_roblox_xml(text, FileKind::Model);
+    CHECK(r.roots.size() == 4);
+    if (r.roots.size() != 4) return;
+    Instance& snap = *r.roots[2];
+    CHECK(snap.class_name() == "Weld" && !snap.preserved());
+    CHECK(std::get<std::string>(snap.get("Name")) == "Snap");
+    CHECK(std::get<InstanceRef>(snap.get("Part0")).get() == r.roots[0].get());
+    CHECK(std::get<InstanceRef>(snap.get("Part1")).get() == r.roots[1].get());
+    CHECK(std::get<CFrame>(snap.get("C0")).pos.y == 1);
+    CHECK(r.roots[3]->class_name() == "Weld");
+    const ImportReport& rep = *r.import_report;
+    CHECK(rep.unsupported_classes.empty());
+    CHECK(rep.notes.size() == 2 && rep.notes[1] == "Turned 1 old Snap joint into Weld.");
+}
+
 static std::string xml_of(const LoadResult& r) {
     std::vector<Instance*> roots;
     for (const auto& root : r.roots) roots.push_back(root.get());
@@ -1043,6 +1069,7 @@ int main() {
         test_native_refusals_and_unknowns();
         test_roblox_import();
         test_damaged_and_extreme_input();
+        test_old_joints_become_welds();
         test_native_binary();
         test_unknown_data_survives();
         test_damaged_binary();

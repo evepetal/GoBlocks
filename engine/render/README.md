@@ -36,6 +36,17 @@ panel (`editor/viewport.cpp`) feeds it input and shows what it draws.
 - How it fits together, and where to make common changes, is in
   `ARCHITECTURE.md` under "The renderer".
 
+## Lighting, sky and air
+
+`read_lighting` turns Lighting and its Sky and Atmosphere children into a
+`SceneLighting` each frame: where the sun and moon are (the formula
+measured in Studio, in `engine/core/lighting.hpp`), which of them lights
+the parts, fog, exposure and the sky's settings. `shaders/common.glsl`
+holds the sky model (`sky_dome`) and the air between the camera and a
+part (`apply_air`), shared by `sky.frag` and `part.frag` so far parts fade
+into exactly the sky behind them. Rules and reasons, and what is guessed:
+`docs/design/0017-lighting-sky-post-effects.md`.
+
 ## Level of detail (RenderFidelity)
 
 Unions far from the camera are drawn with simpler meshes: Full, Medium
@@ -69,7 +80,7 @@ every frame, in Edit and Play (a paused Play freezes them), and passes the
 quads to the renderer. Scripts' `Emit` and `Clear` reach it through
 `ScriptVM::ParticleHooks`. Rules, formulas and what is not drawn yet
 (textures, flipbooks, Squash, LightInfluence, wind): design note
-`docs/design/0017-particle-emitters.md`.
+`docs/design/0020-particle-emitters.md`.
 
 - Particles are sorted among themselves and drawn after transparent
   parts, not interleaved with them.

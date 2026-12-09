@@ -1,15 +1,18 @@
 # engine/input: player input
 
-UserInputService, ContextActionService and InputObject for one script VM
-while a place plays. The editor reports keys, mouse and gamepads to the
+UserInputService, ContextActionService, InputObject and the Input Action
+System (InputContext, InputAction, InputBinding) for one script VM while a
+place plays. The editor reports keys, mouse and gamepads to the
 client world's `InputHost`; scripts read them through the two services.
-Design: `docs/design/0016-player-input.md`.
+Design: `docs/design/0016-player-input.md` and
+`docs/design/0017-input-action-system.md`.
 
 | File | What it holds |
 | --- | --- |
 | `input.hpp` | `InputHost`, the module's whole interface. Start here. |
 | `input_host.cpp` | What is held, the InputObjects, firing input, and the UserInputService methods and events. |
 | `context_actions.cpp` | ContextActionService: binding actions, priorities, Pass and Sink, Cancel on unbind. |
+| `input_actions.cpp`, `input_actions.hpp` | Private: the Input Action System, its raw inputs, action states and events. |
 | `host_registry.hpp` | Private: how the binding files find the host of a VM. |
 
 ## How input flows
@@ -22,7 +25,10 @@ Design: `docs/design/0016-player-input.md`.
    UserInputType are called, highest priority first and the latest bind
    first within a priority, until one does not return
    `Enum.ContextActionResult.Pass`.
-4. UserInputService fires InputBegan, InputChanged or InputEnded, with
+4. The Input Action System recomputes every InputAction under an enabled
+   InputContext (highest Priority first) and fires Pressed, Released and
+   StateChanged for those that changed.
+5. UserInputService fires InputBegan, InputChanged or InputEnded, with
    `gameProcessedEvent` true when an action sank the input.
 
 ## Rules
@@ -38,4 +44,6 @@ Design: `docs/design/0016-player-input.md`.
   stops, the action is skipped.
 - Enum numbers come from the Studio enum dump
   (`studio-probes/results/02-enums.json`).
-- Tests: `tests/test_input.cpp`.
+- Input Action System state (action states, binding values) lives in
+  `ActionSystem`, never in properties, so files never store it.
+- Tests: `tests/test_input.cpp`, `tests/test_input_actions.cpp`.

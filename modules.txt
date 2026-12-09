@@ -54,7 +54,7 @@ library stb       stb_truetype.h stb_image.h
 
 module engine/core
   about The object model: values, reflection, instances, signals, attributes.
-  public value.hpp instance.hpp reflection.hpp api_types.hpp signal.hpp error.hpp brickcolor.hpp instance_id.hpp preserved.hpp
+  public value.hpp instance.hpp reflection.hpp api_types.hpp signal.hpp error.hpp brickcolor.hpp instance_id.hpp preserved.hpp lighting.hpp
   tests properties signals contract_files contract_undo contract_shapes
 
 module engine/codec
@@ -126,11 +126,11 @@ module engine/script
   tests script
 
 module engine/input
-  about Player input in Play: UserInputService, ContextActionService and InputObject.
+  about Player input in Play: UserInputService, ContextActionService, InputObject and the Input Action System.
   uses engine/core engine/script
   libraries luau
   public input.hpp
-  tests input
+  tests input input_actions
 
 module engine/physics
   about Jolt physics for unanchored parts during Play.

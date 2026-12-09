@@ -17,7 +17,7 @@ layers, and each layer only uses the layers below it:
   │
  editor              the window: panels, ribbon, Move/Scale/Rotate tools, 3D view
   │
-  ├── engine/input       UserInputService and ContextActionService in Play
+  ├── engine/input       UserInputService, ContextActionService, input actions
   │        │  uses script
   ├── engine/plugins     Studio plugins: plugin global, toolbars, Selection, ChangeHistoryService
   │        │  uses history and script
@@ -656,16 +656,16 @@ drive them with a scripted pointer (`tests/test_tools.cpp`).
 
 | File | Job |
 | --- | --- |
-| `scene.hpp/.cpp` | The only file that reads instances. Turns Workspace into `PartDraw` lists (opaque and transparent; unions and other operations carry their own mesh from `modeling::mesh_for`, cached in `MeshCache` until they change, with simpler meshes for far-away unions by RenderFidelity; NegateOperations are see-through red; Jointed body parts carry their skin and their bones' current moves, `read_skin_pose`), finds the grid plane (top of the part named Baseplate), reads Lighting, and does click picking (`pick_part`: a ray against each part's real shape, see design note 0011) and focus bounds. Also the size rule for round shapes (`part_render_size`). |
+| `scene.hpp/.cpp` | The only file that reads instances. Turns Workspace into `PartDraw` lists (opaque and transparent; unions and other operations carry their own mesh from `modeling::mesh_for`, cached in `MeshCache` until they change, with simpler meshes for far-away unions by RenderFidelity; NegateOperations are see-through red; Jointed body parts carry their skin and their bones' current moves, `read_skin_pose`), finds the grid plane (top of the part named Baseplate), reads Lighting with its Sky and Atmosphere children (`read_lighting`: the sun and moon from `engine/core/lighting.hpp`, fog, exposure; design note 0020), and does click picking (`pick_part`: a ray against each part's real shape, see design note 0011) and focus bounds. Also the size rule for round shapes (`part_render_size`). |
 | `render_scene.hpp/.cpp` | `RenderScene`: the Workspace's parts kept between frames. It follows the tree through ChildAdded, ChildRemoved and Changed and re-reads only the parts that changed (with `read_part` from `scene.cpp`). Parts are filed in `SpatialGrid`, a hash map of 64-stud cells, and `cull` tests whole cells against the camera frustum (`frustum.hpp`) and only tests single parts in cells across the edge. Skinned parts are re-posed every `update()`, since their bones are other parts. The editor draws the culled list and clicks against the full list. |
 | `frustum.hpp` | The six view planes from a view-projection matrix, and the box-against-frustum test. |
-| `particles.hpp/.cpp` | `ParticleSystem`: ParticleEmitter particles, spawned, moved and aged on the CPU from plain `EmitterDraw` settings (read by `read_emitter` in `scene.cpp`; `RenderScene::emitters()` lists them each update), and turned into camera-facing quads sorted back to front. The renderer draws the quads after the transparent parts with `particle.vert/.frag`. Design note 0017. |
+| `particles.hpp/.cpp` | `ParticleSystem`: ParticleEmitter particles, spawned, moved and aged on the CPU from plain `EmitterDraw` settings (read by `read_emitter` in `scene.cpp`; `RenderScene::emitters()` lists them each update), and turned into camera-facing quads sorted back to front. The renderer draws the quads after the transparent parts with `particle.vert/.frag`. Design note 0020. |
 | `shadows.hpp/.cpp` | Fits the sun's orthographic shadow view around the camera's view out to 250 studs, snapped to texels. The editor culls the render scene against it to get the casters (opaque parts with CastShadow on); the renderer draws them into a depth map and `part.frag` reads it with hardware comparison. Lighting.GlobalShadows turns it off. |
 | `materials.hpp/.cpp` | One row per `Enum.Material`: which procedural pattern, its scale, contrast, roughness, highlight and glow. |
 | `camera.hpp/.cpp` | The Studio-style editor camera: WASD/QE, right-drag look, middle-drag pan, wheel zoom to the pointer, F focus, `,` `.` orbit. |
 | `render_math.hpp` | The few vector and matrix helpers the above need. |
 | `renderer.hpp/.cpp` | SDL GPU code: pipelines, the five shape meshes (from `engine/geometry`'s `make_part_mesh` at size 1, scaled per part in the shader), one instanced draw per shape, one instanced draw per union mesh (copies of a union share one mesh, uploaded once and kept while it is used), skinned parts (Jointed bodies) through their own pipelines, one instanced draw per skin, with each frame's bone moves in a storage buffer (design note 0007), transparent parts back to front, the interface (`engine/gui`) last in one instanced draw, a depth-only shadow pass before the main pass, 4x MSAA when available. |
-| `shaders/` | GLSL: `part.*` (patterns, lighting and shadow lookup), `shadow.*` (depth only, for the shadow map), `skinned.vert` and `skinned_shadow.vert` (the same, with each vertex first bent by its bones in `skin.glsl`), `gui.*` (the interface's rectangles, clipped per rectangle), `sky.*`, `grid.*`, and `common.glsl` (noise, sky colour). Compiled to SPIR-V headers by `cmake/Shaders.cmake`. |
+| `shaders/` | GLSL: `part.*` (patterns, lighting and shadow lookup), `shadow.*` (depth only, for the shadow map), `skinned.vert` and `skinned_shadow.vert` (the same, with each vertex first bent by its bones in `skin.glsl`), `gui.*` (the interface's rectangles, clipped per rectangle), `sky.*` (the sky dome with sun, moon and stars), `grid.*`, and `common.glsl` (noise, the sky model and the air: fog and Atmosphere). Compiled to SPIR-V headers by `cmake/Shaders.cmake`. |
 
 Conventions: studs, Y up, right-handed; cameras look down their own -Z.
 The camera's depth is reversed (near plane at 1, far plane at 0), which
@@ -743,11 +743,13 @@ mouse over the 3D view, and SDL gamepads, into `Enum.KeyCode` and
 `Enum.UserInputType` numbers and reports them to the client world's
 `InputHost`. The host keeps what is held, updates one reused `InputObject`
 per key, button or stick, calls the ContextActionService actions bound to
-that input (highest priority first, until one does not pass), then fires
-UserInputService's InputBegan, InputChanged or InputEnded. The server
+that input (highest priority first, until one does not pass), recomputes
+the Input Action System's InputActions under each enabled InputContext,
+then fires UserInputService's InputBegan, InputChanged or InputEnded. The server
 world has a host too, never fed, so its scripts can call the methods.
 Keys reach scripts only while the 3D view has focus and no text field is
-being typed in. Design: `docs/design/0016-player-input.md`.
+being typed in. Design: `docs/design/0016-player-input.md` and
+`docs/design/0017-input-action-system.md`.
 
 ## Where to make common changes
 

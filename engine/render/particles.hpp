@@ -2,7 +2,7 @@
 // turning the live ones into quads to draw. Plain C++ with no GPU and no
 // instances, so it can be read and tested on its own. RenderScene reads the
 // emitters out of the place (render_scene.hpp); the renderer draws the
-// quads (renderer.hpp). The rules are in docs/design/0017-particle-emitters.md.
+// quads (renderer.hpp). The rules are in docs/design/0020-particle-emitters.md.
 #pragma once
 
 #include <array>

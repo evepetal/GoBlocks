@@ -1,4 +1,4 @@
-# 0017: Particle emitters
+# 0020: Particle emitters
 
 - **Status:** Accepted
 - **Module:** `engine/core` (value types), `engine/render` (simulation and drawing), small hooks in `engine/script` and `editor`

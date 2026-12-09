@@ -176,16 +176,53 @@ struct GridPlane {
 // no baseplate it lies on the ground plane (Y = 0).
 GridPlane find_grid_plane(const Instance& workspace);
 
-struct SceneLighting {
-    Vec3 sun_direction{0.3f, 0.8f, 0.5f};  // unit vector toward the sun
-    Vec3 ambient{0.27f, 0.27f, 0.27f};
-    Vec3 outdoor_ambient{0.27f, 0.27f, 0.27f};
-    float brightness = 3;
-    bool global_shadows = true;  // Lighting.GlobalShadows: false turns sun shadows off
+// Lighting's Atmosphere child: haze and air between the camera and far
+// things. Values are clamped to the ranges Studio's Properties panel allows.
+struct SceneAtmosphere {
+    float density = 0;   // 0..1: how quickly far parts fade into the air
+    float offset = 0;    // 0..1: high values keep far silhouettes dark instead of sky-coloured
+    float haze = 0;      // 0..10: how much Color tints the sky near the horizon
+    float glare = 0;     // 0..10: glow around the sun (needs some haze)
+    float start_distance = 0;  // studs before the air starts to show
+    Vec3 color{0.784f, 0.667f, 0.424f};  // 0..1 sRGB, as stored
+    Vec3 decay{0.361f, 0.235f, 0.055f};  // the tint away from the sun
 };
 
-// Reads the Lighting service (Ambient, OutdoorAmbient, Brightness and
-// ClockTime for the sun's position). Missing values keep the defaults.
+struct SceneLighting {
+    // Where the sun and moon are in the sky (core/lighting.hpp), unit vectors.
+    Vec3 sun{0, 1, 0};
+    Vec3 moon{0, -1, 0};
+    // The light that lights parts and casts shadows: the sun by day, the
+    // moon by night. Its colour already includes Brightness and how high
+    // the light is (low sun is warmer and weaker).
+    Vec3 sun_direction{0.3f, 0.8f, 0.5f};
+    Vec3 light_color{1, 1, 1};
+    float day = 1;  // 1 by day, 0 at night, in between at dawn and dusk
+    Vec3 ambient{0.27f, 0.27f, 0.27f};
+    Vec3 outdoor_ambient{0.27f, 0.27f, 0.27f};
+    Vec3 color_shift_top{0, 0, 0};     // tint on faces turned to the light
+    Vec3 color_shift_bottom{0, 0, 0};  // tint on faces turned away from it
+    float brightness = 3;
+    float exposure = 1;          // 2 ^ ExposureCompensation
+    float shadow_softness = 0.2f;
+    bool global_shadows = true;  // Lighting.GlobalShadows: false turns sun shadows off
+    // Lighting's linear fog. Off when an Atmosphere is present, which
+    // replaces it (our understanding of Studio; not yet checked side by side).
+    bool fog = false;
+    Vec3 fog_color{0.753f, 0.753f, 0.753f};
+    float fog_start = 0, fog_end = 100000;
+    bool has_atmosphere = false;
+    SceneAtmosphere atmosphere;
+    // From the Sky child, or these defaults when there is none.
+    bool celestial_bodies = true;
+    float sun_angular_size = 21;   // degrees, 0..60
+    float moon_angular_size = 11;  // degrees, 0..60
+    int star_count = 3000;         // 0..5000
+};
+
+// Reads the Lighting service and its Sky and Atmosphere children: the
+// clock and latitude for the sun and moon, ambient colours, fog, exposure.
+// Missing values keep the defaults.
 SceneLighting read_lighting(const Instance* lighting);
 
 // The nearest part hit by a ray, or nullptr. Each part is tested as the
