@@ -19,6 +19,8 @@ layers, and each layer only uses the layers below it:
   │
   ├── engine/input       UserInputService, ContextActionService, input actions
   │        │  uses script
+  ├── engine/backpack    Tools: equipping, Tool events, activating a held tool
+  │        │  uses script
   ├── engine/plugins     Studio plugins: plugin global, toolbars, Selection, ChangeHistoryService
   │        │  uses history and script
   ├── engine/script      Luau: sandboxed VM, task scheduler, instance API, data types
@@ -749,6 +751,17 @@ world has a host too, never fed, so its scripts can call the methods.
 Keys reach scripts only while the 3D view has focus and no text field is
 being typed in. Design: `docs/design/0016-player-input.md` and
 `docs/design/0017-input-action-system.md`.
+
+## Tools (`engine/backpack`)
+
+A `Tool` waits in the player's `Backpack`. `equip_tool` moves it into the
+character, welds its `Handle` to the part with a `RightGripAttachment`
+(the hand) using the tool's `Grip`, and puts away the tool held before.
+`ToolHost`, one per script world, gives scripts `Humanoid:EquipTool`,
+`Humanoid:UnequipTools`, `Tool:Activate` and the events `Equipped` and
+`Unequipped` (fired whenever the tool's parent becomes or stops being a
+character) and `Activated` and `Deactivated`. Design:
+`docs/design/0017-tools-and-hotbar.md`.
 
 ## Where to make common changes
 
