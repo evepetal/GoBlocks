@@ -166,6 +166,8 @@ private:
     render::SceneParts visible_;    // this frame's parts after culling, reused to save allocations
     render::SceneParts casters_;    // parts in the sun's shadow map view, likewise
     int view_width_ = 0, view_height_ = 0;  // pixels, set while drawing the panel
+    float view_scale_ = 1;                   // output pixels per GUI pixel (display density)
+    gui::GuiDrawList gui_;                  // this frame's on-screen interface
     bool show_grid_ = true;
     bool looking_ = false, panning_ = false;  // a right / middle drag started in the view
     std::string layout_path_;

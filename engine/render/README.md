@@ -2,7 +2,8 @@
 
 Draws Workspace on the GPU: the five part shapes with their materials,
 unions and other solid-modelled parts, Jointed character bodies bent at
-their joints, the sky, and the stud grid on the baseplate. Also holds the editor's viewport camera. The editor's Viewport
+their joints, the sky, the stud grid on the baseplate, and the on-screen
+interface laid out by `engine/gui` (drawn last, over everything). Also holds the editor's viewport camera. The editor's Viewport
 panel (`editor/viewport.cpp`) feeds it input and shows what it draws.
 
 | File | What it holds |
@@ -21,8 +22,8 @@ panel (`editor/viewport.cpp`) feeds it input and shows what it draws.
 
 - Its interface is `scene.hpp`, `renderer.hpp`, `camera.hpp`, `render_math.hpp`, `render_scene.hpp`, `frustum.hpp` and `shadows.hpp`: the only headers other modules may include (the `public` line in `modules.txt`). Everything else here is private and can change freely.
 - Uses `engine/core`, `engine/geometry` (part shape meshes),
-  `engine/modeling` (union meshes) and `engine/characters` (Jointed body
-  skins), plus SDL3 in `renderer.*` only
+  `engine/modeling` (union meshes), `engine/characters` (Jointed body
+  skins) and `engine/gui` (the interface's rectangles), plus SDL3 in `renderer.*` only
   (`modules.txt`). Everything but `renderer.*` runs without a GPU.
 - All art is procedural and original: no texture files.
 - Tests: `tests/test_camera.cpp`, `tests/test_scene.cpp`,

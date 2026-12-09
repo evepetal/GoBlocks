@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "editor.hpp"
+#include "engine/gui/gui_layout.hpp"
 #include "engine/render/scene.hpp"
 #include "style.hpp"
 
@@ -25,6 +26,22 @@ Instance* place_camera(Instance* workspace) {
     for (auto& c : workspace->children())
         if (c->is_a("Camera")) return c.get();
     return nullptr;
+}
+
+// Which interface the viewport shows: the local player's PlayerGui while
+// playing, otherwise StarterGui (as Studio shows it while editing) when
+// its ShowDevelopmentGui is on. Null when there is nothing to show.
+const Instance* interface_root(Instance* players, Instance* starter_gui) {
+    if (players) {
+        Value v = players->get("LocalPlayer", Access::Engine);
+        if (auto* ref = std::get_if<InstanceRef>(&v); ref && ref->get())
+            for (auto& c : ref->get()->children())
+                if (c->is_a("PlayerGui")) return c.get();
+    }
+    if (!starter_gui) return nullptr;
+    Value show = starter_gui->get("ShowDevelopmentGui", Access::Engine);
+    auto* on = std::get_if<bool>(&show);
+    return (!on || *on) ? starter_gui : nullptr;
 }
 
 bool is_locked(const Instance* inst) {
@@ -45,6 +62,7 @@ void Editor::draw_viewport() {
         const ImVec2 scale = ImGui::GetIO().DisplayFramebufferScale;
         view_width_ = int(size.x * scale.x);
         view_height_ = int(size.y * scale.y);
+        view_scale_ = scale.y > 0 ? scale.y : 1;
 
         Instance* ws = service("Workspace");
         scene_.attach(ws);  // free when it is the same Workspace as last frame
@@ -214,6 +232,13 @@ void Editor::render_viewport(SDL_GPUCommandBuffer* cmd) {
     }
     frame.camera = &camera_;
     frame.time = float(SDL_GetTicks() - start_ticks_) / 1000.0f;
+    // The on-screen interface, laid out in GUI pixels over the viewport.
+    gui_.quads.clear();
+    if (const Instance* root = interface_root(service("Players"), service("StarterGui"))) {
+        gui_ = gui::build_gui(*root, {float(view_width_) / view_scale_, float(view_height_) / view_scale_});
+        frame.gui = &gui_;
+        frame.gui_scale = view_scale_;
+    }
     renderer_.render(cmd, view_width_, view_height_, frame);
 }
 

@@ -26,6 +26,8 @@ layers, and each layer only uses the layers below it:
   ├── engine/history     undo and redo
   ├── engine/formats     open and save place and model files
   ├── engine/render      draws the place on the GPU (only renderer.* touches the GPU)
+  │        │  uses gui (the interface it draws over the 3D view)
+  ├── engine/gui         lays out ScreenGuis (frames, scrolling frames) into rectangles
   ├── engine/physics     Jolt physics, only during Play and only on unanchored parts
   ├── engine/modeling    Union, Intersect, Negate, Separate on parts
   ├── engine/characters  Blocky and Jointed rigs; Jointed bodies bend at joints
@@ -619,8 +621,8 @@ drive them with a scripted pointer (`tests/test_tools.cpp`).
 | `materials.hpp/.cpp` | One row per `Enum.Material`: which procedural pattern, its scale, contrast, roughness, highlight and glow. |
 | `camera.hpp/.cpp` | The Studio-style editor camera: WASD/QE, right-drag look, middle-drag pan, wheel zoom to the pointer, F focus, `,` `.` orbit. |
 | `render_math.hpp` | The few vector and matrix helpers the above need. |
-| `renderer.hpp/.cpp` | SDL GPU code: pipelines, the five shape meshes (from `engine/geometry`'s `make_part_mesh` at size 1, scaled per part in the shader), one instanced draw per shape, one instanced draw per union mesh (copies of a union share one mesh, uploaded once and kept while it is used), skinned parts (Jointed bodies) through their own pipelines, one instanced draw per skin, with each frame's bone moves in a storage buffer (design note 0007), transparent parts back to front, a depth-only shadow pass before the main pass, 4x MSAA when available. |
-| `shaders/` | GLSL: `part.*` (patterns, lighting and shadow lookup), `shadow.*` (depth only, for the shadow map), `skinned.vert` and `skinned_shadow.vert` (the same, with each vertex first bent by its bones in `skin.glsl`), `sky.*`, `grid.*`, and `common.glsl` (noise, sky colour). Compiled to SPIR-V headers by `cmake/Shaders.cmake`. |
+| `renderer.hpp/.cpp` | SDL GPU code: pipelines, the five shape meshes (from `engine/geometry`'s `make_part_mesh` at size 1, scaled per part in the shader), one instanced draw per shape, one instanced draw per union mesh (copies of a union share one mesh, uploaded once and kept while it is used), skinned parts (Jointed bodies) through their own pipelines, one instanced draw per skin, with each frame's bone moves in a storage buffer (design note 0007), transparent parts back to front, the interface (`engine/gui`) last in one instanced draw, a depth-only shadow pass before the main pass, 4x MSAA when available. |
+| `shaders/` | GLSL: `part.*` (patterns, lighting and shadow lookup), `shadow.*` (depth only, for the shadow map), `skinned.vert` and `skinned_shadow.vert` (the same, with each vertex first bent by its bones in `skin.glsl`), `gui.*` (the interface's rectangles, clipped per rectangle), `sky.*`, `grid.*`, and `common.glsl` (noise, sky colour). Compiled to SPIR-V headers by `cmake/Shaders.cmake`. |
 
 Conventions: studs, Y up, right-handed; cameras look down their own -Z.
 `CFrame.rot` is row-major (R00 R01 R02 R10 …) with columns right, up and
@@ -652,6 +654,20 @@ current CFrames (linear blend skinning with the parts as bones), and
 `bone_moves` gives the per-bone moves it blends. The renderer sends those
 moves to the GPU and bends the skins there (`docs/design/0007-skinned-mesh-rendering.md`).
 Files do not store skins yet. Design: `docs/design/0005-rig-presets.md`.
+
+## The on-screen interface (`engine/gui`)
+
+`build_gui(root, screen_size)` lays out every enabled `ScreenGui` under a
+`StarterGui` or `PlayerGui` into a `GuiDrawList`: filled rectangles in GUI
+pixels, back to front, each with the clip rectangle it must stay inside.
+It places each `GuiObject` from `Position`, `Size`, `AnchorPoint` and
+`SizeConstraint`, applies `UIPadding`, `ClipsDescendants` and
+`ScrollingFrame` canvases and bars, and orders by `ZIndexBehavior`. It
+reads instances and writes nothing. The renderer draws the list last, in
+one instanced draw (`shaders/gui.*`, clipping in the fragment shader); the
+editor's viewport shows `StarterGui` while editing and the player's
+`PlayerGui` in Play. Text, images and input come next. Design:
+`docs/design/0009-gui-objects.md`.
 
 ## Where to make common changes
 

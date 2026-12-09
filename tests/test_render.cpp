@@ -13,6 +13,7 @@
 #include "engine/characters/rig_presets.hpp"
 #include "engine/core/instance.hpp"
 #include "engine/geometry/cframe_math.hpp"
+#include "engine/gui/gui_layout.hpp"
 #include "engine/modeling/solid_modeling.hpp"
 #include "engine/render/render_scene.hpp"
 #include "engine/render/renderer.hpp"
@@ -117,6 +118,7 @@ int main() {
     EditorCamera camera;
     camera.look_at({0, 16, 30}, {0, 0, -3});
     // Renders one workspace and reads the picture back as RGBA rows.
+    const gui::GuiDrawList* gui_override = nullptr;  // an interface to draw over the scene
     auto draw = [&](Instance& workspace) {
         // Through the same path as the editor: a render scene, culled to the camera.
         RenderScene scene;
@@ -132,6 +134,8 @@ int main() {
         frame.shadow = fit_shadow_view(camera, float(kWidth) / kHeight, frame.lighting.sun_direction);
         scene.cull(frame.shadow.view_projection, &casters);
         frame.casters = &casters;
+        frame.gui = gui_override;
+        frame.gui_scale = 2;
 
         SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(device);
         SDL_GPUTexture* image = renderer.render(cmd, kWidth, kHeight, frame);
@@ -283,6 +287,41 @@ int main() {
         std::fprintf(stderr, "where the hand was %d %d %d\n", empty.r, empty.g, empty.b);
         CHECK(std::abs(empty.r - empty.b) < 25);
         camera = saved;
+    }
+
+    // The on-screen interface over the 3D view: a frame in its colour, and
+    // a child that its ClipsDescendants parent cuts off at its edge.
+    {
+        auto starter = Instance::create("Folder", Access::Engine);
+        auto sg = Instance::create("ScreenGui", Access::Engine);
+        sg->set_parent(starter.get());
+        auto box = Instance::create("Frame", Access::Engine);
+        box->set("Position", UDim2{{0, 40}, {0, 40}}, Access::Engine);
+        box->set("Size", UDim2{{0, 100}, {0, 80}}, Access::Engine);
+        box->set("BackgroundColor3", Color3{1, 0, 1}, Access::Engine);
+        box->set("ClipsDescendants", true, Access::Engine);
+        box->set_parent(sg.get());
+        auto child = Instance::create("Frame", Access::Engine);
+        child->set("Position", UDim2{{0, 60}, {0, 10}}, Access::Engine);
+        child->set("Size", UDim2{{0, 100}, {0, 20}}, Access::Engine);
+        child->set("BackgroundColor3", Color3{0, 1, 0}, Access::Engine);
+        child->set("BorderSizePixel", int64_t(0), Access::Engine);
+        child->set_parent(box.get());
+        // Half-size GUI pixels: every GUI pixel covers two output pixels.
+        const gui::GuiDrawList list = gui::build_gui(*starter, {kWidth / 2.0f, kHeight / 2.0f});
+        CHECK(list.quads.size() == 6);  // background, four border strips, the child
+        gui_override = &list;
+        rgba = draw(*ws);
+        gui_override = nullptr;
+        const Pixel magenta = pixel(2 * 50, 2 * 70);
+        std::fprintf(stderr, "gui frame %d %d %d\n", magenta.r, magenta.g, magenta.b);
+        CHECK(magenta.r > 220 && magenta.b > 220 && magenta.g < 40);
+        const Pixel inside = pixel(2 * 120, 2 * 60);  // the child, inside its parent
+        std::fprintf(stderr, "gui child %d %d %d\n", inside.r, inside.g, inside.b);
+        CHECK(inside.g > 220 && inside.r < 40);
+        const Pixel cut = pixel(2 * 150, 2 * 60);  // where the child would reach past its parent
+        std::fprintf(stderr, "gui clipped %d %d %d\n", cut.r, cut.g, cut.b);
+        CHECK(!(cut.g > 220 && cut.r < 40));
     }
 
     renderer.release();

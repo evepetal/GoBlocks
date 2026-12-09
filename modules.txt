@@ -97,6 +97,12 @@ module engine/characters
   public rig_presets.hpp body_skin.hpp
   tests characters
 
+module engine/gui
+  about The on-screen interface: lays out ScreenGuis into rectangles to draw.
+  uses engine/core
+  public gui_layout.hpp
+  tests gui
+
 module engine/formats
   about Reading and writing place and model files.
   uses engine/core engine/modeling
@@ -120,7 +126,7 @@ module engine/physics
 
 module engine/render
   about Drawing the place on the GPU: parts, camera, stud grid.
-  uses engine/core engine/geometry engine/modeling engine/characters
+  uses engine/core engine/geometry engine/modeling engine/characters engine/gui
   libraries sdl3
   public scene.hpp renderer.hpp camera.hpp render_math.hpp render_scene.hpp frustum.hpp shadows.hpp
   tests render camera scene render_scene
@@ -134,7 +140,7 @@ module engine/plugins
 
 module editor
   about The editor window: panels, ribbon, tools and the 3D view.
-  uses engine/core engine/history engine/geometry engine/modeling engine/formats engine/script engine/physics engine/render engine/plugins engine/profile engine/datastore
+  uses engine/core engine/history engine/geometry engine/modeling engine/formats engine/script engine/physics engine/render engine/plugins engine/profile engine/datastore engine/gui
   libraries sdl3 imgui nanosvg
   public editor_main.hpp
   tests tools editor_headless

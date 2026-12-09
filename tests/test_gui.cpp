@@ -1,0 +1,227 @@
+// Tests for engine/gui: placing GuiObjects (UDim2, AnchorPoint,
+// SizeConstraint, UIPadding), what is drawn and in which order
+// (Visible, Enabled, DisplayOrder, ZIndexBehavior), clipping, borders and
+// ScrollingFrame canvases and bars.
+#include <cstdio>
+#include <memory>
+#include <string>
+
+#include "check.hpp"
+#include "engine/core/instance.hpp"
+#include "engine/gui/gui_layout.hpp"
+
+using namespace goblocks;
+using namespace goblocks::gui;
+
+namespace {
+
+const Vector2 kScreen{800, 600};
+
+// A GuiObject under parent with a solid background, no border, and the
+// given colour (only the red channel, to tell objects apart in the list).
+Instance* frame(Instance* parent, UDim2 position, UDim2 size, float red, const char* cls = "Frame") {
+    auto f = Instance::create(cls, Access::Engine);
+    f->set("Position", position, Access::Engine);
+    f->set("Size", size, Access::Engine);
+    f->set("BackgroundColor3", Color3{red, 0, 0}, Access::Engine);
+    f->set("BorderSizePixel", int64_t(0), Access::Engine);
+    f->set_parent(parent);
+    return f.get();
+}
+
+UDim2 px(int x, int y) { return {{0, x}, {0, y}}; }
+
+bool same(const Box& a, const Box& b) {
+    return std::fabs(a.x - b.x) < 1e-3f && std::fabs(a.y - b.y) < 1e-3f && std::fabs(a.w - b.w) < 1e-3f &&
+           std::fabs(a.h - b.h) < 1e-3f;
+}
+
+// The quad drawn with this red value, or nullptr.
+const GuiQuad* quad_of(const GuiDrawList& list, float red) {
+    for (const GuiQuad& q : list.quads)
+        if (std::fabs(q.r - red) < 1e-4f) return &q;
+    return nullptr;
+}
+
+// Position of the quad with this red value in the draw order, or -1.
+int order_of(const GuiDrawList& list, float red) {
+    for (size_t i = 0; i < list.quads.size(); ++i)
+        if (std::fabs(list.quads[i].r - red) < 1e-4f) return int(i);
+    return -1;
+}
+
+struct Place {
+    std::shared_ptr<Instance> starter = Instance::create("Folder", Access::Engine);  // stands in for StarterGui
+    Instance* gui = nullptr;
+    Place() {
+        auto sg = Instance::create("ScreenGui", Access::Engine);
+        sg->set_parent(starter.get());
+        gui = sg.get();
+    }
+};
+
+// The worked example from the Creator Hub "Position and size" page: Scale
+// is a share of the parent, Offset adds pixels, AnchorPoint is a share of
+// the object's own size.
+void test_place() {
+    const Box parent{100, 50, 400, 200};
+    Box b = place({{0.5f, 20}, {0, 10}}, {{0.25f, 0}, {0, 40}}, {0, 0}, 0, parent);
+    CHECK(same(b, {100 + 200 + 20, 50 + 10, 100, 40}));
+    // Centred with AnchorPoint (0.5, 0.5).
+    b = place({{0.5f, 0}, {0.5f, 0}}, {{0, 100}, {0, 50}}, {0.5f, 0.5f}, 0, parent);
+    CHECK(same(b, {100 + 200 - 50, 50 + 100 - 25, 100, 50}));
+    // RelativeXX measures both Size scales against the width, RelativeYY
+    // against the height.
+    b = place({}, {{0.5f, 0}, {0.5f, 0}}, {0, 0}, 1, parent);
+    CHECK(same(b, {100, 50, 200, 200}));
+    b = place({}, {{0.5f, 0}, {0.5f, 0}}, {0, 0}, 2, parent);
+    CHECK(same(b, {100, 50, 100, 100}));
+    CHECK_NEAR(resolve({0.5f, -10}, 300), 140, 1e-4);
+    CHECK(same(intersect({0, 0, 10, 10}, {5, 5, 10, 10}), {5, 5, 5, 5}));
+    CHECK(intersect({0, 0, 10, 10}, {20, 20, 5, 5}).w == 0);
+}
+
+// Children are placed inside their parent; UIPadding shrinks that box.
+void test_nesting_and_padding() {
+    Place p;
+    Instance* outer = frame(p.gui, px(100, 100), px(400, 300), 0.1f);
+    frame(outer, {{1, 0}, {1, 0}}, px(50, 50), 0.2f)->set("AnchorPoint", Vector2{1, 1}, Access::Engine);
+    GuiDrawList list = build_gui(*p.starter, kScreen);
+    const GuiQuad* inner = quad_of(list, 0.2f);
+    CHECK(inner && same(inner->rect, {450, 350, 50, 50}));  // bottom-right corner of the outer frame
+
+    auto pad = Instance::create("UIPadding", Access::Engine);
+    pad->set("PaddingRight", UDim{0, 20}, Access::Engine);
+    pad->set("PaddingBottom", UDim{0.1f, 0}, Access::Engine);  // 10% of 300 = 30
+    pad->set_parent(outer);
+    list = build_gui(*p.starter, kScreen);
+    inner = quad_of(list, 0.2f);
+    CHECK(inner && same(inner->rect, {430, 320, 50, 50}));
+}
+
+// Invisible objects hide their subtree; disabled ScreenGuis draw nothing;
+// ScreenGuis stack by DisplayOrder.
+void test_visibility_and_display_order() {
+    Place p;
+    Instance* a = frame(p.gui, px(0, 0), px(10, 10), 0.1f);
+    frame(a, px(0, 0), px(5, 5), 0.2f);
+    a->set("Visible", false, Access::Engine);
+    GuiDrawList list = build_gui(*p.starter, kScreen);
+    CHECK(list.quads.empty());
+    a->set("Visible", true, Access::Engine);
+    CHECK(build_gui(*p.starter, kScreen).quads.size() == 2);
+
+    // A second ScreenGui with a lower DisplayOrder goes underneath, even
+    // though it comes later in the tree.
+    auto under = Instance::create("ScreenGui", Access::Engine);
+    under->set("DisplayOrder", int64_t(-1), Access::Engine);
+    under->set_parent(p.starter.get());
+    frame(under.get(), px(0, 0), px(10, 10), 0.3f);
+    list = build_gui(*p.starter, kScreen);
+    CHECK(order_of(list, 0.3f) == 0);
+    p.gui->set("Enabled", false, Access::Engine);
+    list = build_gui(*p.starter, kScreen);
+    CHECK(list.quads.size() == 1 && order_of(list, 0.3f) == 0);
+}
+
+// Sibling: a parent and its whole subtree draw together, siblings by
+// ZIndex. Global: ZIndex alone, across the ScreenGui.
+void test_zindex() {
+    Place p;
+    Instance* low = frame(p.gui, px(0, 0), px(100, 100), 0.1f);
+    Instance* low_child = frame(low, px(0, 0), px(50, 50), 0.2f);
+    Instance* high = frame(p.gui, px(0, 0), px(100, 100), 0.3f);
+    low->set("ZIndex", int64_t(2), Access::Engine);
+    low_child->set("ZIndex", int64_t(1), Access::Engine);
+    high->set("ZIndex", int64_t(1), Access::Engine);
+    // Sibling (the default): high (Z1) first, then low (Z2) with its child.
+    GuiDrawList list = build_gui(*p.starter, kScreen);
+    CHECK(order_of(list, 0.3f) == 0 && order_of(list, 0.1f) == 1 && order_of(list, 0.2f) == 2);
+    // Global: both Z1 objects first in tree order (the child, then high),
+    // then low; the child now draws under its parent.
+    p.gui->set("ZIndexBehavior", EnumValue{"ZIndexBehavior", 0}, Access::Engine);
+    list = build_gui(*p.starter, kScreen);
+    CHECK(order_of(list, 0.2f) == 0 && order_of(list, 0.3f) == 1 && order_of(list, 0.1f) == 2);
+}
+
+// ClipsDescendants carries the parent's box down as each child's clip.
+void test_clipping() {
+    Place p;
+    Instance* box = frame(p.gui, px(10, 10), px(100, 100), 0.1f);
+    frame(box, px(50, 50), px(100, 100), 0.2f);
+    GuiDrawList list = build_gui(*p.starter, kScreen);
+    const GuiQuad* child = quad_of(list, 0.2f);
+    CHECK(child && same(child->clip, {0, 0, 800, 600}));
+    box->set("ClipsDescendants", true, Access::Engine);
+    list = build_gui(*p.starter, kScreen);
+    child = quad_of(list, 0.2f);
+    CHECK(child && same(child->clip, {10, 10, 100, 100}));
+    CHECK(child && same(child->rect, {60, 60, 100, 100}));  // the rect is unchanged; the clip cuts it
+    // A child wholly outside its clipping parent is not drawn at all.
+    frame(box, px(500, 500), px(10, 10), 0.3f);
+    CHECK(quad_of(build_gui(*p.starter, kScreen), 0.3f) == nullptr);
+}
+
+// Borders: Outline sits outside the box, Middle straddles its edge, Inset
+// sits inside it. Four strips, in BorderColor3.
+void test_borders() {
+    Place p;
+    Instance* f = frame(p.gui, px(100, 100), px(50, 40), 0.1f);
+    f->set("BorderSizePixel", int64_t(4), Access::Engine);
+    f->set("BorderColor3", Color3{0.9f, 0, 0}, Access::Engine);
+    auto outer_of = [&]() {
+        GuiDrawList list = build_gui(*p.starter, kScreen);
+        Box top{};
+        for (const GuiQuad& q : list.quads)
+            if (std::fabs(q.r - 0.9f) < 1e-4f) {
+                top = q.rect;
+                break;  // the first strip is the top one, full width
+            }
+        CHECK(list.quads.size() == 5);
+        return top;
+    };
+    CHECK(same(outer_of(), {96, 96, 58, 4}));
+    f->set("BorderMode", EnumValue{"BorderMode", 1}, Access::Engine);
+    CHECK(same(outer_of(), {98, 98, 54, 4}));
+    f->set("BorderMode", EnumValue{"BorderMode", 2}, Access::Engine);
+    CHECK(same(outer_of(), {100, 100, 50, 4}));
+    // A fully transparent background takes its border with it.
+    f->set("BackgroundTransparency", 1.0, Access::Engine);
+    CHECK(build_gui(*p.starter, kScreen).quads.empty());
+}
+
+// A ScrollingFrame lays its children out on its canvas, moved by
+// CanvasPosition, clips them to its window and shows bars.
+void test_scrolling_frame() {
+    Place p;
+    Instance* sf = frame(p.gui, px(100, 100), px(200, 100), 0.1f, "ScrollingFrame");
+    sf->set("CanvasSize", UDim2{{0, 0}, {4, 0}}, Access::Engine);  // 200 x 400 canvas
+    sf->set("CanvasPosition", Vector2{0, 100}, Access::Engine);
+    sf->set("ScrollBarImageColor3", Color3{0.5f, 0, 0}, Access::Engine);
+    frame(sf, {{0, 0}, {0.375f, 0}}, px(20, 20), 0.2f);  // 150 down the canvas
+    GuiDrawList list = build_gui(*p.starter, kScreen);
+    const GuiQuad* child = quad_of(list, 0.2f);
+    CHECK(child && same(child->rect, {100, 100 + 150 - 100, 20, 20}));
+    CHECK(child && same(child->clip, {100, 100, 200, 100}));
+    // Only the vertical bar: the canvas is as wide as the window. A quarter
+    // of the canvas is in view, a quarter scrolled past.
+    const GuiQuad* bar = quad_of(list, 0.5f);
+    CHECK(bar && same(bar->rect, {300 - 12, 100 + 25, 12, 25}));
+    CHECK(order_of(list, 0.5f) > order_of(list, 0.2f));  // on top of the content
+    sf->set("ScrollingDirection", EnumValue{"ScrollingDirection", 1}, Access::Engine);  // X only
+    CHECK(quad_of(build_gui(*p.starter, kScreen), 0.5f) == nullptr);
+}
+
+}  // namespace
+
+int main() {
+    test_place();
+    test_nesting_and_padding();
+    test_visibility_and_display_order();
+    test_zindex();
+    test_clipping();
+    test_borders();
+    test_scrolling_frame();
+    if (failures) std::fprintf(stderr, "%d failure(s)\n", failures);
+    return failures ? 1 : 0;
+}

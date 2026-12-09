@@ -14,6 +14,8 @@
 // engine/render/CMakeLists.txt); each header defines one uint32_t array.
 #include "shaders/grid.frag.h"
 #include "shaders/grid.vert.h"
+#include "shaders/gui.frag.h"
+#include "shaders/gui.vert.h"
 #include "shaders/part.frag.h"
 #include "shaders/part.vert.h"
 #include "shaders/shadow.frag.h"
@@ -110,6 +112,19 @@ struct Vec4 {
     float x, y, z, w;
 };
 
+// One interface rectangle, read by gui.vert as per-instance attributes.
+struct GuiInstance {
+    float rect[4];   // x, y, width, height in GUI pixels
+    float color[4];  // sRGB, a = opacity
+    float clip[4];   // x0, y0, x1, y1 in GUI pixels
+};
+
+GuiInstance make_gui_instance(const gui::GuiQuad& q) {
+    return {{q.rect.x, q.rect.y, q.rect.w, q.rect.h},
+            {q.r, q.g, q.b, q.a},
+            {q.clip.x, q.clip.y, q.clip.right(), q.clip.bottom()}};
+}
+
 // Uniform blocks, laid out as std140 in the shaders (vec4s and a mat4 only,
 // so there is no padding to get wrong).
 struct SkyUniforms {
@@ -183,8 +198,10 @@ bool Renderer::init(SDL_GPUDevice* device, std::string* error) {
         shader(bytes(kSkinnedVert), sizeof kSkinnedVert, SDL_GPU_SHADERSTAGE_VERTEX, 1, 0, error, 1);
     SDL_GPUShader* skin_shadow_vs =
         shader(bytes(kSkinned_shadowVert), sizeof kSkinned_shadowVert, SDL_GPU_SHADERSTAGE_VERTEX, 1, 0, error, 1);
+    SDL_GPUShader* gui_vs = shader(bytes(kGuiVert), sizeof kGuiVert, SDL_GPU_SHADERSTAGE_VERTEX, 1, 0, error);
+    SDL_GPUShader* gui_fs = shader(bytes(kGuiFrag), sizeof kGuiFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, 0, 0, error);
     const bool shaders_ok = sky_vs && sky_fs && part_vs && part_fs && grid_vs && grid_fs && shadow_vs && shadow_fs &&
-                            skin_vs && skin_shadow_vs;
+                            skin_vs && skin_shadow_vs && gui_vs && gui_fs;
 
     // The shadow map must be both a depth target and sampled.
     shadow_format_ = SDL_GPUTextureSupportsFormat(device, SDL_GPU_TEXTUREFORMAT_D32_FLOAT, SDL_GPU_TEXTURETYPE_2D,
@@ -316,12 +333,28 @@ bool Renderer::init(SDL_GPUDevice* device, std::string* error) {
         skin_shadow.vertex_input_state.vertex_attributes = skin_shadow_attrs;
         skin_shadow.vertex_input_state.num_vertex_attributes = 8;
         skin_shadow_pipeline_ = SDL_CreateGPUGraphicsPipeline(device, &skin_shadow);
+
+        // Interface: one GuiInstance per instance and no mesh (gui.vert
+        // makes the corners), blended, depth ignored, drawn last.
+        SDL_GPUVertexBufferDescription gui_buffer{};
+        gui_buffer.slot = 0;
+        gui_buffer.pitch = sizeof(GuiInstance);
+        gui_buffer.input_rate = SDL_GPU_VERTEXINPUTRATE_INSTANCE;
+        SDL_GPUVertexAttribute gui_attrs[3]{};
+        for (Uint32 i = 0; i < 3; ++i) gui_attrs[i] = {i, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, i * 16};
+        SDL_GPUGraphicsPipelineCreateInfo gui = base_info(gui_vs, gui_fs, &blend_target);
+        gui.vertex_input_state.vertex_buffer_descriptions = &gui_buffer;
+        gui.vertex_input_state.num_vertex_buffers = 1;
+        gui.vertex_input_state.vertex_attributes = gui_attrs;
+        gui.vertex_input_state.num_vertex_attributes = 3;
+        gui_pipeline_ = SDL_CreateGPUGraphicsPipeline(device, &gui);
     }
     for (SDL_GPUShader* s :
-         {sky_vs, sky_fs, part_vs, part_fs, grid_vs, grid_fs, shadow_vs, shadow_fs, skin_vs, skin_shadow_vs})
+         {sky_vs, sky_fs, part_vs, part_fs, grid_vs, grid_fs, shadow_vs, shadow_fs, skin_vs, skin_shadow_vs, gui_vs,
+          gui_fs})
         if (s) SDL_ReleaseGPUShader(device, s);
     if (!sky_pipeline_ || !part_pipeline_ || !part_blend_pipeline_ || !grid_pipeline_ || !shadow_pipeline_ ||
-        !skin_pipeline_ || !skin_blend_pipeline_ || !skin_shadow_pipeline_) {
+        !skin_pipeline_ || !skin_blend_pipeline_ || !skin_shadow_pipeline_ || !gui_pipeline_) {
         if (error && error->empty()) *error = std::string("could not create the 3D pipelines: ") + SDL_GetError();
         release();
         return false;
@@ -511,12 +544,14 @@ void Renderer::release() {
     skin_meshes_.clear();
     for (SDL_GPUGraphicsPipeline** p : {&sky_pipeline_, &part_pipeline_, &part_blend_pipeline_, &grid_pipeline_,
                                         &shadow_pipeline_, &skin_pipeline_, &skin_blend_pipeline_,
-                                        &skin_shadow_pipeline_})
+                                        &skin_shadow_pipeline_, &gui_pipeline_})
         if (*p) SDL_ReleaseGPUGraphicsPipeline(device_, *p), *p = nullptr;
     if (shadow_map_) SDL_ReleaseGPUTexture(device_, shadow_map_), shadow_map_ = nullptr;
     if (shadow_sampler_) SDL_ReleaseGPUSampler(device_, shadow_sampler_), shadow_sampler_ = nullptr;
-    for (SDL_GPUBuffer** b : {&mesh_vertices_, &mesh_indices_, &instances_, &bones_})
+    for (SDL_GPUBuffer** b : {&mesh_vertices_, &mesh_indices_, &instances_, &bones_, &gui_instances_})
         if (*b) SDL_ReleaseGPUBuffer(device_, *b), *b = nullptr;
+    if (gui_upload_) SDL_ReleaseGPUTransferBuffer(device_, gui_upload_), gui_upload_ = nullptr;
+    gui_capacity_ = 0;
     if (instance_upload_) SDL_ReleaseGPUTransferBuffer(device_, instance_upload_), instance_upload_ = nullptr;
     if (bone_upload_) SDL_ReleaseGPUTransferBuffer(device_, bone_upload_), bone_upload_ = nullptr;
     bone_capacity_ = 0;
@@ -638,6 +673,27 @@ bool Renderer::ensure_bone_capacity(size_t count) {
         return false;
     }
     bone_capacity_ = cap;
+    return true;
+}
+
+bool Renderer::ensure_gui_capacity(size_t count) {
+    if (count <= gui_capacity_) return true;
+    size_t cap = std::max<size_t>(256, gui_capacity_);
+    while (cap < count) cap *= 2;
+    if (gui_instances_) SDL_ReleaseGPUBuffer(device_, gui_instances_);
+    if (gui_upload_) SDL_ReleaseGPUTransferBuffer(device_, gui_upload_);
+    const Uint32 bytes = Uint32(cap * sizeof(GuiInstance));
+    SDL_GPUBufferCreateInfo b{SDL_GPU_BUFFERUSAGE_VERTEX, bytes, 0};
+    SDL_GPUTransferBufferCreateInfo t{SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, bytes, 0};
+    gui_instances_ = SDL_CreateGPUBuffer(device_, &b);
+    gui_upload_ = SDL_CreateGPUTransferBuffer(device_, &t);
+    if (!gui_instances_ || !gui_upload_) {
+        if (gui_instances_) SDL_ReleaseGPUBuffer(device_, gui_instances_), gui_instances_ = nullptr;
+        if (gui_upload_) SDL_ReleaseGPUTransferBuffer(device_, gui_upload_), gui_upload_ = nullptr;
+        gui_capacity_ = 0;
+        return false;
+    }
+    gui_capacity_ = cap;
     return true;
 }
 
@@ -766,6 +822,26 @@ SDL_GPUTexture* Renderer::render(SDL_GPUCommandBuffer* cmd, int width, int heigh
     }
     release_unused_meshes();
 
+    // The interface's quads, uploaded before the passes begin. If the
+    // upload fails the frame is drawn without the interface.
+    size_t gui_count = frame.gui ? frame.gui->quads.size() : 0;
+    if (gui_count > 0) {
+        auto* gdst = ensure_gui_capacity(gui_count)
+                         ? static_cast<GuiInstance*>(SDL_MapGPUTransferBuffer(device_, gui_upload_, true))
+                         : nullptr;
+        if (!gdst) {
+            gui_count = 0;
+        } else {
+            for (size_t i = 0; i < gui_count; ++i) gdst[i] = make_gui_instance(frame.gui->quads[i]);
+            SDL_UnmapGPUTransferBuffer(device_, gui_upload_);
+            SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
+            SDL_GPUTransferBufferLocation src{gui_upload_, 0};
+            SDL_GPUBufferRegion region{gui_instances_, 0, Uint32(gui_count * sizeof(GuiInstance))};
+            SDL_UploadToGPUBuffer(copy, &src, &region, true);
+            SDL_EndGPUCopyPass(copy);
+        }
+    }
+
     SDL_GPUBufferBinding vbufs[2] = {{mesh_vertices_, 0}, {instances_, 0}};
     SDL_GPUBufferBinding ibuf{mesh_indices_, 0};
 
@@ -892,6 +968,17 @@ SDL_GPUTexture* Renderer::render(SDL_GPUCommandBuffer* cmd, int width, int heigh
             const ShapeRange& s = shapes_[int(d.shape)];
             SDL_DrawGPUIndexedPrimitives(pass, s.index_count, 1, s.first_index, s.vertex_offset, instance);
         }
+    }
+    // The interface goes over everything, in its own order (engine/gui
+    // already sorted it back to front).
+    if (gui_count > 0) {
+        const float scale = frame.gui_scale > 0 ? frame.gui_scale : 1;
+        const Vec4 screen{float(width) / scale, float(height) / scale, 0, 0};
+        SDL_BindGPUGraphicsPipeline(pass, gui_pipeline_);
+        SDL_PushGPUVertexUniformData(cmd, 0, &screen, sizeof screen);
+        SDL_GPUBufferBinding gb{gui_instances_, 0};
+        SDL_BindGPUVertexBuffers(pass, 0, &gb, 1);
+        SDL_DrawGPUPrimitives(pass, 6, Uint32(gui_count), 0, 0);
     }
     SDL_EndGPURenderPass(pass);
     return color_;

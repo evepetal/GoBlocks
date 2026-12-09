@@ -21,6 +21,7 @@
 #include <string>
 
 #include "camera.hpp"
+#include "engine/gui/gui_layout.hpp"
 #include "scene.hpp"
 #include "shadows.hpp"
 
@@ -39,6 +40,13 @@ struct FrameInput {
     // casts. Null turns shadows off for the frame.
     const SceneParts* casters = nullptr;
     ShadowView shadow;
+
+    // The on-screen interface (engine/gui), drawn over everything in list
+    // order. Its rectangles are in GUI pixels; gui_scale is how many
+    // output pixels one GUI pixel covers (the display's pixel density).
+    // Null draws no interface.
+    const gui::GuiDrawList* gui = nullptr;
+    float gui_scale = 1;
 };
 
 class Renderer {
@@ -71,6 +79,7 @@ private:
     bool ensure_targets(int width, int height);
     bool ensure_instance_capacity(size_t count);
     bool ensure_bone_capacity(size_t count);
+    bool ensure_gui_capacity(size_t count);
     bool upload_mesh_buffers(SDL_GPUCopyPass* copy, const void* vertices, Uint32 vertex_bytes,
                              const uint32_t* indices, Uint32 index_bytes, SDL_GPUBuffer** vertex_buffer,
                              SDL_GPUBuffer** index_buffer);
@@ -97,6 +106,7 @@ private:
     SDL_GPUGraphicsPipeline* skin_pipeline_ = nullptr;
     SDL_GPUGraphicsPipeline* skin_blend_pipeline_ = nullptr;
     SDL_GPUGraphicsPipeline* skin_shadow_pipeline_ = nullptr;
+    SDL_GPUGraphicsPipeline* gui_pipeline_ = nullptr;  // the interface, blended over the 3D view
 
     SDL_GPUTexture* shadow_map_ = nullptr;  // kShadowMapSize square, depth
     SDL_GPUTextureFormat shadow_format_ = SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
@@ -138,6 +148,11 @@ private:
     SDL_GPUBuffer* bones_ = nullptr;
     SDL_GPUTransferBuffer* bone_upload_ = nullptr;
     size_t bone_capacity_ = 0;
+
+    // The interface's quads for this frame (GuiInstance in renderer.cpp).
+    SDL_GPUBuffer* gui_instances_ = nullptr;
+    SDL_GPUTransferBuffer* gui_upload_ = nullptr;
+    size_t gui_capacity_ = 0;
 
     SDL_GPUBuffer* instances_ = nullptr;
     SDL_GPUTransferBuffer* instance_upload_ = nullptr;

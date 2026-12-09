@@ -125,6 +125,9 @@ endforeach()
 # Character rigs (Blocky and Jointed). See engine/characters/CMakeLists.txt.
 add_subdirectory(engine/characters)
 
+# The on-screen interface (ScreenGuis). See engine/gui/CMakeLists.txt.
+add_subdirectory(engine/gui)
+
 # Reading and writing place and model files (native formats, Roblox import).
 add_library(goblocks_formats STATIC
     engine/formats/xml.cpp
@@ -315,6 +318,10 @@ if(GOBLOCKS_BUILD_TESTS)
     target_link_libraries(test_characters PRIVATE goblocks_characters)
     goblocks_warnings(test_characters)
     add_test(NAME characters COMMAND test_characters)
+    add_executable(test_gui tests/test_gui.cpp)
+    target_link_libraries(test_gui PRIVATE goblocks_gui)
+    goblocks_warnings(test_gui)
+    add_test(NAME gui COMMAND test_gui)
 
     foreach(t camera scene render_scene)
         add_executable(test_${t} tests/test_${t}.cpp)
