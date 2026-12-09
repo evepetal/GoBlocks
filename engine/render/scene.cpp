@@ -220,7 +220,11 @@ bool read_part(const Instance& c, MeshCache* meshes, PartDraw* out, Detail detai
         // As in Studio: a see-through red, so it reads as a cutter.
         d.color = {1.0f, 0.35f, 0.35f};
         d.transparency = std::max(d.transparency, 0.5f);
+        d.cast_shadow = false;  // a cutter, not a solid
     }
+    // Studio casts a full shadow up to a cutoff and none past it, never a
+    // faded one (research/studio-screenshots.md, TransparencyShadows).
+    if (d.transparency >= kShadowCutoff) d.cast_shadow = false;
     // Fully transparent parts draw nothing (their children still can).
     return d.transparency < 1;
 }
