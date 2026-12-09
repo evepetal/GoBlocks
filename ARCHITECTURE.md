@@ -24,7 +24,8 @@ layers, and each layer only uses the layers below it:
   ├── engine/plugins     Studio plugins: plugin global, toolbars, Selection, ChangeHistoryService
   │        │  uses history and script
   ├── engine/script      Luau: sandboxed VM, task scheduler, instance API, data types
-  │        │  uses codec and datastore
+  │        │  uses codec, datastore and animation
+  ├── engine/animation   plays KeyframeSequence clips into Motor6D.Transform (uses formats)
   ├── engine/codec       values leaving a script (remotes, data stores) and their JSON form
   ├── engine/datastore   data store values in JSON files beside the place, throwaway overlay in Play
   ├── engine/replication Play's client world, kept in step with the server world
@@ -711,6 +712,18 @@ does the colliding. The camera maths is `FollowCamera`; the viewport applies
 it when `Camera.CameraType` is Custom with a Humanoid subject, and turns
 WASD and Space into the Humanoid's `MoveDirection` and `Jump`. Design:
 `docs/design/0015-default-character.md`.
+
+## Animation (`engine/animation`)
+
+Scripts call `Animator:LoadAnimation(animation)`; the Animation's
+`AnimationId` names a local model file holding a KeyframeSequence, read
+once into a `Clip`. Each played frame, between RunService's PreAnimation
+and PreSimulation, every Animator advances its tracks and blends them per
+joint (highest priority first, by weight within a priority) into each
+`Motor6D.Transform`. On the server, physics moves the parts: when it writes
+a body's parts back it applies `C0 * Transform * inverse(C1)` along the
+joints. The client world has no physics, so `pose_parts` moves them there.
+Design: `docs/design/0017-animation-playback.md`.
 
 ## The on-screen interface (`engine/gui`)
 

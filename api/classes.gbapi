@@ -500,6 +500,65 @@ class Humanoid : Instance
 
 # Finds instances by tag (engine/script/collection_service.cpp).
 class CollectionService : Instance service nocreate
+# ---------------------------------------------------------------- animation (engine/animation)
+# Defaults follow the Studio probe (studio-probes/results/class-defaults.md).
+
+# Points at a clip. AnimationId is a local file path (or file:// URL) of a
+# model file holding a KeyframeSequence; asset ids need Roblox's servers and
+# load nothing.
+class Animation : Instance
+  @Data
+  AnimationId Content = ""
+
+# Plays AnimationTracks on the rig it sits in: a Humanoid's or an
+# AnimationController's child, inside the character Model.
+class Animator : Instance
+
+# Stands in for a Humanoid on rigs that only animate.
+class AnimationController : Instance
+
+class AnimationClip : Instance abstract
+  @Behavior
+  Loop bool = true
+  Priority Enum.AnimationPriority = Action
+
+# A clip made of Keyframes; the Animation Editor saves these.
+class KeyframeSequence : AnimationClip
+
+class Keyframe : Instance
+  @Data
+  Time float = 0
+
+class PoseBase : Instance abstract
+  @Data
+  EasingDirection Enum.PoseEasingDirection = In
+  EasingStyle Enum.PoseEasingStyle = Linear
+  Weight float = 1
+
+# One joint's pose in a Keyframe. Named after the joint's Part1; nested
+# Poses follow the rig's part tree.
+class Pose : PoseBase
+  @Data
+  CFrame CFrame = identity
+
+# A named event on a Keyframe (AnimationTrack:GetMarkerReachedSignal).
+class KeyframeMarker : Instance
+  @Data
+  Value string = ""
+
+# Made by Animator:LoadAnimation; never saved. engine/animation keeps the
+# read-only values current while it plays.
+class AnimationTrack : Instance nocreate
+  @Data
+  Animation Ref<Animation> !ro !nosave
+  IsPlaying bool = false !ro !nosave
+  Length float = 0 !ro !nosave
+  Looped bool = false !nosave
+  Priority Enum.AnimationPriority = Action !nosave
+  Speed float = 1 !ro !nosave
+  TimePosition float = 0 !nosave
+  WeightCurrent float = 0 !ro !nosave
+  WeightTarget float = 1 !ro !nosave
 
 # Frame events and the context scripts run in (engine/script/run_service.cpp).
 class RunService : Instance service nocreate

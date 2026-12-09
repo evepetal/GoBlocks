@@ -191,6 +191,7 @@ void ScriptVM::install_globals() {
     register_lighting_api(L_);
     register_run_service(L_);
     register_collection_service(L_);
+    register_animation_api(L_);
     register_globals(L_);
 }
 

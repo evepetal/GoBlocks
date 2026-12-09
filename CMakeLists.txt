@@ -97,8 +97,9 @@ add_library(goblocks_script STATIC
     engine/script/remotes.cpp
     engine/script/run_service.cpp
     engine/script/collection_service.cpp
+    engine/script/animation_api.cpp
     ${GOBLOCKS_SCRIPT_TYPE_SOURCES})
-target_link_libraries(goblocks_script PUBLIC goblocks_core goblocks_codec goblocks_datastore Luau.VM Luau.Compiler PRIVATE goblocks_profile)
+target_link_libraries(goblocks_script PUBLIC goblocks_core goblocks_codec goblocks_datastore Luau.VM Luau.Compiler PRIVATE goblocks_profile goblocks_animation)
 target_compile_definitions(goblocks_script PRIVATE GOBLOCKS_VERSION="${PROJECT_VERSION}")
 if(MSVC)
     target_compile_options(goblocks_script PRIVATE /W4)
@@ -132,6 +133,8 @@ endforeach()
 
 # Character rigs (Blocky and Jointed). See engine/characters/CMakeLists.txt.
 add_subdirectory(engine/characters)
+# Animation playback (Animator, KeyframeSequence clips). See engine/animation/CMakeLists.txt.
+add_subdirectory(engine/animation)
 
 # The on-screen interface (ScreenGuis), with its text rasteriser and font.
 # See engine/gui/CMakeLists.txt and cmake/GuiDependencies.cmake.
@@ -432,6 +435,11 @@ if(GOBLOCKS_BUILD_TESTS)
     target_link_libraries(test_physics PRIVATE goblocks_physics goblocks_modeling)
     goblocks_warnings(test_physics)
     add_test(NAME physics COMMAND test_physics)
+
+    add_executable(test_animation tests/test_animation.cpp)
+    target_link_libraries(test_animation PRIVATE goblocks_animation goblocks_formats)
+    goblocks_warnings(test_animation)
+    add_test(NAME animation COMMAND test_animation)
 
     add_executable(test_plugins_luau tests/test_plugins_luau.cpp)
     target_link_libraries(test_plugins_luau PRIVATE goblocks_plugins_luau)

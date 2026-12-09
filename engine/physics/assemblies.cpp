@@ -92,6 +92,7 @@ std::vector<Assembly> build_assemblies(const std::vector<Instance*>& parts,
         std::unordered_map<Instance*, CFrame> placed{{a.root, CFrame{}}};
         a.parts.push_back(a.root);
         a.offsets.push_back(CFrame{});
+        a.placed_by.push_back({});
         for (size_t next = 0; next < a.parts.size(); ++next) {
             Instance* from = a.parts[next];
             CFrame from_offset = a.offsets[next];
@@ -105,6 +106,7 @@ std::vector<Assembly> build_assemblies(const std::vector<Instance*>& parts,
                 placed.emplace(to, to_offset);
                 a.parts.push_back(to);
                 a.offsets.push_back(to_offset);
+                a.placed_by.push_back({next, link.joint, forward});
             }
         }
         out.push_back(std::move(a));
