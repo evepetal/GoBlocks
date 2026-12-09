@@ -108,7 +108,7 @@ void Editor::start_play() {
     // until the Avatar Settings panel lets the user choose.
     for (const auto& players : copy->children()) {
         if (!players->is_a("Players") || players->children().empty()) continue;
-        characters::spawn_character(*copy, *players->children().back(), characters::RigPreset::Jointed);
+        characters::spawn_character(*copy, *players->children().back());
     }
     following_ = false;
 
