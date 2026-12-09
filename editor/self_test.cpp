@@ -112,6 +112,22 @@ int Editor::run_self_test() {
         frame();
     }
 
+    // Properties with several objects selected: the panel draws the shared
+    // rows (a Part and a Model share Name, Archivable, ...), titled with the count.
+    {
+        Instance* model = add_instance("Model", ws, false);
+        Instance* part = add_instance("Part", ws, false);
+        selection_ = {part, model};
+        frame();
+        ImGuiWindow* w = ImGui::FindWindowByName("###Properties");
+        check(w && w->WasActive && !w->Hidden, "properties draws for a mixed selection");
+        selection_.clear();
+        model->set_parent(nullptr);
+        part->set_parent(nullptr);
+        checkpoint("Test cleanup");
+        frame();
+    }
+
     // Solid modelling: two overlapping parts become one union, which
     // separates back into two parts; each is one undo step.
     {

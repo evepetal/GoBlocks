@@ -17,12 +17,21 @@ const char* enum_item_name(const api::EnumInfo* e, int32_t value) {
         if (e->items[i].value == value) return e->items[i].name;
     return "?";
 }
+
+// The property called `name` on `inst`, if it has one of the same type as
+// `like`. Properties that share a name but not a type are not "the same".
+const api::PropInfo* matching_property(const Reflection& r, Instance* inst, const api::PropInfo* like) {
+    const api::PropInfo* p = r.find_property(inst->class_info(), like->name);
+    return p && p->type == like->type && std::string_view(p->type_arg) == like->type_arg ? p : nullptr;
+}
 }  // namespace
 
 void Editor::draw_properties() {
     std::string title = selection_.size() == 1
                             ? std::string(kProperties) + " - " + std::string(selection_[0]->class_name()) + " \"" +
                                   selection_[0]->name() + "\"###" + kProperties
+                        : selection_.size() > 1
+                            ? std::string(kProperties) + " - " + std::to_string(selection_.size()) + " objects###" + kProperties
                             : std::string(kProperties) + "###" + kProperties;
     if (!ImGui::Begin(title.c_str(), &show_properties_)) {
         ImGui::End();
@@ -30,13 +39,16 @@ void Editor::draw_properties() {
     }
     ImGui::SetNextItemWidth(-1);
     ImGui::InputTextWithHint("##filter", "Filter Properties", properties_search_, sizeof properties_search_);
-    if (selection_.size() != 1) {
-        ImGui::TextColored(kTextDim, selection_.empty() ? "Select an object to see its properties."
-                                                        : "Editing several objects at once arrives in M2.");
+    if (selection_.empty()) {
+        ImGui::TextColored(kTextDim, "Select an object to see its properties.");
         ImGui::End();
         return;
     }
-    Instance* inst = selection_[0];
+    // With several objects selected, show the properties they all share (same
+    // name and type). The first object supplies the value shown; a row where
+    // the others differ is marked "(mixed)", and an edit is written to all.
+    const std::vector<Instance*> targets = selection_;  // an edit can change selection_; keep this frame's
+    Instance* inst = targets[0];
     const Reflection& r = Reflection::get();
 
     // Group properties by category in the order the database lists them.
@@ -44,6 +56,9 @@ void Editor::draw_properties() {
     std::map<std::string, std::vector<const api::PropInfo*>> groups;
     for (const api::PropInfo* p : r.properties(inst->class_info())) {
         if ((p->flags & api::Hidden) || !contains_ci(p->name, properties_search_)) continue;
+        bool shared = true;
+        for (size_t i = 1; i < targets.size() && shared; ++i) shared = matching_property(r, targets[i], p) != nullptr;
+        if (!shared) continue;
         if (!groups.count(p->category)) order.push_back(p->category);
         groups[p->category].push_back(p);
     }
@@ -60,12 +75,16 @@ void Editor::draw_properties() {
                             std::string_view(p->name) == "ClassName";
             ImGui::TableNextRow();
             ImGui::TableSetColumnIndex(0);
-            ImGui::TextColored(ro ? kTextDim : kText, "%s", p->name);
+            Value v = inst->get(p->name, Access::Engine);
+            bool mixed = false;
+            for (size_t i = 1; i < targets.size() && !mixed; ++i)
+                mixed = !values_equal(v, targets[i]->get(p->name, Access::Engine));
+            if (mixed) ImGui::TextColored(kTextDim, "%s (mixed)", p->name);
+            else ImGui::TextColored(ro ? kTextDim : kText, "%s", p->name);
             ImGui::TableSetColumnIndex(1);
             ImGui::PushID(p->name);
             ImGui::SetNextItemWidth(-1);
             ImGui::BeginDisabled(ro);
-            Value v = inst->get(p->name, Access::Engine);
             bool changed = false;
             std::visit(
                 [&](auto& x) {
@@ -109,12 +128,14 @@ void Editor::draw_properties() {
                 v);
             ImGui::EndDisabled();
             if (changed && !ro) {
-                try {
-                    inst->set(p->name, v, Access::Engine);
-                    pending_step_ = std::string("Change ") + p->name;  // closed when the widget is let go
-                } catch (const PropertyError& e) {
-                    log(LogLine::Error, e.message);
+                for (Instance* t : targets) {
+                    try {
+                        t->set(p->name, v, Access::Engine);
+                    } catch (const PropertyError& e) {
+                        log(LogLine::Error, e.message);
+                    }
                 }
+                pending_step_ = std::string("Change ") + p->name;  // closed when the widget is let go
             }
             ImGui::PopID();
         }

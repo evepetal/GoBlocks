@@ -517,7 +517,7 @@ Jolt is linked privately; no header outside this folder includes it.
 | `plugin_input.cpp` | The active plugin's mouse and keys in the viewport (picking through its TargetFilter, Up events to the plugin that got the Down), and how plugin tools and the editor's own tools take turns. |
 | `toolbar.cpp` | Menu bar, ribbon tabs and buttons, command bar, status bar. |
 | `explorer.cpp` | Explorer panel: the instance tree, search, Shift-click ranges, drag the selection to reparent, open to a selected row. |
-| `properties.cpp` | Properties panel: one widget per value type, grouped by category. |
+| `properties.cpp` | Properties panel: one widget per value type, grouped by category. With several objects selected, the shared properties, edited on all at once. |
 | `toolbox.cpp` | Toolbox panel: local parts and materials only (no online store). |
 | `output.cpp` | Output panel: the log with filters. |
 | `profiler.cpp` | Profiler panel (View > Profiler, Ctrl+Alt+F6): a frame-time graph of recent frames (click a bar to inspect it), a timeline of that frame's zones, and per-zone totals. Data comes from `engine/profile`. |
