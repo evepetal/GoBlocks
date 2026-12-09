@@ -17,6 +17,8 @@ layers, and each layer only uses the layers below it:
   │
  editor              the window: panels, ribbon, Move/Scale/Rotate tools, 3D view
   │
+  ├── engine/input       UserInputService and ContextActionService in Play
+  │        │  uses script
   ├── engine/plugins     Studio plugins: plugin global, toolbars, Selection, ChangeHistoryService
   │        │  uses history and script
   ├── engine/script      Luau: sandboxed VM, task scheduler, instance API, data types
@@ -702,6 +704,19 @@ by the shader from a radius and band width on each quad. While playing,
 mouse wheel scrolls ScrollingFrames (`scroll_at`). Button and text input
 come next. Design: `docs/design/0009-gui-objects.md`, layouts
 `docs/design/0014-gui-layouts.md`.
+
+## Player input (`engine/input`)
+
+While playing, the editor (`editor/play_input.cpp`) turns the keys and
+mouse over the 3D view, and SDL gamepads, into `Enum.KeyCode` and
+`Enum.UserInputType` numbers and reports them to the client world's
+`InputHost`. The host keeps what is held, updates one reused `InputObject`
+per key, button or stick, calls the ContextActionService actions bound to
+that input (highest priority first, until one does not pass), then fires
+UserInputService's InputBegan, InputChanged or InputEnded. The server
+world has a host too, never fed, so its scripts can call the methods.
+Keys reach scripts only while the 3D view has focus and no text field is
+being typed in. Design: `docs/design/0015-player-input.md`.
 
 ## Where to make common changes
 

@@ -171,6 +171,7 @@ void Editor::viewport_input(float width, float height, float origin_x, float ori
         }
     }
     camera_.update(in);
+    if (playing()) play_input(origin_x, origin_y, hovered, focused);
 
     // A left click that did not drag picks the part under the pointer, as
     // in Studio: locked parts (the baseplate) cannot be clicked, and Shift

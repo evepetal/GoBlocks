@@ -1,6 +1,6 @@
 # 0015: Player input (UserInputService and ContextActionService)
 
-- **Status:** Proposed
+- **Status:** Done
 - **Module:** `engine/input` (new), fed by `editor`
 - **Pull request:** the one that adds this note
 
