@@ -95,4 +95,48 @@ CFrame lerp(const CFrame& a, const CFrame& b, float t) {
     return r;
 }
 
+namespace {
+// How close the middle angle's cosine must be to 0 before the lock needs
+// care. Both are measured values; see orientation_of in
+// engine/core/instance.cpp, which explains the method and holds the same
+// maths in degrees for the Orientation property. Keep the two in step.
+constexpr double kNearLock = 1e-2;  // within about 0.6 degrees of +-90
+constexpr double kLock = 1e-5;      // the last angle is lost in rounding error
+constexpr double kTwoPi = 2 * 3.14159265358979323846;
+}  // namespace
+
+void to_euler_yxz(const Mat3& m, double& x, double& y, double& z) {
+    // R = Ry * Rx * Rz has (sy cx, -sx, cy cx) as its last column and
+    // (cx sz, cx cz, -sx) as its middle row.
+    double cos_x = std::hypot(double(m[2]), double(m[8]));
+    x = std::atan2(-double(m[5]), cos_x);
+    if (cos_x > kNearLock) {
+        y = std::atan2(double(m[2]), double(m[8]));
+        z = std::atan2(double(m[3]), double(m[4]));
+        return;
+    }
+    // Near x = +-90 only y - z (at +90) or y + z (at -90) is well defined:
+    // m[0] is its cosine and -m[6] its sine.
+    z = cos_x > kLock ? std::atan2(double(m[3]), double(m[4])) : 0.0;
+    double sign = m[5] < 0 ? 1.0 : -1.0;
+    y = std::remainder(std::atan2(-double(m[6]), double(m[0])) + sign * z, kTwoPi);
+}
+
+void to_euler_xyz(const Mat3& m, double& x, double& y, double& z) {
+    // R = Rx * Ry * Rz has (cy cz, -cy sz, sy) as its first row and
+    // (sy, -sx cy, cx cy) as its last column.
+    double cos_y = std::hypot(double(m[0]), double(m[1]));
+    y = std::atan2(double(m[2]), cos_y);
+    if (cos_y > kNearLock) {
+        x = std::atan2(-double(m[5]), double(m[8]));
+        z = std::atan2(-double(m[1]), double(m[0]));
+        return;
+    }
+    // Near y = +-90 only z + x (at +90) or z - x (at -90) is well defined:
+    // m[4] is its cosine and m[3] its sine.
+    z = cos_y > kLock ? std::atan2(-double(m[1]), double(m[0])) : 0.0;
+    double sign = m[2] > 0 ? 1.0 : -1.0;
+    x = std::remainder(sign * (std::atan2(double(m[3]), double(m[4])) - z), kTwoPi);
+}
+
 }  // namespace goblocks::script::math

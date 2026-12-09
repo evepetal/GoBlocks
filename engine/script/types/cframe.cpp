@@ -148,20 +148,22 @@ int m_get_components(lua_State* L) {
     for (float r : c.rot) lua_pushnumber(L, r);
     return 12;
 }
-// R = Rx(a) * Ry(b) * Rz(c)
+// R = Rx(x) * Ry(y) * Rz(z); returns x, y, z
 int m_to_euler_xyz(lua_State* L) {
-    const Mat3& m = check_cframe(L, 1).rot;
-    lua_pushnumber(L, std::atan2(-m[5], m[8]));
-    lua_pushnumber(L, std::asin(std::fmax(-1.f, std::fmin(1.f, m[2]))));
-    lua_pushnumber(L, std::atan2(-m[1], m[0]));
+    double x, y, z;
+    to_euler_xyz(check_cframe(L, 1).rot, x, y, z);
+    lua_pushnumber(L, x);
+    lua_pushnumber(L, y);
+    lua_pushnumber(L, z);
     return 3;
 }
 // R = Ry(y) * Rx(x) * Rz(z); returns x, y, z
 int m_to_euler_yxz(lua_State* L) {
-    const Mat3& m = check_cframe(L, 1).rot;
-    lua_pushnumber(L, std::asin(std::fmax(-1.f, std::fmin(1.f, -m[5]))));
-    lua_pushnumber(L, std::atan2(m[2], m[8]));
-    lua_pushnumber(L, std::atan2(m[3], m[4]));
+    double x, y, z;
+    to_euler_yxz(check_cframe(L, 1).rot, x, y, z);
+    lua_pushnumber(L, x);
+    lua_pushnumber(L, y);
+    lua_pushnumber(L, z);
     return 3;
 }
 int m_to_axis_angle(lua_State* L) {

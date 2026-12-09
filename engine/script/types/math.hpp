@@ -57,6 +57,14 @@ Mat3 from_axis_angle(Vector3 axis, float angle);
 // Gram-Schmidt: the nearest proper rotation, keeping the back (Z) axis.
 Mat3 orthonormalize(const Mat3& m);
 
+// Euler angles of a rotation in radians, reliable at and near gimbal lock
+// (the middle angle at +-90 degrees), where the first and last angles turn
+// about the same axis and the last one is reported as 0.
+// to_euler_yxz: R = Ry(y) * Rx(x) * Rz(z), the order Orientation uses.
+// to_euler_xyz: R = Rx(x) * Ry(y) * Rz(z), the order CFrame.Angles uses.
+void to_euler_yxz(const Mat3& m, double& x, double& y, double& z);
+void to_euler_xyz(const Mat3& m, double& x, double& y, double& z);
+
 // CFrame composition: a * b, and the inverse.
 CFrame compose(const CFrame& a, const CFrame& b);
 CFrame inverse(const CFrame& c);
