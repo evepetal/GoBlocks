@@ -52,6 +52,15 @@ public:
     // made on first request so instances nobody listens to stay small.
     Signal<>& property_changed_signal(std::string_view prop);
 
+    // ---- Tree signals (ChildAdded, ChildRemoved) ----
+    // Fired by set_parent on the old and new parent, after the move and
+    // before the child's own Changed("Parent"). Undo history uses ChildAdded
+    // to notice instances entering a place it watches. If a ChildRemoved
+    // handler moves the child again, the outer move fires nothing more: the
+    // inner one already reported where the child really went.
+    Signal<Instance*>& child_added() { return child_added_; }
+    Signal<Instance*>& child_removed() { return child_removed_; }
+
     // ---- Attributes (SetAttribute, GetAttribute, GetAttributes) ----
     // Typed custom data any instance can carry. Setting Nil removes the
     // attribute. Throws PropertyError for bad names or unsupported types.
@@ -80,6 +89,8 @@ private:
 
     Signal<const std::string&> changed_;
     Signal<const std::string&> attribute_changed_;
+    Signal<Instance*> child_added_;
+    Signal<Instance*> child_removed_;
     // Keyed by name; std::map nodes never move, so references stay valid.
     std::map<std::string, Signal<>, std::less<>> property_signals_;
     std::map<std::string, Signal<>, std::less<>> attribute_signals_;

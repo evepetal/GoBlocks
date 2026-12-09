@@ -12,6 +12,8 @@ api/*.gbapi ──(tools/gen_api.py, at build time)──> reflection.gen.hpp + 
 engine/core   Value · Reflection · Instance  <────────────┘
      │            the object model: a tree of instances whose
      │            properties come from the generated tables
+     ├──────> engine/history   History: undo and redo, fed by the
+     │                         object model's change signals
      ▼
 editor/       Editor (SDL3 window + GPU, Dear ImGui panels)
      │            shows and edits one place: a DataModel tree
@@ -32,6 +34,7 @@ player, command-line tools).
 | `api/` | The class database: every class, property, enum and script global, in a small text format. The single source of truth for what exists. | `classes.gbapi` |
 | `tools/` | Build-time scripts. `gen_api.py` checks the database and writes the C++ tables; `fetch_icons.py` vendors and checks icons. | `gen_api.py` docstring |
 | `engine/core/` | The object model. `value.*` (property value types and comparing them), `signal.hpp` (event handlers), `reflection.*` (look up classes, properties, enums, globals), `instance.*` (the tree of objects), `attributes.cpp` (custom data on instances). | `instance.hpp` |
+| `engine/history/` | Undo and redo for one place (`History`): records property, attribute and parent changes, groups them into steps with waypoints or recordings. | `history.hpp` |
 | `editor/` | The editor window. One `Editor` class whose methods are split by job, one file each (below). | `editor.hpp` |
 | `app/` | `main.cpp`, the `goblocks` executable. | |
 | `tests/` | Tests run by CTest. | |
@@ -59,6 +62,9 @@ player, command-line tools).
   and then `changed()` after the value is stored, and only when it really
   changed (`values_equal`). These back Instance.Changed and
   GetPropertyChangedSignal.
+- **Tree events**: `set_parent` fires `child_removed()` on the old parent
+  and `child_added()` on the new one after the tree is updated, then the
+  child's own Changed("Parent"). These back ChildAdded and ChildRemoved.
 - **Attributes** (`attributes.cpp`): `set_attribute`, `get_attribute`,
   `attributes()` (sorted by name), `attribute_changed()` and
   `attribute_changed_signal(name)`. Names are 1–100 letters, digits or
@@ -69,6 +75,50 @@ player, command-line tools).
 
 To add a property or class, edit `api/classes.gbapi` and rebuild; no C++
 change is needed for it to appear in the Properties panel.
+
+## Undo and redo (`engine/history`)
+
+`History` watches one place (usually the DataModel) and records changes as
+they happen, so nothing that edits the place has to report to it. Editor
+tools, scripts and plugins just change instances, then name the step.
+
+- **What is recorded**: writes to saved, writable properties (not derived
+  ones like Position, which the engine recomputes from CFrame), attribute
+  changes, and Parent changes. A change signal only says *that* something
+  changed, so History keeps its own copy of each watched instance's values
+  to know the old one.
+- **Create and delete are reparents.** An instance entering the watched
+  tree (seen through `child_added`) is an insert; leaving it is a delete.
+  Steps hold `shared_ptr`s to the instances they touch and to any instance
+  a recorded value points at, so undoing a delete brings back the same
+  object. Edits made while an instance is outside the place are not
+  recorded: they are part of what gets inserted.
+- **Steps**: changes collect until `set_waypoint(name)` closes them into
+  one undo step. Consecutive writes to the same property merge (a drag is
+  one change). `undo()` first undoes anything since the last waypoint.
+  Any new change clears the redo list. Oldest steps drop past
+  `set_max_steps` (256).
+- **Recordings** mirror ChangeHistoryService's TryBeginRecording and
+  FinishRecording: one open recording per owner (plugin), changes go to
+  the newest open one, and finishing commits, cancels (reverts) or appends
+  to the previous step. Undo and redo refuse while a recording is open.
+- Undo and redo write values back with `Access::Engine` while a flag stops
+  those writes from being recorded again. They never throw: a write the
+  place now refuses (possible after edits made while history was disabled)
+  is skipped and reported through `write_failed()`, and the rest of the
+  step still applies.
+- **View-only state is not recorded.** Every Camera, and any instance
+  passed to `ignore()`, is skipped with everything under it, so the
+  viewport can write Camera.CFrame every frame without filling the undo
+  list.
+- **Known cost**: History keeps its own copy of every recorded property of
+  every instance in the place, which roughly doubles property memory on a
+  big place. If Changed ever carries the old value (or `engine/core` gets
+  a before-change hook), that copy can go.
+
+The plugin layer (M5) maps ChangeHistoryService straight onto this class:
+SetWaypoint → `set_waypoint`, GetCanUndo → `can_undo`, OnUndo → `undone()`,
+and so on. The editor owns one `History` per open place.
 
 ## The editor (`editor/`)
 
@@ -99,6 +149,7 @@ actions to change it.
 | Add a ribbon button | `toolbar.cpp` (`draw_ribbon`) and an icon line in `assets/icons/icons.map` |
 | Add a panel | a new `editor/<panel>.cpp`, a `draw_<panel>` method in `editor.hpp`, a call in `Editor::frame`, a dock slot in `default_layout`, and the file in `CMakeLists.txt` |
 | Change colours or spacing | `editor/style.hpp` and `style.cpp` |
+| Make an editor action undoable | nothing to record by hand: change the instances, then call `history.set_waypoint("Action name")` |
 | Add a third-party library | `cmake/Dependencies.cmake` (pinned tag or commit) and its licence in `THIRD_PARTY_NOTICES.md` |
 
 ## Conventions
@@ -116,5 +167,6 @@ actions to change it.
 
 Later milestones add folders here as they land: a renderer (M1), saving and
 loading places (M2), Luau scripting and play mode (M3), solid modelling
-(M4) and plugins (M5). Each gets its own folder under `engine/` and a row
+(M4) and plugins (M5), which will expose `engine/history` as
+ChangeHistoryService. Each gets its own folder under `engine/` and a row
 in the tables above.

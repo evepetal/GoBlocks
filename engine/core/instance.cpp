@@ -41,12 +41,23 @@ void Instance::set_parent(Instance* new_parent) {
     for (Instance* a = new_parent; a; a = a->parent_)
         if (a == this) throw PropertyError{"Attempt to set parent of " + name() + " would result in a circular reference"};
     std::shared_ptr<Instance> self = shared_from_this();  // keep alive while moving
-    if (parent_) {
-        auto& sib = parent_->children_;
+    // Hold the old parent too: a ChildRemoved handler may release it.
+    std::shared_ptr<Instance> old_parent = parent_ ? parent_->shared_from_this() : nullptr;
+    std::shared_ptr<Instance> keep_new_parent = new_parent ? new_parent->shared_from_this() : nullptr;
+    if (old_parent) {
+        auto& sib = old_parent->children_;
         sib.erase(std::remove(sib.begin(), sib.end(), self), sib.end());
     }
     parent_ = new_parent;
     if (new_parent) new_parent->children_.push_back(self);
+    // The tree is fully updated before any handler runs, so handlers see a
+    // consistent place whatever order they were connected in.
+    if (old_parent) old_parent->child_removed_.fire(this);
+    // A ChildRemoved handler may have moved this instance again; that
+    // nested set_parent already fired the events for where it ended up.
+    if (parent_ != new_parent) return;
+    if (new_parent) new_parent->child_added_.fire(this);
+    if (parent_ != new_parent) return;
     fire_property_changed("Parent");
 }
 
