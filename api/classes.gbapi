@@ -911,8 +911,9 @@ class MaterialVariant : Instance
   # Stored; physics does not read it yet.
   CustomPhysicalProperties PhysicalProperties = nil
 
-# A MeshPart's own maps, laid on the mesh's UVs. Drawn from pull request
-# two of design note 0035.
+# A MeshPart's own maps, laid on the mesh's UVs (design note 0035). Only
+# a MeshPart's first SurfaceAppearance child is drawn; it wins over a
+# MaterialVariant.
 class SurfaceAppearance : Instance
   @Appearance
   ColorMap Content = ""

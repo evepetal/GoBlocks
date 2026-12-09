@@ -101,7 +101,7 @@ quads to the renderer. Scripts' `Emit` and `Clear` reach it through
 - Sphere, Cylinder and Disc shapes and the Drag formula are our reading of
   the Creator Hub, not checked against Studio.
 
-## Textured materials (MaterialVariant)
+## Textured materials (MaterialVariant, SurfaceAppearance)
 
 `scene.cpp` gives a part the maps of the MaterialVariant it uses (found by
 `engine/core/material_variants.hpp`, shared with scripts) as a
@@ -114,7 +114,15 @@ MaterialService changes. Rules and what is left out (Organic tiling,
 emissive maps, CustomPhysicalProperties): design note
 `docs/design/0035-material-variants-and-surface-appearance.md`.
 
+A MeshPart's SurfaceAppearance gives a `SurfaceMaps` too, with
+`studs_per_tile` 0: `part.frag` then reads the mesh's own UVs (kept by the
+mesh file readers in `geometry::Mesh::uvs`) and applies `AlphaMode` and
+`Color`. ResampleMode Pixelated gets a nearest-texel copy of each map and
+a nearest sampler.
+
 - Up to 128 distinct maps; more draw untextured.
+- Cut-out areas (AlphaMode Transparency) still cast a full shadow: the
+  shadow pass draws no textures.
 - The metalness response is tuned by eye, not compared with Studio.
 
 ## Known costs

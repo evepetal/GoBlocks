@@ -13,7 +13,9 @@ layout(location = 5) flat in vec4 material;
 layout(location = 6) flat in vec4 extra;
 layout(location = 7) flat in vec4 size;
 layout(location = 8) flat in vec4 maps;     // surface map layers: colour, normal, roughness, metalness; -1 none
-layout(location = 9) flat in vec4 surface;  // x: studs one copy of the maps covers
+layout(location = 9) flat in vec4 surface;  // x: studs per copy of the maps (0: mesh UVs), y: Enum.AlphaMode, z: pixelated
+layout(location = 10) in vec2 mesh_uv;      // the mesh's texture coordinates (SurfaceAppearance)
+layout(location = 11) flat in vec4 tint;    // SurfaceAppearance.Color, sRGB
 
 layout(location = 0) out vec4 out_color;
 
@@ -36,6 +38,11 @@ layout(set = 2, binding = 0) uniform sampler2DShadow shadow_map;
 // MaterialVariant maps (design note 0035): one layer per image, shared by
 // every part (textures.hpp).
 layout(set = 2, binding = 1) uniform sampler2DArray surface_maps;
+layout(set = 2, binding = 2) uniform sampler2DArray surface_maps_nearest;  // ResampleMode Pixelated
+
+vec4 surface_map(vec2 uv, float layer) {
+    return surface.z > 0.5 ? texture(surface_maps_nearest, vec3(uv, layer)) : texture(surface_maps, vec3(uv, layer));
+}
 
 // How much sunlight reaches p: 1 in the open, 0 in full shadow. n faces the
 // viewer.
@@ -207,24 +214,44 @@ void main() {
     vec2 pat = pattern(kind, uv, local_pos / scale, contrast);
 
     vec3 base = to_linear(color.rgb) * max(pat.x, 0.0);
-    // A MaterialVariant's maps, tiled in studs on the face the normal points
-    // at most. Image rows run top down, so v is flipped to keep the image
-    // upright on side faces. A colour map, tinted by Color, replaces the
-    // pattern.
-    vec2 tile_uv = face_uv(local_pos, local_normal) * vec2(1.0, -1.0) / max(surface.x, 0.01);
+    // Image maps (design note 0035). A MaterialVariant's tile in studs on
+    // the face the normal points at most; image rows run top down, so v is
+    // flipped to keep the image upright on side faces. A SurfaceAppearance's
+    // follow the mesh's UVs.
+    bool tiled = surface.x > 0.0;
+    vec2 tile_uv = tiled ? face_uv(local_pos, local_normal) * vec2(1.0, -1.0) / surface.x : mesh_uv;
+    float alpha_scale = 1.0;
     if (maps.x >= 0.0) {
-        base = to_linear(color.rgb) * to_linear(texture(surface_maps, vec3(tile_uv, maps.x)).rgb);
+        vec4 m = surface_map(tile_uv, maps.x);
+        vec3 c = to_linear(m.rgb);
+        vec3 t = to_linear(tint.rgb);
+        int alpha_mode = int(surface.y + 0.5);
+        if (tiled) {
+            base = to_linear(color.rgb) * c;  // a variant's map is tinted by the part's Color
+        } else if (alpha_mode == 0) {
+            base = mix(to_linear(color.rgb), c * t, m.a);  // Overlay: the part's Color shows where it is clear
+        } else if (alpha_mode == 2) {
+            base = c * mix(vec3(1.0), t, m.a);  // TintMask: Color tints where the alpha is solid
+        } else {
+            base = c * t;  // Transparency and Opaque
+            if (alpha_mode == 1) {
+                // Solid parts cut the clear areas out; see-through ones
+                // (Transparency 0.02 and up) fade by the alpha.
+                if (light_color.w < 0.5 && m.a < 0.5) discard;
+                alpha_scale = m.a;
+            }
+        }
         pat = vec2(1.0, 0.0);
     }
-    if (maps.z >= 0.0) roughness = texture(surface_maps, vec3(tile_uv, maps.z)).r;
-    float metal = maps.w >= 0.0 ? texture(surface_maps, vec3(tile_uv, maps.w)).r : 0.0;
+    if (maps.z >= 0.0) roughness = surface_map(tile_uv, maps.z).r;
+    float metal = maps.w >= 0.0 ? surface_map(tile_uv, maps.w).r : 0.0;
     if (size.w > 0.5) base = mix(base, base * 0.35, spawn_mark(local_pos, local_normal));
     emissive = max(emissive, pat.y);
 
     vec3 n = normalize(world_normal);
     if (!gl_FrontFacing) n = -n;
     if (maps.y >= 0.0) {
-        vec3 t = texture(surface_maps, vec3(tile_uv, maps.y)).xyz * 2.0 - 1.0;
+        vec3 t = surface_map(tile_uv, maps.y).xyz * 2.0 - 1.0;
         t.y = -t.y;  // OpenGL-style maps: green points up the image, and v runs down it
         n = perturb_normal(n, world_pos, tile_uv, t);
     }
@@ -269,7 +296,7 @@ void main() {
     float dist = length(world_pos - camera_position.xyz);
     lit = apply_air(lit, -v, dist, sky) * sky.misc.z;
 
-    float alpha = color.a;
+    float alpha = color.a * alpha_scale;
     if (kind == 13) alpha *= 0.35 + 0.5 * pat.y;
     // Linear colour for the post effects. Solid parts put their distance in
     // alpha (depth of field and sun rays read it); see-through parts are

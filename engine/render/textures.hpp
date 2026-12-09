@@ -30,8 +30,10 @@ public:
 
     // The layer holding the image `content` names, loading it the first
     // time; -1 for "" or an image that cannot be read. A new layer's
-    // pixels reach the GPU at the next upload().
-    int layer(const std::string& content);
+    // pixels reach the GPU at the next upload(). Pixelated maps are resized
+    // to the nearest texel rather than smoothly, so they get layers of
+    // their own.
+    int layer(const std::string& content, bool pixelated = false);
 
     // Sends the layers added since the last call, growing the array when
     // it is full, and rebuilds the mipmaps. Call outside any pass, before
@@ -40,6 +42,7 @@ public:
 
     SDL_GPUTexture* array() const { return array_; }
     SDL_GPUSampler* sampler() const { return sampler_; }
+    SDL_GPUSampler* nearest_sampler() const { return nearest_; }
 
 private:
     SDL_GPUTexture* make_array(int layers);
@@ -47,8 +50,9 @@ private:
     SDL_GPUDevice* device_ = nullptr;
     SDL_GPUTexture* array_ = nullptr;
     SDL_GPUSampler* sampler_ = nullptr;  // trilinear, repeating
+    SDL_GPUSampler* nearest_ = nullptr;  // nearest texel, repeating (ResampleMode Pixelated)
     int capacity_ = 0;                   // layers array_ holds
-    std::unordered_map<std::string, int> layers_;  // content -> layer, -1 for a failure
+    std::unordered_map<std::string, int> layers_;  // content (+ "#nearest") -> layer, -1 for a failure
     int used_ = 0;                                 // layers handed out
     struct Pending {
         int layer;

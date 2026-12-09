@@ -294,6 +294,13 @@ static void test_mesh_files() {
         CHECK(quad->mesh.colors[0].r == 1 && quad->mesh.colors[0].g == 0);
         CHECK(mesh_volume(quad->mesh) == 0);  // flat
     }
+    // Texture coordinates: OBJ counts v from the bottom, meshes from the top.
+    auto mapped = load_mesh_file(write_file("mapped.obj", "v 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nvt 1 0\nvt 0 0.25\n"
+                                                          "f 1/1 2/2 3/3\n"), &error);
+    CHECK(mapped && mapped->mesh.uvs.size() == 3);
+    if (mapped && mapped->mesh.uvs.size() == 3)
+        CHECK(near(mapped->mesh.uvs[0].y, 1) && near(mapped->mesh.uvs[1].x, 1) && near(mapped->mesh.uvs[2].y, 0.75f));
+    CHECK(quad && quad->mesh.uvs.size() == quad->mesh.positions.size());  // (0, 0) where a file gives none
     // A closed OBJ without normals gets face normals and winds outward.
     auto tet = load_mesh_file(write_file("tet.obj", "v 0 0 0\nv 1 0 0\nv 0 1 0\nv 0 0 1\nf 1 3 2\nf 1 2 4\nf 1 4 3\nf 2 3 4\n"), &error);
     CHECK(tet && tet->mesh.triangle_count() == 4 && near(mesh_volume(tet->mesh), 1.0 / 6));

@@ -266,6 +266,35 @@ int main() {
         red->set("Color", Color3{0.9f, 0.1f, 0.1f});
         service->set_parent(nullptr);
     }
+    // A SurfaceAppearance on a MeshPart follows the mesh's UVs: a flat quad
+    // facing the camera, mapped with an image red on the left and blue on
+    // the right.
+    {
+        const auto dir = std::filesystem::temp_directory_path();
+        const std::string image = (dir / "goblocks_render_appearance.ppm").string();
+        if (FILE* f = std::fopen(image.c_str(), "wb")) {
+            std::fprintf(f, "P6\n2 1\n255\n");
+            std::fwrite("\xe0\x10\x10\x10\x10\xe0", 1, 6, f);
+            std::fclose(f);
+        }
+        const std::string obj = (dir / "goblocks_render_quad.obj").string();
+        if (FILE* f = std::fopen(obj.c_str(), "wb")) {
+            std::fprintf(f, "v -4 -2 0\nv 4 -2 0\nv 4 2 0\nv -4 2 0\nvt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\nvn 0 0 1\n"
+                            "f 1/1/1 2/2/1 3/3/1 4/4/1\n");
+            std::fclose(f);
+        }
+        Instance* quad = add("MeshPart", ws, {8, 4, 0.2f}, {0, 10, 0}, {1, 1, 1});
+        quad->set("MeshId", obj, Access::Engine);
+        auto look = Instance::create("SurfaceAppearance", Access::Engine);
+        look->set("ColorMap", image);
+        look->set_parent(quad);
+        rgba = draw(*ws);
+        const Pixel left = at({-3, 10, 0}), right = at({3, 10, 0});
+        std::fprintf(stderr, "appearance left %d %d %d, right %d %d %d\n", left.r, left.g, left.b, right.r, right.g,
+                     right.b);
+        CHECK(left.r > 2 * left.b && right.b > 2 * right.r);
+        quad->set_parent(nullptr);
+    }
 
     // Lighting's fog: with FogEnd short of the baseplate spot, it takes
     // FogColor; an Atmosphere replaces the fog, so adding one clears it.

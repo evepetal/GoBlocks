@@ -15,6 +15,8 @@ layout(location = 8) in vec4 in_extra;     // specular, emissive, reflectance, u
 layout(location = 9) in vec3 in_vertex_color;  // white for shapes, face colours for unions
 layout(location = 12) in vec4 in_maps;     // surface map layers: colour, normal, roughness, metalness
 layout(location = 13) in vec4 in_surface;  // studs per tile
+layout(location = 14) in vec2 in_uv;       // the mesh's texture coordinates
+layout(location = 15) in vec4 in_tint;     // SurfaceAppearance.Color
 
 layout(set = 1, binding = 0) uniform Camera {
     mat4 view_projection;
@@ -30,6 +32,8 @@ layout(location = 6) flat out vec4 extra;
 layout(location = 7) flat out vec4 size;
 layout(location = 8) flat out vec4 maps;
 layout(location = 9) flat out vec4 surface;
+layout(location = 10) out vec2 mesh_uv;
+layout(location = 11) flat out vec4 tint;
 
 void main() {
     local_pos = in_position * in_size.xyz;
@@ -45,5 +49,7 @@ void main() {
     size = in_size;
     maps = in_maps;
     surface = in_surface;
+    mesh_uv = in_uv;
+    tint = in_tint;
     gl_Position = view_projection * vec4(world_pos, 1.0);
 }
