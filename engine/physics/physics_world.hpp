@@ -63,6 +63,16 @@ public:
     Signal<double>& pre_simulation();
     Signal<double>& post_simulation();
 
+    // BasePart.Touched and TouchEnded hang off these: each fires once for
+    // each side of a pair as (part, other part), after the frame's
+    // simulation and before PostSimulation. Only simulated contact counts:
+    // moving a part by hand fires nothing until the next step, and two
+    // anchored parts never touch. CanTouch, CollisionGroup and
+    // Workspace.TouchesUseCollisionGroups decide which pairs report (see
+    // ContactRules in jolt_glue.hpp and design note 0018).
+    Signal<Instance*, Instance*>& touched();
+    Signal<Instance*, Instance*>& touch_ended();
+
     // Problems worth showing in Output, each said once: a shape Jolt
     // refused, or the body limit being reached.
     Signal<const std::string&>& messages();

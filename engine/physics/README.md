@@ -7,14 +7,14 @@ assemblies move, and anchored parts stay static.
 
 | File | What it holds |
 | --- | --- |
-| `physics_world.hpp` | The `PhysicsWorld` class: edit and run modes, `step(dt)`, PreSimulation and PostSimulation, sleep and `wake`. Start here. |
+| `physics_world.hpp` | The `PhysicsWorld` class: edit and run modes, `step(dt)`, PreSimulation and PostSimulation, Touched and TouchEnded signals, sleep and `wake`. Start here. |
 | `physics_world.cpp` | Watching the tree, regrouping parts into bodies, applying edits, writing results back. |
 | `assemblies.*` | Which parts are welded together and which is the root. No Jolt. |
 | `body_builder.*` | One assembly's Jolt shape, mass, centre of mass and inertia. |
 | `part_shapes.*` | One part's collision shape, including unions by CollisionFidelity. |
 | `materials.*` | Per-material density, friction and elasticity. |
 | `limits.hpp` | The values allowed into Jolt; anything else freezes the part. |
-| `jolt_glue.hpp` | Jolt setup, layers, contact rules, type conversions. |
+| `jolt_glue.hpp` | Jolt setup, layers, contact rules (CanCollide, CanTouch, collision groups), the touch listener, type conversions. |
 
 ## Rules
 

@@ -3,20 +3,28 @@
 // between GoBlocks and Jolt types. Internal to engine/physics.
 #pragma once
 
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <map>
 #include <mutex>
+#include <set>
+#include <unordered_map>
+#include <utility>
 
 #include <Jolt/Jolt.h>
 
 #include <Jolt/Core/Factory.h>
 #include <Jolt/Physics/Body/Body.h>
 #include <Jolt/Physics/Collision/BroadPhase/BroadPhaseLayer.h>
+#include <Jolt/Physics/Collision/ContactListener.h>
 #include <Jolt/Physics/Collision/ObjectLayer.h>
 #include <Jolt/Physics/Collision/SimShapeFilter.h>
 #include <Jolt/RegisterTypes.h>
 
+#include "engine/core/collision_groups.hpp"
+#include "engine/core/instance.hpp"
 #include "engine/core/value.hpp"
 #include "materials.hpp"
 
@@ -97,24 +105,119 @@ public:
 struct Surface {
     PhysicalProperties props;
     bool can_collide = true;
+    bool can_touch = true;
+    int group = 0;             // collision group id (CollisionGroups)
+    Instance* part = nullptr;  // for touch events; never dereferenced off the main thread
 };
 
 inline const Surface* surface_of(const JPH::Body& body, const JPH::SubShapeID& id) {
     return reinterpret_cast<const Surface*>(body.GetShape()->GetSubShapeUserData(id));
 }
 
+// The place-wide part of the contact rules: which collision groups
+// collide, and Workspace.TouchesUseCollisionGroups. Changed only between
+// updates (the world rebuilds bodies after a change), so Jolt's worker
+// threads read it without a lock.
+struct ContactRules {
+    std::array<uint32_t, CollisionGroups::kMax> masks;
+    bool touches_use_groups = false;
+
+    ContactRules() { masks.fill(~0u); }
+    void set(const CollisionGroups& groups, bool use_groups) {
+        masks.fill(~0u);
+        for (const CollisionGroup& g : groups.groups()) masks[g.id] = g.mask;
+        touches_use_groups = use_groups;
+    }
+
+    // Two touching parts push apart when both have CanCollide and their
+    // groups collide. They report a touch (Touched, TouchEnded) when both
+    // have CanTouch and, if TouchesUseCollisionGroups is on, their groups
+    // collide. Needing CanTouch on both is our reading of the docs.
+    bool collide(const Surface& a, const Surface& b) const {
+        return a.can_collide && b.can_collide && groups_collide(a, b);
+    }
+    bool touch(const Surface& a, const Surface& b) const {
+        return a.can_touch && b.can_touch && (!touches_use_groups || groups_collide(a, b));
+    }
+
+private:
+    bool groups_collide(const Surface& a, const Surface& b) const { return (masks[a.group] >> b.group) & 1u; }
+};
+
 // CanCollide is per part, but a welded assembly is one Jolt body, so the
 // broad body-vs-body filters cannot see it. This filter runs per shape
-// during the simulation and drops contacts with non-colliding parts. Shapes
-// with no Surface (compound wrappers) always pass.
+// during the simulation and drops contacts between parts that neither
+// collide nor touch. Shapes with no Surface (compound wrappers) always pass.
 class CanCollideFilter final : public JPH::SimShapeFilter {
 public:
+    explicit CanCollideFilter(const ContactRules& rules) : rules_(rules) {}
     bool ShouldCollide(const JPH::Body&, const JPH::Shape* shape1, const JPH::SubShapeID&,
                        const JPH::Body&, const JPH::Shape* shape2, const JPH::SubShapeID&) const override {
         auto* a = reinterpret_cast<const Surface*>(shape1->GetUserData());
         auto* b = reinterpret_cast<const Surface*>(shape2->GetUserData());
-        return (!a || a->can_collide) && (!b || b->can_collide);
+        return !a || !b || rules_.collide(*a, *b) || rules_.touch(*a, *b);
     }
+
+private:
+    const ContactRules& rules_;
+};
+
+// Two parts that touch, the lower address first, so (a, b) and (b, a) are
+// one key.
+using PartPair = std::pair<Instance*, Instance*>;
+inline PartPair part_pair(Instance* a, Instance* b) { return a < b ? PartPair{a, b} : PartPair{b, a}; }
+
+// Turns contacts that only touch into sensor contacts (reported, nothing
+// pushed apart) and counts the touching contacts of each pair of parts.
+// Jolt calls it from its worker threads during an update, so everything it
+// records is behind `mutex`; the world reads it after the update.
+class TouchListener final : public JPH::ContactListener {
+public:
+    explicit TouchListener(const ContactRules& rules) : rules_(rules) {}
+
+    void OnContactAdded(const JPH::Body& b1, const JPH::Body& b2, const JPH::ContactManifold& m,
+                        JPH::ContactSettings& settings) override {
+        const Surface* a = surface_of(b1, m.mSubShapeID1);
+        const Surface* b = surface_of(b2, m.mSubShapeID2);
+        if (!a || !b) return;
+        if (!rules_.collide(*a, *b)) settings.mIsSensor = true;
+        if (!rules_.touch(*a, *b)) return;
+        PartPair key = part_pair(a->part, b->part);
+        std::lock_guard lock(mutex);
+        contacts[JPH::SubShapeIDPair(b1.GetID(), m.mSubShapeID1, b2.GetID(), m.mSubShapeID2)] = key;
+        if (counts[key]++ == 0) began.insert(key);
+    }
+
+    // Jolt starts each frame's settings afresh, so the sensor flag is set
+    // again for every contact that lasts.
+    void OnContactPersisted(const JPH::Body& b1, const JPH::Body& b2, const JPH::ContactManifold& m,
+                            JPH::ContactSettings& settings) override {
+        const Surface* a = surface_of(b1, m.mSubShapeID1);
+        const Surface* b = surface_of(b2, m.mSubShapeID2);
+        if (a && b && !rules_.collide(*a, *b)) settings.mIsSensor = true;
+    }
+
+    // Also called, during the next update, for contacts of a body that was
+    // removed, so the parts' Surfaces may be gone: only the keys are used.
+    void OnContactRemoved(const JPH::SubShapeIDPair& pair) override {
+        std::lock_guard lock(mutex);
+        auto it = contacts.find(pair);
+        if (it == contacts.end()) return;
+        auto c = counts.find(it->second);
+        if (--c->second == 0) counts.erase(c);
+        contacts.erase(it);
+    }
+
+    struct PairHash {
+        size_t operator()(const JPH::SubShapeIDPair& p) const { return p.GetHash(); }
+    };
+    std::mutex mutex;
+    std::unordered_map<JPH::SubShapeIDPair, PartPair, PairHash> contacts;
+    std::map<PartPair, int> counts;  // touching contacts per pair
+    std::set<PartPair> began;        // pairs whose count rose from zero since last read
+
+private:
+    const ContactRules& rules_;
 };
 
 // Friction and bounciness of a contact come from the two parts touching,

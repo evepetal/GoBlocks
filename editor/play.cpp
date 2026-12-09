@@ -11,6 +11,7 @@
 #include "engine/datastore/local_store.hpp"
 #include "engine/script/remotes.hpp"
 #include "engine/script/sound_api.hpp"
+#include "engine/script/touch_events.hpp"
 #include "tools/targets.hpp"
 
 namespace goblocks::editor {
@@ -116,6 +117,9 @@ void Editor::start_play() {
     server_scripts_->vm().set_data_stores(std::make_shared<LocalStore>(
         place_path_.empty() ? std::filesystem::path() : LocalStore::folder_for_place(place_path_),
         LocalStore::Writes::ToOverlay));
+    // Touched and TouchEnded come from the server's physics. The client
+    // has no physics yet, so its parts' touch events never fire.
+    script::set_touch_events(server_scripts_->vm(), physics_->touched(), physics_->touch_ended());
     server_scripts_->start();
     // The player's character joins the server world before the client world
     // is copied from it. Jointed, the smooth-bending rig, is the default

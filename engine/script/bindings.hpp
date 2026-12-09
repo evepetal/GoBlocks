@@ -27,6 +27,8 @@ void register_sound_api(lua_State* L);     // sound_api.cpp: Sound methods and e
 void register_lighting_api(lua_State* L);  // lighting_api.cpp: the clock, sun and moon
 void register_humanoid_api(lua_State* L);  // humanoid_api.cpp: Humanoid states and Player characters
 void register_run_service(lua_State* L);   // run_service.cpp: RunService methods and events
+void register_touch_events(lua_State* L);  // touch_events.cpp: BasePart.Touched, TouchEnded (never firing)
+void register_collision_groups(lua_State* L);  // collision_groups_api.cpp: Workspace/PhysicsService group methods
 void register_collection_service(lua_State* L);  // collection_service.cpp: CollectionService
 void register_animation_api(lua_State* L); // animation_api.cpp: Animator and AnimationTrack
 // Instance methods written in Luau (WaitForChild). Needs task and warn, so

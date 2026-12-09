@@ -38,6 +38,7 @@ add_library(goblocks_core STATIC
     engine/core/attributes.cpp
     engine/core/tags.cpp
     engine/core/brickcolor.cpp
+    engine/core/collision_groups.cpp
     engine/core/lighting.cpp
     engine/core/clone.cpp)
 add_dependencies(goblocks_core goblocks_api)
@@ -98,6 +99,8 @@ add_library(goblocks_script STATIC
     engine/script/sound_api.cpp
     engine/script/humanoid_api.cpp
     engine/script/run_service.cpp
+    engine/script/touch_events.cpp
+    engine/script/collision_groups_api.cpp
     engine/script/collection_service.cpp
     engine/script/animation_api.cpp
     ${GOBLOCKS_SCRIPT_TYPE_SOURCES})

@@ -263,6 +263,13 @@ How it fits together:
   `step` (PostSimulation/Heartbeat, then waiting threads), replication and
   remotes, then the client's `pre_simulation` and `step`. IsClient and
   IsServer follow the runner's side; edit mode counts as the server.
+- **Touches and collision groups.** `touch_events.cpp` gives BasePart
+  Touched and TouchEnded; Play hands it the server physics world's touch
+  signals (`set_touch_events`), and every other VM gets events that never
+  fire. `collision_groups_api.cpp` puts the group methods on Workspace and
+  PhysicsService; they edit Workspace's hidden `CollisionGroups` text
+  (`engine/core/collision_groups.hpp`), which physics watches. See
+  `docs/design/0018-touched-and-collision-groups.md`.
 - **Data stores.** `datastore_api.cpp` gives `DataStoreService` and
   `DataStore` their methods. Values go through `pack.hpp` and
   `codec::to_json` into `engine/datastore`'s `LocalStore`: one JSON file
@@ -523,6 +530,18 @@ Jolt is linked privately; no header outside this folder includes it.
   one body, so each part's shape carries a small `Surface` record. A shape
   filter drops contacts with non-colliding parts, and friction and
   elasticity combine per touching pair (weighted average).
+- **Touches and collision groups.** Each `Surface` also carries CanTouch,
+  the part's collision group id and the part. `ContactRules` decides per
+  pair whether to collide (both CanCollide, groups collide) and whether
+  to report a touch (both CanTouch, and groups collide if
+  TouchesUseCollisionGroups). A contact that only touches becomes a Jolt
+  sensor contact. `TouchListener` counts contacts per pair of parts on
+  Jolt's threads; after each frame `fire_touches` compares with the last
+  frame and fires `touched` and `touch_ended` (so a rebuilt body fires
+  nothing). Changing CanTouch, CollisionGroup or the group table rebuilds
+  bodies. Bodies of more than one part turn off Jolt's manifold
+  reduction, which would merge contacts of different parts into one
+  named after a single part.
 - **Edit and run modes.** Edit mode keeps bodies and the derived
   properties (Mass, CenterOfMass, CurrentPhysicalProperties, AssemblyMass,
   AssemblyCenterOfMass, AssemblyRootPart, joint Active) current but never
