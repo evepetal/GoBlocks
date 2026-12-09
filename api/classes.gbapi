@@ -33,6 +33,9 @@ class Instance abstract
   ClassName string !ro !nosave
   @Behavior
   Archivable bool = true
+  # The instance's tags (AddTag, GetTags), one per line. Hidden like the
+  # reference engine's own Tags property; engine/core/tags.cpp reads it.
+  Tags string = "" !hidden !noscript
 
 class Folder : Instance
 
@@ -438,6 +441,9 @@ class Humanoid : Instance
   HealthDisplayType Enum.HumanoidHealthDisplayType = DisplayWhenDamaged
   NameDisplayDistance float = 100
   NameOcclusion Enum.NameOcclusion = OccludeAll
+
+# Finds instances by tag (engine/script/collection_service.cpp).
+class CollectionService : Instance service nocreate
 
 # Frame events and the context scripts run in (engine/script/run_service.cpp).
 class RunService : Instance service nocreate

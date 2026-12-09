@@ -389,6 +389,8 @@ private:
             // one by one, since the class itself is already in the report.
             if (name == "AttributesSerialize" && e.name == "BinaryString") {
                 if (read_attributes(inst, e)) continue;
+            } else if (name == "Tags" && e.name == "BinaryString") {
+                if (read_tags(inst, e)) continue;
             } else if (apply_roblox_property(inst, e, refs)) {
                 continue;
             } else if (!unsupported_class) {
@@ -412,6 +414,26 @@ private:
             if (file_name == a.file_name && inst.is_a(a.owner)) api_name = a.api_name;
         const api::PropInfo* p = r.find_property(inst.class_info(), api_name);
         return p && !(p->flags & api::NoSave);
+    }
+
+    // Roblox files keep tags as one Base64 blob, separated by zero bytes.
+    bool read_tags(Instance& inst, const XmlNode& e) {
+        auto bytes = base64_decode(e.text);
+        if (!bytes) return false;
+        std::string tag;
+        try {
+            for (size_t i = 0; i <= bytes->size(); ++i) {
+                if (i == bytes->size() || (*bytes)[i] == 0) {
+                    if (!tag.empty()) inst.add_tag(tag);
+                    tag.clear();
+                } else {
+                    tag += char((*bytes)[i]);
+                }
+            }
+        } catch (const PropertyError&) {
+            return false;  // a tag with a line break: kept raw instead
+        }
+        return true;
     }
 
     // Instance attributes arrive as one Base64 blob. All of them are taken

@@ -285,7 +285,9 @@ static void test_roblox_import() {
     CHECK(std::get<std::string>(base->get_attribute("Label")) == "hi there");
     CHECK(std::get<Color3>(base->get_attribute("Tint")).g == 0.5f);
     CHECK(!raw(base, "AttributesSerialize"));
-    CHECK(raw(base, "Tags") && raw(base, "TopSurfaceInput"));
+    CHECK(!raw(base, "Tags") && raw(base, "TopSurfaceInput"));
+    // The tags blob ("Hello\0World") becomes real tags.
+    CHECK(base->tags() == std::vector<std::string>({"Hello", "World"}));
 
     Instance* decal = base->find_first_child("Decal");
     CHECK(decal && std::get<std::string>(decal->get("Texture")) == "textures/brick.png");
@@ -317,7 +319,7 @@ static void test_roblox_import() {
     CHECK(rep.unsupported_classes.at("MeshPart") == 1);
     CHECK(rep.online_classes.at("MarketplaceService") == 1);
     CHECK(rep.unsupported_properties.count("Part.TopSurfaceInput (token)"));
-    CHECK(rep.unsupported_properties.count("Part.Tags (BinaryString)"));
+    CHECK(!rep.unsupported_properties.count("Part.Tags (BinaryString)"));
     CHECK(rep.unsupported_properties.count("Script.Target (Ref)"));
     CHECK(rep.unreadable_values.count("Part.Material (token)"));
     std::string report_text = rep.to_text();
@@ -330,13 +332,12 @@ static void test_roblox_import() {
     std::string native = write_native_xml(roots, FileKind::Place, &warnings);
     CHECK(contains(native, "features=\"attributes roblox-raw\""));
     CHECK(contains(native, "<Raw origin=\"roblox-xml\">"));
-    CHECK(contains(native, "<BinaryString name=\"Tags\">SGVsbG8AV29ybGQ=</BinaryString>"));
     CHECK(contains(native, "<Item class=\"MeshPart\""));
     LoadResult back = read_native_xml(native);
     Instance* g2 = back.roots[0].get();
     CHECK(back.warnings.empty());
     Instance* base2 = find(g2, "Base");
-    CHECK(base2 && base2->id() == base->id() && raw(base2, "Tags"));
+    CHECK(base2 && base2->id() == base->id() && base2->has_tag("World"));
     Instance* statue2 = find(g2, "Statue");
     CHECK(statue2 && statue2->preserved()->original_class == "MeshPart" && raw(statue2, "MeshContent"));
     CHECK(raw(find(g2, "Spin"), "Target"));

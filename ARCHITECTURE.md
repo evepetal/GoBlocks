@@ -154,6 +154,13 @@ what a class has, read its `.gbapi` entry, or run
 - **Tree events**: `set_parent` fires `child_removed()` on the old parent
   and `child_added()` on the new one after the tree is updated, then the
   child's own Changed("Parent"). These back ChildAdded and ChildRemoved.
+  Then `descendant_removing()` and `descendant_added()` fire on every old
+  or new ancestor for the child and its subtree (DescendantRemoving fires
+  after the move, unlike the reference engine; note 0019).
+- **Tags** (`tags.cpp`): `add_tag`, `remove_tag`, `has_tag`, `tags()`,
+  kept one per line in the hidden `Tags` property, so files, Clone and
+  undo carry them. A tag change fires `tag_changed_below()` on the
+  instance and each ancestor, which CollectionService watches at the root.
 - **Attributes** (`attributes.cpp`): `set_attribute`, `get_attribute`,
   `attributes()` (sorted by name), `attribute_changed()` and
   `attribute_changed_signal(name)`. Names are 1–100 letters, digits or
@@ -242,6 +249,9 @@ How it fits together:
   scripts have run, delivers them into the other world's VM with
   `deliver_remote`, with instances swapped for their twins
   (`docs/design/0010-server-and-client-worlds.md`).
+- **CollectionService.** `collection_service.cpp` binds the service's
+  tag methods and per-tag added/removed signals, fed by the place root's
+  descendant and tag signals (`docs/design/0019-wider-services.md`).
 - **RunService.** `run_service.cpp` gives RunService its events and
   methods. A played frame goes: client `pre_render` (BindToRenderStep
   functions by priority, then PreRender/RenderStepped), server

@@ -202,6 +202,10 @@ bool push_instance_event(lua_State* L, const std::shared_ptr<Instance>& inst, st
         push_signal(L, "ChildAdded", inst->child_added(), inst);
     } else if (key == "ChildRemoved") {
         push_signal(L, "ChildRemoved", inst->child_removed(), inst);
+    } else if (key == "DescendantAdded") {
+        push_signal(L, "DescendantAdded", inst->descendant_added(), inst);
+    } else if (key == "DescendantRemoving") {
+        push_signal(L, "DescendantRemoving", inst->descendant_removing(), inst);
     } else if (key == "AttributeChanged") {
         push_signal(L, "AttributeChanged", inst->attribute_changed(), inst);
     } else {

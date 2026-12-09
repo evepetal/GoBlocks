@@ -189,10 +189,53 @@ static void test_attributes() {
     CHECK(part->modified_properties().empty());
 }
 
+// Tags live in the Tags property; DescendantAdded and DescendantRemoving
+// reach every ancestor for the whole moved subtree; tag changes bubble up.
+static void test_tags_and_descendants() {
+    auto root = Instance::create("Folder");
+    auto mid = Instance::create("Folder");
+    mid->set_parent(root.get());
+    std::vector<std::string> log;
+    root->descendant_added().connect([&](Instance* i) { log.push_back("+" + i->name()); });
+    root->descendant_removing().connect([&](Instance* i) { log.push_back("-" + i->name()); });
+    root->tag_changed_below().connect([&](Instance* i, const std::string& t, bool added) {
+        log.push_back(i->name() + (added ? " tag+" : " tag-") + t);
+    });
+
+    auto box = Instance::create("Model");
+    box->set("Name", std::string("Box"));
+    auto lid = Instance::create("Part");
+    lid->set("Name", std::string("Lid"));
+    lid->set_parent(box.get());
+    box->set_parent(mid.get());
+    CHECK((log == std::vector<std::string>{"+Box", "+Lid"}));
+
+    log.clear();
+    lid->add_tag("Red");
+    lid->add_tag("Red");  // already there: no event
+    lid->add_tag("Hot");
+    CHECK((lid->tags() == std::vector<std::string>{"Red", "Hot"}));
+    CHECK(lid->has_tag("Hot") && !lid->has_tag("Cold"));
+    lid->remove_tag("Red");
+    lid->remove_tag("Nope");
+    CHECK((log == std::vector<std::string>{"Lid tag+Red", "Lid tag+Hot", "Lid tag-Red"}));
+    CHECK(!throws([&] { lid->add_tag("two\nlines"); }).empty());
+
+    // Clone keeps tags (they are a property).
+    CHECK(lid->clone()->has_tag("Hot"));
+
+    log.clear();
+    box->set_parent(nullptr);
+    CHECK((log == std::vector<std::string>{"-Box", "-Lid"}));
+    lid->add_tag("Gone");  // outside the tree now: root hears nothing
+    CHECK(log.size() == 2);
+}
+
 int main() {
     test_signal();
     test_property_changed();
     test_attributes();
+    test_tags_and_descendants();
     std::printf("signals and attributes: %d failure(s)\n", failures);
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }
