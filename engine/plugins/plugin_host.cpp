@@ -24,10 +24,10 @@ static std::string lower(std::string s) {
 static std::string current_error() {
     try {
         throw;
+    } catch (const PropertyError& e) {  // first: it is also a std::exception
+        return e.message;
     } catch (const std::exception& e) {
         return e.what();
-    } catch (const PropertyError& e) {
-        return e.message;
     } catch (...) {
         return "unknown error";
     }
