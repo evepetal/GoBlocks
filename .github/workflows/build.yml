@@ -126,7 +126,11 @@ jobs:
             echo "This runner has no build tree yet; the next push will do it."
             exit 0
           fi
-          python3 tools/deps.py build "$tree" --upload --if-missing
+          # The tree's cache remembers it was configured as <workspace>/build,
+          # and CMake refuses to configure it under another path, so go
+          # through the same link the Build job uses.
+          ln -sfn "$tree" build
+          python3 tools/deps.py build build --upload --if-missing
       - name: Ubuntu bundles for cloud containers, when they are out of date
         env:
           GH_TOKEN: ${{ github.token }}
