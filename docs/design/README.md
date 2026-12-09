@@ -43,4 +43,4 @@ write a new note and set the old one's status to `Replaced by NNNN`.
 | [0011: Picking uses each part's real shape](0011-picking-real-shapes.md) | Done |
 | [0012: Reversed depth for the camera](0012-reversed-depth.md) | Done |
 | [0014: GUI layouts and size constraints](0014-gui-layouts.md) | Accepted |
-| [0015: Player input](0015-player-input.md) | Done |
+| [0016: Player input](0016-player-input.md) | Done |

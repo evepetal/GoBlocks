@@ -688,6 +688,16 @@ current CFrames (linear blend skinning with the parts as bones), and
 moves to the GPU and bends the skins there (`docs/design/0007-skinned-mesh-rendering.md`).
 Files do not store skins yet. Design: `docs/design/0005-rig-presets.md`.
 
+The default character in Play lives here too. When Play starts, the editor
+calls `spawn_character` for the joined player (in the server world, before
+the client world is copied from it). Each step, before physics runs,
+`step_humanoids` sets every character's root part velocity from its
+Humanoid (`MoveDirection`, `WalkSpeed`, `Jump`) and keeps it upright; physics
+does the colliding. The camera maths is `FollowCamera`; the viewport applies
+it when `Camera.CameraType` is Custom with a Humanoid subject, and turns
+WASD and Space into the Humanoid's `MoveDirection` and `Jump`. Design:
+`docs/design/0015-default-character.md`.
+
 ## The on-screen interface (`engine/gui`)
 
 `build_gui(root, screen_size)` lays out every enabled `ScreenGui` under a
@@ -724,7 +734,7 @@ that input (highest priority first, until one does not pass), then fires
 UserInputService's InputBegan, InputChanged or InputEnded. The server
 world has a host too, never fed, so its scripts can call the methods.
 Keys reach scripts only while the 3D view has focus and no text field is
-being typed in. Design: `docs/design/0015-player-input.md`.
+being typed in. Design: `docs/design/0016-player-input.md`.
 
 ## Where to make common changes
 

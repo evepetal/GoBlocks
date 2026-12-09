@@ -100,9 +100,9 @@ module engine/modeling
 
 module engine/characters
   about Character rigs: the Blocky and Jointed presets and Jointed mesh deformation.
-  uses engine/core engine/geometry
-  public rig_presets.hpp body_skin.hpp
-  tests characters
+  uses engine/core engine/geometry engine/physics  # physics: the character_play test only
+  public rig_presets.hpp body_skin.hpp spawn.hpp humanoid_controller.hpp follow_camera.hpp
+  tests characters character_play
 
 module engine/gui
   about The on-screen interface: lays out ScreenGuis into rectangles and text to draw.
@@ -155,7 +155,7 @@ module engine/plugins
 
 module editor
   about The editor window: panels, ribbon, tools and the 3D view.
-  uses engine/core engine/history engine/geometry engine/modeling engine/formats engine/script engine/physics engine/render engine/plugins engine/profile engine/datastore engine/gui engine/replication engine/input
+  uses engine/core engine/history engine/geometry engine/modeling engine/formats engine/script engine/physics engine/render engine/plugins engine/profile engine/datastore engine/gui engine/replication engine/characters engine/input
   libraries sdl3 imgui nanosvg
   public editor_main.hpp
   tests tools editor_headless

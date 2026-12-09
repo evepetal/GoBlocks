@@ -3,7 +3,7 @@
 UserInputService, ContextActionService and InputObject for one script VM
 while a place plays. The editor reports keys, mouse and gamepads to the
 client world's `InputHost`; scripts read them through the two services.
-Design: `docs/design/0015-player-input.md`.
+Design: `docs/design/0016-player-input.md`.
 
 | File | What it holds |
 | --- | --- |

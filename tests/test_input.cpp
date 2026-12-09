@@ -1,5 +1,5 @@
 // Tests for engine/input: UserInputService, ContextActionService and
-// InputObject (docs/design/0015-player-input.md). Input is reported through
+// InputObject (docs/design/0016-player-input.md). Input is reported through
 // the host, as the editor does, and checked from Luau.
 #include <cstdio>
 #include <string>

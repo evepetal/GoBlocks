@@ -170,7 +170,7 @@ void Editor::viewport_input(float width, float height, float origin_x, float ori
             if (render::bounding_sphere(sel, &centre, &radius)) camera_.focus_on(centre, radius);
         }
     }
-    camera_.update(in);
+    if (!update_follow_camera(in, (focused || looking_) && !io.WantTextInput && !io.KeyCtrl)) camera_.update(in);
     if (playing()) play_input(origin_x, origin_y, hovered, focused);
 
     // A left click that did not drag picks the part under the pointer, as
@@ -213,6 +213,56 @@ void Editor::viewport_input(float width, float height, float origin_x, float ori
         cam->set("Focus", focus, Access::Engine);
         cam->set("FieldOfView", double(camera_.fov_y_degrees), Access::Engine);
     }
+}
+
+bool Editor::update_follow_camera(const render::CameraInput& in, bool keys_active) {
+    if (!playing()) return false;
+    Instance* cam = place_camera(service("Workspace"));
+    if (!cam) return false;
+    const Value type = cam->get("CameraType", Access::Engine);
+    const EnumValue* type_value = std::get_if<EnumValue>(&type);
+    Instance* humanoid = std::get<InstanceRef>(cam->get("CameraSubject", Access::Engine)).get();
+    if (!type_value || type_value->value != 5 /* Custom */ || !humanoid || !humanoid->is_a("Humanoid")) return false;
+    Instance* root = std::get<InstanceRef>(humanoid->get("RootPart", Access::Engine)).get();
+    if (!root) return false;
+
+    const CFrame root_cf = std::get<CFrame>(root->get("CFrame", Access::Engine));
+    if (!following_) {
+        follow_camera_.face(std::atan2(root_cf.rot[2], root_cf.rot[8]));
+        following_ = true;
+    }
+    characters::FollowCameraInput fin;
+    fin.look_dx = in.look_dx;
+    fin.look_dy = in.look_dy;
+    fin.zoom = in.zoom;
+    follow_camera_.update(fin);
+    // Looks at a point a little above the root part, about the head.
+    const Vector3 focus{root_cf.pos.x, root_cf.pos.y + 1.5f, root_cf.pos.z};
+    const Vector3 at = follow_camera_.position(focus);
+    camera_.look_at({at.x, at.y, at.z}, {focus.x, focus.y, focus.z});
+
+    // The keys walk the character, relative to where the camera looks. The
+    // server owns the humanoid, so the order goes to its copy. Until the
+    // input module (UserInputService) exists this is the only source.
+    // shortcut: no gamepad or mobile controls; the input module adds them.
+    Instance* target = show_server_ ? humanoid : replicator_->server_twin(*humanoid);
+    if (!target || show_server_) return true;
+    float forward = 0, right = 0;
+    bool jump = false;
+    if (keys_active) {
+        forward = float(ImGui::IsKeyDown(ImGuiKey_W)) - float(ImGui::IsKeyDown(ImGuiKey_S));
+        right = float(ImGui::IsKeyDown(ImGuiKey_D)) - float(ImGui::IsKeyDown(ImGuiKey_A));
+        jump = ImGui::IsKeyDown(ImGuiKey_Space);
+    }
+    const render::Vec3 look = camera_.look_vector(), side = camera_.right_vector();
+    Vector3 dir{look.x * forward + side.x * right, 0, look.z * forward + side.z * right};
+    const float len = std::sqrt(dir.x * dir.x + dir.z * dir.z);
+    if (len > 1) dir = {dir.x / len, 0, dir.z / len};
+    if (!play_paused_) {
+        target->set("MoveDirection", dir, Access::Engine);
+        if (jump) target->set("Jump", true, Access::Engine);
+    }
+    return true;
 }
 
 void Editor::render_viewport(SDL_GPUCommandBuffer* cmd) {

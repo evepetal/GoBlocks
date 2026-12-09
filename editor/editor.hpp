@@ -23,6 +23,7 @@
 #include <string>
 #include <vector>
 
+#include "engine/characters/follow_camera.hpp"
 #include "engine/core/instance.hpp"
 #include "engine/render/camera.hpp"
 #include "engine/render/render_scene.hpp"
@@ -103,6 +104,10 @@ private:
     void draw_profiler();  // profiler.cpp
     void draw_viewport();
     void viewport_input(float width, float height, float origin_x, float origin_y);
+    // While playing with a character to follow: moves the camera behind it
+    // and turns WASD and Space into its walking. False when there is
+    // nothing to follow, so the free-fly camera applies.
+    bool update_follow_camera(const render::CameraInput& in, bool keys_active);
     // Runs the Move, Scale and Rotate tools for this frame (transform_tools.cpp).
     tools::ToolResult run_tools(float width, float height, float origin_x, float origin_y, bool hovered);
     void render_viewport(SDL_GPUCommandBuffer* cmd);  // viewport.cpp, before the UI pass
@@ -251,6 +256,10 @@ private:
     std::array<SDL_Gamepad*, input::kMaxGamepads> gamepads_{};
     std::shared_ptr<Instance> server_game_;
     bool show_server_ = false;
+    // The default camera while a character is followed (viewport.cpp), and
+    // whether it has been pointed behind the character yet.
+    characters::FollowCamera follow_camera_;
+    bool following_ = false;
     // Switches the shown world between client and server while playing.
     void show_play_side(bool server);
     // The runner of the world being shown, for the command bar.

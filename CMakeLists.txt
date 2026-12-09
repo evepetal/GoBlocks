@@ -277,7 +277,7 @@ if(GOBLOCKS_BUILD_EDITOR)
         editor/explorer.cpp editor/properties.cpp editor/toolbox.cpp editor/output.cpp editor/profiler.cpp editor/viewport.cpp
         editor/transform_tools.cpp editor/tools/overlay_imgui.cpp
         editor/self_test.cpp editor/files.cpp editor/modeling.cpp editor/play.cpp editor/play_input.cpp editor/plugins.cpp editor/plugin_input.cpp)
-    target_link_libraries(goblocks_editor PUBLIC goblocks_core goblocks_profile goblocks_history goblocks_formats goblocks_modeling goblocks_plugins goblocks_plugins_luau goblocks_renderer goblocks_tools goblocks_script imgui nanosvg Luau.VM Luau.Compiler goblocks_physics goblocks_replication goblocks_input)
+    target_link_libraries(goblocks_editor PUBLIC goblocks_core goblocks_profile goblocks_history goblocks_formats goblocks_modeling goblocks_plugins goblocks_plugins_luau goblocks_renderer goblocks_tools goblocks_script imgui nanosvg Luau.VM Luau.Compiler goblocks_physics goblocks_replication goblocks_characters goblocks_input)
     target_compile_definitions(goblocks_editor PRIVATE
         GOBLOCKS_VERSION="${PROJECT_VERSION}" GOBLOCKS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
     if(NOT MSVC)
@@ -333,6 +333,11 @@ if(GOBLOCKS_BUILD_TESTS)
     target_link_libraries(test_characters PRIVATE goblocks_characters)
     goblocks_warnings(test_characters)
     add_test(NAME characters COMMAND test_characters)
+
+    add_executable(test_character_play tests/test_character_play.cpp)
+    target_link_libraries(test_character_play PRIVATE goblocks_characters goblocks_physics)
+    goblocks_warnings(test_character_play)
+    add_test(NAME character_play COMMAND test_character_play)
     add_executable(test_gui tests/test_gui.cpp)
     target_link_libraries(test_gui PRIVATE goblocks_gui)
     goblocks_warnings(test_gui)
