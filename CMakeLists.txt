@@ -53,7 +53,9 @@ goblocks_warnings(goblocks)
 
 if(GOBLOCKS_BUILD_EDITOR)
     include(cmake/Dependencies.cmake)
-    add_library(goblocks_editor STATIC editor/editor.cpp editor/icons.cpp)
+    add_library(goblocks_editor STATIC
+        editor/editor.cpp editor/actions.cpp editor/toolbar.cpp editor/style.cpp editor/icons.cpp
+        editor/explorer.cpp editor/properties.cpp editor/toolbox.cpp editor/output.cpp editor/viewport.cpp)
     target_link_libraries(goblocks_editor PUBLIC goblocks_core imgui nanosvg Luau.VM Luau.Compiler)
     target_compile_definitions(goblocks_editor PRIVATE
         GOBLOCKS_VERSION="${PROJECT_VERSION}" GOBLOCKS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")

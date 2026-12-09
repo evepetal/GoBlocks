@@ -1,4 +1,15 @@
 // The GoBlocks editor: window, panels and the place being edited.
+//
+// One Editor object owns everything the editor shows. Its methods are split
+// across files by job, so each file stays small:
+//   editor.cpp      window, GPU device, frame loop, default panel layout
+//   actions.cpp     changes to the place: insert, delete, group, select
+//   toolbar.cpp     menu bar, ribbon, command bar, status bar
+//   explorer.cpp, properties.cpp, toolbox.cpp, output.cpp, viewport.cpp
+//                   one panel each
+//   style.hpp/.cpp  colours, theme and shared UI helpers
+//   icons.hpp/.cpp  Lucide icons rasterised into GPU textures
+//   paths.hpp       where bundled data and user settings live
 #pragma once
 
 #include <SDL3/SDL.h>
@@ -31,10 +42,9 @@ private:
     void frame();
 
     void build_place();
-    void apply_theme(float scale);
     void default_layout(unsigned dockspace);
 
-    // Panels and bars.
+    // Panels and bars (toolbar.cpp and one file per panel).
     void draw_menu_bar();
     void draw_ribbon();
     void draw_explorer();
@@ -48,7 +58,7 @@ private:
     bool icon_button(const char* id, const char* action, const char* fallback, const ImVec4& tint);
     bool ribbon_button(const char* action, const char* label, bool active = false, bool enabled = true);
 
-    // Actions.
+    // Actions (actions.cpp).
     void log(LogLine::Level level, std::string text);
     void later(const char* what, const char* milestone);
     Instance* insert(const char* class_name, Instance* parent, bool select = true);

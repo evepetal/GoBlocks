@@ -99,6 +99,9 @@ tests as part of the build.
 
 ## Repository layout
 
+[ARCHITECTURE.md](ARCHITECTURE.md) explains how the parts fit together and
+where to make common changes.
+
     api/classes.gbapi     classes, properties, types, defaults, categories
     api/enums.gbapi       enums ("verify" = check numbers before binary files)
     api/globals.gbapi     script globals, libraries and data types
@@ -106,6 +109,8 @@ tests as part of the build.
     tools/gen_api.py      checks the database and writes the C++ tables
     tools/fetch_icons.py  vendors and checks the Lucide editor icons
     engine/core/          Value, Reflection, Instance
+    editor/               the editor window, one file per panel
+    cmake/                pinned third-party libraries
     app/                  the goblocks executable
     tests/                tests run by CTest
     assets/icons/         editor icon map and vendored Lucide icons
