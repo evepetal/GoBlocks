@@ -129,6 +129,19 @@ case where it can break a build:
 
     python3 tools/modules.py check
 
+### Checks before each commit
+
+CI first refuses compiled or generated files (`.pyc`, object files, build
+folders, the generated API tables; the list is in `tools/check_files.py`)
+and then checks the module rules. To run both on your machine before every
+commit, turn on the repository's hook once:
+
+    git config core.hooksPath tools/hooks
+
+`tools/hooks/pre-commit` is a three-line shell script; both checks can also
+be run by hand (`python3 tools/check_files.py`, `python3 tools/modules.py
+check`).
+
 ### Build the Flatpak locally
 
 This needs `flatpak-builder`. The manifest builds in Release mode and runs the

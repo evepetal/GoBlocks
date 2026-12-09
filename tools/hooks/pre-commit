@@ -1,0 +1,11 @@
+#!/bin/sh
+# Git runs this before each commit, once you have turned it on with:
+#
+#     git config core.hooksPath tools/hooks
+#
+# It runs the same two checks CI runs first, so a commit that CI would
+# refuse is stopped on your machine instead. Each one can be run by hand.
+# To commit anyway, just once: git commit --no-verify
+set -e
+python3 tools/check_files.py --staged
+python3 tools/modules.py check

@@ -42,6 +42,8 @@ jobs:
           fetch-depth: 2
       # Fails if an #include crosses a module boundary that modules.txt does
       # not allow. Plain Python, no build needed, so it fails fast.
+      - name: Check for compiled or generated files
+        run: python3 tools/check_files.py
       - name: Check module rules
         run: python3 tools/modules.py check
       # The runner's packages are installed by hand (no sudo in CI), so fail
