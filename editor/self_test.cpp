@@ -571,6 +571,28 @@ int Editor::run_self_test() {
         check(std::fabs(pos.y - 4) > 1e-3f || std::fabs(pos.x) > 1e-3f || std::fabs(pos.z) > 1e-3f,
               "a new part is placed on the surface in view, not at the origin");
     }
+    // Import: an OBJ file becomes a MeshPart sized to the mesh, drawn with
+    // its own mesh, as one undo step.
+    {
+        const fs::path obj = dir / "wedge.obj";
+        std::FILE* f = std::fopen(obj.string().c_str(), "w");
+        if (f) {
+            std::fputs("v 0 0 0\nv 2 0 0\nv 0 3 0\nv 0 0 4\nf 1 3 2\nf 1 2 4\nf 1 4 3\nf 2 3 4\n", f);
+            std::fclose(f);
+        }
+        const int before = count_parts(service("Workspace"));
+        check(import_mesh(obj), "import an OBJ file");
+        Instance* mp = selection_.empty() ? nullptr : selection_.front();
+        check(mp && mp->is_a("MeshPart") && mp->name() == "wedge", "the import is a selected MeshPart named after the file");
+        const Vector3 size = mp ? std::get<Vector3>(mp->get("Size")) : Vector3{};
+        check(size.x == 2 && size.y == 3 && size.z == 4, "the MeshPart is the mesh's size");
+        frame();
+        bool drawn_as_mesh = false;
+        for (const auto& d : scene_.parts().opaque) drawn_as_mesh |= d.source == mp && d.mesh != nullptr;
+        check(drawn_as_mesh, "the MeshPart is drawn with its mesh");
+        undo();
+        check(count_parts(service("Workspace")) == before, "undo removes the import");
+    }
     // My Models: save the selection, list it, insert it back, delete it.
     models_dir_override_ = dir / "models";
     insert_part(1);

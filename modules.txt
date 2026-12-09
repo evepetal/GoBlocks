@@ -51,6 +51,7 @@ library nanosvg   nanosvg.h nanosvgrast.h
 library lz4       lz4.h lz4hc.h
 library zstd      zstd.h
 library stb       stb_truetype.h stb_image.h
+library cgltf     cgltf.h
 
 module engine/core
   about The object model: values, reflection, instances, signals, attributes.
@@ -85,10 +86,10 @@ module engine/history
   tests history contract_undo
 
 module engine/geometry
-  about Part shapes as triangle meshes, and the CFrame maths they need.
+  about Part shapes as triangle meshes, mesh files (OBJ, glTF), and the CFrame maths they need.
   uses engine/core
-  libraries manifold
-  public mesh.hpp primitives.hpp solid.hpp cframe_math.hpp
+  libraries manifold cgltf
+  public mesh.hpp primitives.hpp solid.hpp cframe_math.hpp mesh_file.hpp
   tests geometry contract_shapes
 
 module engine/modeling

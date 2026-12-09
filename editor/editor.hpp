@@ -81,6 +81,8 @@ private:
     void save_dialog();
     void poll_dialogs();  // handles answers from the system file dialogs
     void handle_dialog_answer(bool save, const std::string& path);  // empty path: cancelled
+    void import_dialog();
+    bool import_mesh(const std::filesystem::path& path);  // the Import button: a MeshPart from an OBJ or glTF file
     void update_title();
     // Leaving the place (New, Open, Quit) asks first when it has unsaved
     // changes; the prompt is drawn by draw_unsaved_prompt().
@@ -152,6 +154,7 @@ private:
     Instance* insert(const char* class_name, Instance* parent, bool select = true);
     Instance* add_instance(const char* class_name, Instance* parent, bool select);
     void insert_part(int shape);
+    void rest_in_view(Instance* part);  // moves a new part onto what the middle of the view looks at
     void insert_gui(const char* class_name);
     void delete_selection();
     // Solid modelling on the selection, one undo step each (modeling.cpp).

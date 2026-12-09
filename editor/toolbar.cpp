@@ -209,7 +209,7 @@ void Editor::draw_ribbon() {
                 Instance* parent = has_sel ? selection_.front() : service("ServerScriptService");
                 insert("Script", parent);
             }
-            if (ribbon_button("home.import", "Import")) later("Importing local model files", "M4");
+            if (ribbon_button("home.import", "Import")) import_dialog();
             divider();
             if (ribbon_button("home.material", "Material", false, has_sel)) ImGui::OpenPopup("material");
             if (ribbon_button("home.color", "Color", false, has_sel)) ImGui::OpenPopup("color");

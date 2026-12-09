@@ -118,10 +118,13 @@ add_subdirectory(engine/backpack)
 # sees Manifold) and the Union/Intersect/Negate/Separate tools on instances
 # (engine/modeling).
 include(cmake/Manifold.cmake)
+include(cmake/MeshDependencies.cmake)
 add_library(goblocks_geometry STATIC
+    engine/geometry/mesh_file.cpp
     engine/geometry/primitives.cpp
     engine/geometry/solid.cpp)
 target_link_libraries(goblocks_geometry PUBLIC goblocks_core PRIVATE manifold)
+target_include_directories(goblocks_geometry SYSTEM PRIVATE ${GOBLOCKS_MESH_DIR}/cgltf)
 add_library(goblocks_modeling STATIC
     engine/modeling/operation_data.cpp
     engine/modeling/solid_modeling.cpp)

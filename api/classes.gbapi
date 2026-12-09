@@ -162,12 +162,43 @@ class PartOperation : TriangleMeshPart
   @Data
   TriangleCount int !ro !nosave
 
+# A part drawn as a mesh from a model file (docs/design/0015-mesh-import.md).
+# MeshId is a local file path: the Import button sets it.
+class MeshPart : TriangleMeshPart
+  # The Studio probe: a new MeshPart collides as its box.
+  CollisionFidelity = Box
+  @Appearance
+  MeshId Content = "" !ro
+  TextureID Content = ""
+  DoubleSided bool = false
+  RenderFidelity Enum.RenderFidelity = Automatic
+  @Data
+  # The mesh's own size; Size stretches it. Set on import.
+  MeshSize Vector3 = 0,0,0 !ro
+
 class UnionOperation : PartOperation
 class IntersectOperation : PartOperation
 class NegateOperation : PartOperation
   Anchored = true
   CanCollide = false
   Transparency = 0.1
+
+# Meshes that change how their parent part is drawn (never its collision).
+class DataModelMesh : Instance abstract
+  @Transform
+  Offset Vector3 = 0,0,0
+  Scale Vector3 = 1,1,1
+  @Appearance
+  VertexColor Vector3 = 1,1,1
+
+class FileMesh : DataModelMesh
+  @Appearance
+  MeshId Content = ""
+  TextureId Content = ""
+
+class SpecialMesh : FileMesh
+  @Appearance
+  MeshType Enum.MeshType = Head
 
 class Model : PVInstance
   @Data

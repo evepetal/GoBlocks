@@ -63,7 +63,8 @@
 				</Properties>
 			</Item>
 		</Item>
-		<Item class="MeshPart" referent="RBX0000000000000000000000000000000E">
+		<!-- A class GoBlocks does not have, to test that unknown classes survive. -->
+		<Item class="NotYetSupportedPart" referent="RBX0000000000000000000000000000000E">
 			<Properties>
 				<string name="Name">Statue</string>
 				<Content name="MeshContent"><uri>meshes/statue.obj</uri></Content>

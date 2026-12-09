@@ -1,6 +1,8 @@
 // Checks how the renderer reads a place: which parts it draws and how,
 // the stud grid's position, lighting, picking and focus bounds.
 #include <algorithm>
+#include <filesystem>
+#include <fstream>
 #include <array>
 #include <random>
 #include <vector>
@@ -525,6 +527,71 @@ int main() {
             CHECK_NEAR(t, 10.25 * std::sqrt(2.0), 1e-3);
             CHECK_NEAR(normal.x, 1, 1e-4);
         }
+    }
+
+    // MeshParts draw their mesh file stretched to Size; a SpecialMesh
+    // reshapes its parent part. Neither is drawn from a file that is not
+    // there (a Roblox asset id): those stay boxes.
+    {
+        const std::string obj = (std::filesystem::temp_directory_path() / "goblocks_scene_tet.obj").string();
+        std::ofstream(obj) << "v 0 0 0\nv 1 0 0\nv 0 1 0\nv 0 0 1\nf 1 3 2\nf 1 2 4\nf 1 4 3\nf 2 3 4\n";
+        auto g3 = Instance::create("DataModel", Access::Engine);
+        Instance* w3 = add("Workspace", g3.get());
+        Instance* mp = add("MeshPart", w3);
+        mp->set("MeshId", obj, Access::Engine);
+        mp->set("Size", goblocks::Vector3{2, 4, 6});
+        mp->set("Color", Color3{0.5f, 1, 1});
+        MeshCache cache;
+        SceneParts s = collect_parts(*w3, &cache);
+        CHECK(s.opaque.size() == 1 && s.opaque[0].mesh && s.opaque[0].mesh->triangle_count() == 4);
+        if (!s.opaque.empty() && s.opaque[0].mesh) {
+            float hi_x = -1e9f, hi_z = -1e9f;
+            for (const auto& p : s.opaque[0].mesh->positions) hi_x = std::max(hi_x, p.x), hi_z = std::max(hi_z, p.z);
+            CHECK_NEAR(hi_x, 1, 1e-5);  // stretched to fill Size, centred
+            CHECK_NEAR(hi_z, 3, 1e-5);
+            CHECK_NEAR(s.opaque[0].mesh->colors[0].r, 0.5, 0.01);  // the part's colour (stored in 8 bits)
+            CHECK(s.opaque[0].color.x == 1);  // the mesh carries the colour
+        }
+        // Copies share one mesh.
+        mp->clone(Access::Engine)->set_parent(w3);
+        s = collect_parts(*w3, &cache);
+        CHECK(s.opaque.size() == 2 && s.opaque[0].mesh == s.opaque[1].mesh);
+
+        Instance* online = add("MeshPart", w3);
+        online->set("MeshId", std::string("rbxassetid://1"), Access::Engine);
+        Instance* head = add("Part", w3);
+        head->set("Size", goblocks::Vector3{2, 1, 1});
+        Instance* sm = add("SpecialMesh", head);
+        sm->set("Scale", goblocks::Vector3{1.25f, 1.25f, 1.25f});
+        Instance* file_mesh = add("Part", w3);
+        Instance* fm = add("SpecialMesh", file_mesh);
+        fm->set("MeshType", EnumValue{"MeshType", 5});
+        fm->set("MeshId", obj);
+        fm->set("Scale", goblocks::Vector3{10, 10, 10});
+        fm->set("Offset", goblocks::Vector3{0, 20, 0});
+        s = collect_parts(*w3, &cache);
+        for (const PartDraw& d : s.opaque) {
+            if (d.source == online) CHECK(d.mesh == nullptr);
+            if (d.source == head) {
+                CHECK(d.mesh != nullptr);  // an upright cylinder, 1.25 times the part
+                if (d.mesh) {
+                    float hi_y = -1e9f;
+                    for (const auto& p : d.mesh->positions) hi_y = std::max(hi_y, p.y);
+                    CHECK_NEAR(hi_y, 0.625, 1e-5);
+                }
+            }
+            if (d.source == file_mesh) {
+                // The file's own size times Scale, raised by Offset; the
+                // culling box grows to hold it.
+                CHECK(d.mesh != nullptr);
+                CHECK(d.size.y >= 2 * 25 - 1e-3f);
+            }
+        }
+        // Taking the SpecialMesh away makes the part a plain block again.
+        sm->set_parent(nullptr);
+        s = collect_parts(*w3, &cache);
+        for (const PartDraw& d : s.opaque)
+            if (d.source == head) CHECK(d.mesh == nullptr);
     }
 
     if (failures) std::fprintf(stderr, "%d failure(s)\n", failures);

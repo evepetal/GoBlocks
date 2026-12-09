@@ -38,7 +38,7 @@ layers, and each layer only uses the layers below it:
   ├── engine/modeling    Union, Intersect, Negate, Separate on parts
   ├── engine/characters  Blocky and Jointed rigs; Jointed bodies bend at joints
   │        │  render, physics, modeling and characters all use geometry
-  ├── engine/geometry    shapes as triangle meshes, and booleans on solids
+  ├── engine/geometry    shapes as triangle meshes, mesh files (OBJ, glTF), booleans on solids
   │
  engine/core         the object model: values, classes, instances, signals
  engine/profile      frame profiler: named zones per frame (uses nothing, like core)
@@ -54,7 +54,7 @@ The rules, in plain words:
 2. **`engine/core` uses nothing.** No other module and no third-party
    library, so the object model can be read and tested on its own.
 3. **Each third-party library stays in the modules that need it.** Jolt only
-   in `engine/physics`, Manifold only in `engine/geometry` (and there only
+   in `engine/physics`, cgltf only in `engine/geometry/mesh_file.cpp`, Manifold only in `engine/geometry` (and there only
    in `solid.cpp`), Luau in `script` and `plugins`, SDL in
    `render` and `editor`, LZ4 and Zstandard only in `formats`, Dear ImGui
    and NanoSVG only in `editor`.
@@ -292,6 +292,14 @@ How it fits together:
   `combine` unions or intersects the positive inputs, then subtracts the
   negated ones. Results over 20,000 triangles are simplified until they fit,
   or the operation fails.
+- **Mesh files** (`mesh_file.*`, `docs/design/0015-mesh-import.md`): OBJ
+  (our own reader) and glTF (cgltf) become one Mesh centred on its box, one
+  file unit per stud. MeshPart stretches it to Size; a SpecialMesh child
+  reshapes its parent (a file mesh at its own size times Scale, or a
+  built-in shape at Size times Scale). Only local files load, read once
+  and cached. Physics gives a MeshPart the hull of its mesh unless its
+  CollisionFidelity is Box. The Import button (`editor/files.cpp`) makes a
+  MeshPart from a file.
 - **Operations** (`modeling`): the result sits at the centre of the
   solid's bounding box, turned like the main part (the first part that is not
   negated), and copies its look and behaviour. It keeps its solid in its own
