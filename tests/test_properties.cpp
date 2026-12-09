@@ -134,6 +134,15 @@ int main() {
     CHECK(!r.find_global("CatalogSearchParams") && r.excluded_global_reason("CatalogSearchParams"));
     CHECK(!r.find_global("io") && !r.excluded_global_reason("game"));
 
+    // Engine errors are std::exceptions, so generic handlers catch them.
+    try {
+        part->get("Bogus");
+        CHECK(false);
+    } catch (const std::exception& e) {
+        CHECK(std::string(e.what()) == "Bogus is not a valid member of Part");
+        CHECK(dynamic_cast<const Error*>(&e) != nullptr);
+    }
+
     // References are weak: a freed instance reads as nil, never as a
     // dangling pointer (ASan would catch one here).
     {

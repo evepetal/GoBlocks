@@ -5,6 +5,7 @@
 #include <string_view>
 #include <vector>
 
+#include "error.hpp"
 #include "reflection.gen.hpp"  // generated into the build folder
 #include "value.hpp"
 
@@ -14,7 +15,11 @@ namespace goblocks {
 // editor-only ones; the engine and file loader may.
 enum class Access { Engine, Script };
 
-struct PropertyError { std::string message; };
+// A bad class, property, value or tree operation. Scripts see its text as
+// the error message.
+struct PropertyError : Error {
+    using Error::Error;
+};
 
 class Reflection {
 public:

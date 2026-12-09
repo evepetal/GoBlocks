@@ -33,7 +33,7 @@ player, command-line tools).
 | --- | --- | --- |
 | `api/` | The class database: every class, property, enum and script global, in a small text format. The single source of truth for what exists. | `classes.gbapi` |
 | `tools/` | Build-time scripts. `gen_api.py` checks the database and writes the C++ tables; `fetch_icons.py` vendors and checks icons. | `gen_api.py` docstring |
-| `engine/core/` | The object model. `value.*` (property value types and comparing them), `signal.hpp` (event handlers), `reflection.*` (look up classes, properties, enums, globals), `instance.*` (the tree of objects), `attributes.cpp` (custom data on instances). | `instance.hpp` |
+| `engine/core/` | The object model. `value.*` (property value types and comparing them), `signal.hpp` (event handlers), `reflection.*` (look up classes, properties, enums, globals), `error.hpp` (`Error`, the std::runtime_error base of every engine error), `instance.*` (the tree of objects), `attributes.cpp` (custom data on instances). | `instance.hpp` |
 | `engine/history/` | Undo and redo for one place (`History`): records property, attribute and parent changes, groups them into steps with waypoints or recordings. | `history.hpp` |
 | `editor/` | The editor window. One `Editor` class whose methods are split by job, one file each (below). | `editor.hpp` |
 | `app/` | `main.cpp`, the `goblocks` executable. | |
