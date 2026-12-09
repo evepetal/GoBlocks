@@ -57,6 +57,23 @@ int Editor::run_self_test() {
     check(draw && draw->TotalVtxCount > 1000, "frame produced geometry");
     check(icons_.get("home.part") != ImTextureID{}, "ribbon icons loaded");
 
+    // The Settings window draws, and what it edits reaches the viewport.
+    show_settings_ = true;
+    frame();
+    frame();  // a new window is hidden for its first frame
+    {
+        ImGuiWindow* w = ImGui::FindWindowByName(kSettings);
+        check(w && w->WasActive && !w->Hidden && w->Size.x > 300, "settings window drawn");
+    }
+    settings_.set("camera.speed", 100);
+    settings_.set("view.grid", 0);
+    frame();
+    check(camera_.move_speed == 100, "a camera setting reaches the camera");
+    settings_.reset_all();
+    show_settings_ = false;
+    frame();
+    check(camera_.move_speed == 32 && settings_path_.empty(), "reset restores the default; tests never write the file");
+
     // The main actions, through the same calls the ribbon makes.
     Instance* ws = service("Workspace");
     const int parts = count_parts(ws);

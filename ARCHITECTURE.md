@@ -580,6 +580,7 @@ Jolt is linked privately; no header outside this folder includes it.
 | `toolbar.cpp` | Menu bar, ribbon tabs and buttons, command bar (runs Luau on the open place, or on the world shown during Play), status bar. |
 | `explorer.cpp` | Explorer panel: the instance tree, search, Shift-click ranges, drag the selection to reparent, open to a selected row. |
 | `properties.cpp` | Properties panel: one widget per value type, grouped by category. With several objects selected, the shared properties, edited on all at once. |
+| `settings_dialog.cpp` | The Settings window (File > Settings, Alt+S): page list, search, categories of rows, Reset all. Also writes `settings.ini` after a change. The store itself (definitions, limits, file format) is `editor/settings`; design note 0015. |
 | `avatar.cpp` | Avatar Settings window: the place's player character (`StarterPlayer.CharacterRig`: Blocky, Jointed or Custom) and the custom rig, a Model named StarterCharacter in StarterPlayer. |
 | `toolbox.cpp` | Toolbox panel: parts, materials and My Models (saved `.gbm` files); local only, no online store. |
 | `output.cpp` | Output panel: the log with filters. |
@@ -745,6 +746,7 @@ being typed in. Design: `docs/design/0016-player-input.md`.
 | Read a Roblox property saved under another name | a row in `kAliases` in `engine/formats/roblox_xml.cpp` |
 | Change how a value is written in files | `engine/formats/value_text.cpp` and `docs/file-format.md`; bump the format version only if old readers would misread it |
 | Add optional data to native files | a new feature name in `kKnownFeatures` (`native_xml.cpp`) and the spec |
+| Add or change an editor setting | `editor/settings/settings.cpp` (the list), then read it with `settings_.number(id)` where it takes effect |
 | Add a ribbon button | `toolbar.cpp` (`draw_ribbon`) and an icon line in `assets/icons/icons.map` |
 | Add a panel | a new `editor/<panel>.cpp`, a `draw_<panel>` method in `editor.hpp`, a call in `Editor::frame`, a dock slot in `default_layout`, and the file in `CMakeLists.txt` |
 | Change colours or spacing | `editor/style.hpp` and `style.cpp` |
