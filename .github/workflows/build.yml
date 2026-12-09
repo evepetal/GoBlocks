@@ -96,9 +96,9 @@ jobs:
           fi
           if [ -n "$skip" ]; then
             echo "Skipping tests this change cannot affect: $skip"
-            ctest --test-dir build --output-on-failure -E "$skip"
+            ctest --test-dir build --output-on-failure -j 6 -E "$skip"
           else
-            ctest --test-dir build --output-on-failure
+            ctest --test-dir build --output-on-failure -j 6
           fi
 
   # The Flatpak is slow to build, so it only runs where it is published:
