@@ -1,13 +1,18 @@
 // Tests for engine/geometry: part shapes, booleans, smoothing, colours and
 // the triangle limit. Plain asserts, like the other tests.
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <vector>
 #include <numbers>
 #include <set>
 #include <string>
 #include <tuple>
 
 #include "../engine/geometry/cframe_math.hpp"
+#include "../engine/geometry/mesh_file.hpp"
 #include "../engine/geometry/primitives.hpp"
 #include "../engine/geometry/solid.hpp"
 
@@ -226,6 +231,119 @@ static void test_simplified() {
     CHECK(full.simplified(0).triangle_count() == full.triangle_count());
 }
 
+// ---- Mesh files (OBJ, glTF) ----------------------------------------------
+
+static std::string write_file(const std::string& name, const std::string& bytes) {
+    const std::string path = (std::filesystem::temp_directory_path() / ("goblocks_test_" + name)).string();
+    std::ofstream(path, std::ios::binary) << bytes;
+    return path;
+}
+
+static std::string base64(const std::string& in) {
+    static const char* digits = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::string out;
+    for (size_t i = 0; i < in.size(); i += 3) {
+        uint32_t n = uint32_t(uint8_t(in[i])) << 16;
+        if (i + 1 < in.size()) n |= uint32_t(uint8_t(in[i + 1])) << 8;
+        if (i + 2 < in.size()) n |= uint32_t(uint8_t(in[i + 2]));
+        out += digits[(n >> 18) & 63];
+        out += digits[(n >> 12) & 63];
+        out += i + 1 < in.size() ? digits[(n >> 6) & 63] : '=';
+        out += i + 2 < in.size() ? digits[n & 63] : '=';
+    }
+    return out;
+}
+
+// One triangle (0,0,0) (1,0,0) (0,1,0) as 36 bytes of little-endian floats,
+// facing +Z.
+static std::string triangle_bytes() {
+    const float v[9] = {0, 0, 0, 1, 0, 0, 0, 1, 0};
+    return std::string(reinterpret_cast<const char*>(v), sizeof v);
+}
+
+// A glTF document with that triangle in one red node, moved by `node`
+// (extra node JSON such as "translation":[...]), its buffer at `buffer`.
+static std::string gltf_json(const std::string& node, const std::string& buffer) {
+    return R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],)"
+           R"("nodes":[{"mesh":0)" + node + R"(}],)"
+           R"("meshes":[{"primitives":[{"attributes":{"POSITION":0},"material":0}]}],)"
+           R"("materials":[{"pbrMetallicRoughness":{"baseColorFactor":[1,0,0,1]}}],)"
+           R"("accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3",)"
+           R"("min":[0,0,0],"max":[1,1,0]}],)"
+           R"("bufferViews":[{"buffer":0,"byteLength":36}],)"
+           R"("buffers":[{)" + buffer + R"("byteLength":36}]})";
+}
+
+static void test_mesh_files() {
+    std::string error;
+
+    // OBJ: a quad (fanned into two triangles) with normals, vertex colours,
+    // and corners counted back from the end.
+    const std::string obj = write_file("quad.obj",
+                                       "# a 2 by 4 quad\r\n"
+                                       "v 0 0 0 1 0 0\r\nv 2 0 0 1 0 0\r\nv 2 4 0 1 0 0\r\nv 0 4 0 1 0 0\r\n"
+                                       "vn 0 0 5\r\nvt 0 0\r\n"
+                                       "f -4//1 -3//1 -2//1 -1//1\r\n");
+    auto quad = load_mesh_file(obj, &error);
+    CHECK(quad && error.empty());
+    if (quad) {
+        CHECK(quad->mesh.triangle_count() == 2);
+        CHECK(near(quad->size.x, 2) && near(quad->size.y, 4) && near(quad->size.z, 0));
+        CHECK(near(quad->mesh.positions[0].x, -1) && near(quad->mesh.positions[0].y, -2));  // centred
+        CHECK(near(quad->mesh.normals[0].z, 1));  // unit length
+        CHECK(quad->mesh.colors[0].r == 1 && quad->mesh.colors[0].g == 0);
+        CHECK(mesh_volume(quad->mesh) == 0);  // flat
+    }
+    // A closed OBJ without normals gets face normals and winds outward.
+    auto tet = load_mesh_file(write_file("tet.obj", "v 0 0 0\nv 1 0 0\nv 0 1 0\nv 0 0 1\nf 1 3 2\nf 1 2 4\nf 1 4 3\nf 2 3 4\n"), &error);
+    CHECK(tet && tet->mesh.triangle_count() == 4 && near(mesh_volume(tet->mesh), 1.0 / 6));
+    CHECK(!load_mesh_file(write_file("bad.obj", "v 0 0 0\nf 1 2 3\n"), &error) && !error.empty());
+    CHECK(!load_mesh_file(write_file("empty.obj", "# nothing\n"), &error));
+
+    // glTF with an embedded buffer: the node's transform is applied, and
+    // the material colour becomes the vertex colour.
+    const std::string uri = R"("uri":"data:application/octet-stream;base64,)" + base64(triangle_bytes()) + R"(",)";
+    auto moved = load_mesh_file(write_file("tri.gltf", gltf_json(R"(,"translation":[10,0,0],"scale":[2,3,1])", uri)), &error);
+    CHECK(moved && error.empty());
+    if (moved) {
+        CHECK(moved->mesh.triangle_count() == 1);
+        CHECK(near(moved->size.x, 2) && near(moved->size.y, 3));
+        CHECK(near(moved->mesh.normals[0].z, 1));
+        CHECK(moved->mesh.colors[0].r == 1 && moved->mesh.colors[0].g == 0);
+    }
+    // A mirroring node still faces the same way.
+    auto mirrored = load_mesh_file(write_file("mirror.gltf", gltf_json(R"(,"scale":[-1,1,1])", uri)), &error);
+    CHECK(mirrored && near(mirrored->mesh.normals[0].z, 1));
+    if (mirrored) {
+        const Mesh& m = mirrored->mesh;
+        const Vector3 n = cross(m.positions[1] - m.positions[0], m.positions[2] - m.positions[0]);
+        CHECK(n.z > 0);  // the winding agrees with the normal
+    }
+
+    // The same as binary .glb: a header, the JSON chunk, then the buffer.
+    std::string json = gltf_json("", "");
+    while (json.size() % 4) json += ' ';
+    const std::string bin = triangle_bytes();
+    auto u32 = [](uint32_t v) { return std::string(reinterpret_cast<const char*>(&v), 4); };
+    const std::string glb = "glTF" + u32(2) + u32(uint32_t(12 + 8 + json.size() + 8 + bin.size())) +
+                            u32(uint32_t(json.size())) + "JSON" + json + u32(uint32_t(bin.size())) + "BIN" +
+                            std::string(1, '\0') + bin;
+    auto binary = load_mesh_file(write_file("tri.glb", glb), &error);
+    CHECK(binary && binary->mesh.triangle_count() == 1 && near(binary->size.x, 1));
+
+    // Failures are sentences, not crashes.
+    CHECK(!load_mesh_file(write_file("broken.gltf", "{\"asset\":"), &error) && !error.empty());
+    CHECK(!load_mesh_file(write_file("cut.glb", glb.substr(0, 40)), &error));
+    CHECK(!load_mesh_file("/no/such/file.obj", &error));
+    CHECK(!load_mesh_file(obj + ".fbx", &error) && error.find(".obj") != std::string::npos);
+
+    // Content ids: only local files.
+    CHECK(mesh_file_path("rbxassetid://123").empty() && mesh_file_path("https://x/y.obj").empty());
+    CHECK(mesh_file_path("file:///tmp/a.obj") == "/tmp/a.obj" && mesh_file_path("a.obj") == "a.obj");
+    CHECK(find_mesh_file(obj) == find_mesh_file("file://" + obj));  // read once, shared
+    CHECK(!find_mesh_file("rbxassetid://123"));
+}
+
 int main() {
     test_primitives();
     test_booleans();
@@ -233,6 +351,7 @@ int main() {
     test_smoothing();
     test_triangle_limit();
     test_simplified();
+    test_mesh_files();
     if (failures) {
         std::fprintf(stderr, "%d geometry check(s) failed\n", failures);
         return 1;

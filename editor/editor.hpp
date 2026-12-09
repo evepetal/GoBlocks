@@ -25,6 +25,7 @@
 #include <vector>
 
 #include "engine/characters/follow_camera.hpp"
+#include "engine/characters/respawn.hpp"
 #include "engine/core/instance.hpp"
 #include "engine/render/camera.hpp"
 #include "engine/render/render_scene.hpp"
@@ -82,6 +83,8 @@ private:
     void save_dialog();
     void poll_dialogs();  // handles answers from the system file dialogs
     void handle_dialog_answer(bool save, const std::string& path);  // empty path: cancelled
+    void import_dialog();
+    bool import_mesh(const std::filesystem::path& path);  // the Import button: a MeshPart from an OBJ or glTF file
     void update_title();
     // Leaving the place (New, Open, Quit) asks first when it has unsaved
     // changes; the prompt is drawn by draw_unsaved_prompt().
@@ -153,6 +156,7 @@ private:
     Instance* insert(const char* class_name, Instance* parent, bool select = true);
     Instance* add_instance(const char* class_name, Instance* parent, bool select);
     void insert_part(int shape);
+    void rest_in_view(Instance* part);  // moves a new part onto what the middle of the view looks at
     void insert_gui(const char* class_name);
     void delete_selection();
     // Solid modelling on the selection, one undo step each (modeling.cpp).
@@ -167,6 +171,12 @@ private:
     void duplicate_selection();
     void ungroup_selection();
     void select_all();
+    // Right-click menus and Insert Object (context_menu.cpp).
+    void draw_object_menu_items();
+    void draw_insert_object();
+    void focus_selection();
+    void select_parents();
+    void select_children();
     void toggle_on_selection(const char* prop);
     void set_on_selection(const char* prop, const Value& v);
     Instance* service(const char* name) const;
@@ -287,6 +297,7 @@ private:
     // client's is heard, as the player hears it.
     std::unique_ptr<sound::SoundWorld> server_sounds_;
     std::unique_ptr<sound::SoundWorld> client_sounds_;
+    characters::Respawner respawner_;  // brings dead players back while playing
     bool show_server_ = false;
     // The default camera while a character is followed (viewport.cpp), and
     // whether it has been pointed behind the character yet.
@@ -334,6 +345,8 @@ private:
     Instance* explorer_reveal_ = nullptr;             // row to open the tree to and scroll into view
     char properties_search_[128] = "";
     char toolbox_search_[128] = "";
+    char insert_object_search_[128] = "";
+    bool insert_object_requested_ = false;  // Ctrl+I or a menu: open the picker this frame
     char command_[512] = "";
     std::vector<std::string> command_history_;  // command bar, Up/Down
     int toolbox_tab_ = 0;

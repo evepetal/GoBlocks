@@ -500,8 +500,7 @@ miniaudio 0.11.25, https://github.com/mackron/miniaudio, by David Reid. Offered 
 This software is available as a choice of the following licenses. Choose
 whichever you prefer.
 
-===============================================================================
-ALTERNATIVE 1 - Public Domain (www.unlicense.org)
+========================================================================ALTERNATIVE 1 - Public Domain (www.unlicense.org)
 ===============================================================================
 This is free and unencumbered software released into the public domain.
 
@@ -549,6 +548,21 @@ SOFTWARE.
 ## stb_vorbis
 
 stb_vorbis v1.25 (commit 6b5799bae8a1fe3792691ef4b72ae26434c3e799), https://github.com/nothings/stb, by Sean Barrett and contributors, under the same MIT-or-public-domain licence as stb_truetype above; GoBlocks uses it under the MIT licence printed there. It is compiled into the goblocks program (engine/sound decodes Ogg Vorbis files through it).
+
+=======
+## cgltf
+
+cgltf v1.15, https://github.com/jkuhlmann/cgltf, by Johannes Kuhlmann and contributors, used under the MIT licence. It is compiled into the goblocks program (engine/geometry/mesh_file.cpp reads glTF model files for MeshParts and the Import button).
+
+```
+Copyright (c) 2018-2021 Johannes Kuhlmann
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
 
 ## Source Sans 3
 

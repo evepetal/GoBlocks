@@ -162,6 +162,7 @@ void Editor::frame() {
         if (ctrl_only && ImGui::IsKeyPressed(ImGuiKey_D)) duplicate_selection();
         if (ctrl_only && ImGui::IsKeyPressed(ImGuiKey_A)) select_all();
         if (ctrl_only && ImGui::IsKeyPressed(ImGuiKey_U)) ungroup_selection();
+        if (ctrl_only && ImGui::IsKeyPressed(ImGuiKey_I, false)) insert_object_requested_ = true;
         if (io.KeyCtrl && io.KeyAlt && ImGui::IsKeyPressed(ImGuiKey_G)) group_selection("Folder");
         if (io.KeyAlt && !io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_A, false)) toggle_on_selection("Anchored");
         if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) && !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel))
@@ -222,6 +223,7 @@ void Editor::frame() {
     if (show_profiler_) draw_profiler();
     if (show_demo_) ImGui::ShowDemoWindow(&show_demo_);
     draw_unsaved_prompt();
+    draw_insert_object();
     draw_plugin_manager();
     draw_settings();
     draw_avatar_settings();

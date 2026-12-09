@@ -39,7 +39,7 @@ layers, and each layer only uses the layers below it:
   ├── engine/modeling    Union, Intersect, Negate, Separate on parts
   ├── engine/characters  Blocky and Jointed rigs; Jointed bodies bend at joints
   │        │  render, physics, modeling and characters all use geometry
-  ├── engine/geometry    shapes as triangle meshes, and booleans on solids
+  ├── engine/geometry    shapes as triangle meshes, mesh files (OBJ, glTF), booleans on solids
   │
  engine/core         the object model: values, classes, instances, signals
  engine/profile      frame profiler: named zones per frame (uses nothing, like core)
@@ -55,7 +55,7 @@ The rules, in plain words:
 2. **`engine/core` uses nothing.** No other module and no third-party
    library, so the object model can be read and tested on its own.
 3. **Each third-party library stays in the modules that need it.** Jolt only
-   in `engine/physics`, Manifold only in `engine/geometry` (and there only
+   in `engine/physics`, cgltf only in `engine/geometry/mesh_file.cpp`, Manifold only in `engine/geometry` (and there only
    in `solid.cpp`), Luau in `script` and `plugins`, SDL in
    `render` and `editor`, LZ4 and Zstandard only in `formats`, miniaudio
    only in `engine/sound`, Dear ImGui and NanoSVG only in `editor`.
@@ -293,6 +293,14 @@ How it fits together:
   `combine` unions or intersects the positive inputs, then subtracts the
   negated ones. Results over 20,000 triangles are simplified until they fit,
   or the operation fails.
+- **Mesh files** (`mesh_file.*`, `docs/design/0015-mesh-import.md`): OBJ
+  (our own reader) and glTF (cgltf) become one Mesh centred on its box, one
+  file unit per stud. MeshPart stretches it to Size; a SpecialMesh child
+  reshapes its parent (a file mesh at its own size times Scale, or a
+  built-in shape at Size times Scale). Only local files load, read once
+  and cached. Physics gives a MeshPart the hull of its mesh unless its
+  CollisionFidelity is Box. The Import button (`editor/files.cpp`) makes a
+  MeshPart from a file.
 - **Operations** (`modeling`): the result sits at the centre of the
   solid's bounding box, turned like the main part (the first part that is not
   negated), and copies its look and behaviour. It keeps its solid in its own
@@ -609,6 +617,7 @@ Jolt is linked privately; no header outside this folder includes it.
 | `files.cpp` | File > New, Open, Save and Save As, and `goblocks FILE`. Uses the system file dialogs; reading and writing is `engine/formats`. A place replaces the open one (with a fresh undo history), a model is inserted as one undo step, and a Roblox import report goes to Output. `.gbp` saves fall back to `.gbpx` until binary lands in M4. |
 | `modeling.cpp` | Model tab Union, Intersect, Negate and Separate (Ctrl+Shift+G, I, N, U). `engine/modeling` builds the new instances; this file swaps them in for the selection as one undo step each. |
 | `clipboard.cpp` | Copy, Cut, Paste (Ctrl+Shift+V pastes into the selection), Duplicate, Ungroup and Select All. The clipboard is a list of clones held by the editor. |
+| `context_menu.cpp` | The right-click menu (3D view and Explorer rows share `draw_object_menu_items`), Select Parent/Children, Zoom to, and the Insert Object picker (Ctrl+I). |
 | `plugins.cpp` | The plugin host with its Luau runner (each plugin in its own VM, print and errors to Output, stepped every frame), the Selection service shared with plugins (kept in step with `selection_` once per frame; empty to plugins during Play), plugin toolbars on the Plugins tab (Click handlers run after drawing) and the Manage Plugins window. |
 | `plugin_input.cpp` | The active plugin's mouse and keys in the viewport (picking through its TargetFilter, Up events to the plugin that got the Down), and how plugin tools and the editor's own tools take turns. |
 | `toolbar.cpp` | Menu bar, ribbon tabs and buttons, command bar (runs Luau on the open place, or on the world shown during Play), status bar. |

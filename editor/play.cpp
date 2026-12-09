@@ -104,6 +104,11 @@ void Editor::start_play() {
     server_game_ = copy;
     remote_bus_ = std::make_unique<replication::RemoteBus>();
     server_scripts_ = std::make_unique<script::ScriptRunner>(copy, sink, script::VMLimits{}, script::Side::Server);
+    // Player:LoadCharacter on the server, and respawns (respawn.hpp).
+    respawner_ = {};
+    server_scripts_->vm().character_loader() = [this](Instance& player) {
+        characters::load_character(player, [this](Instance& p) { characters::spawn_character(*server_game_, p); });
+    };
     server_input_ = input::InputHost::install(server_scripts_->vm());
     server_tools_ = backpack::ToolHost::install(server_scripts_->vm());
     // With one client, FireClient and FireAllClients both reach it.
@@ -126,7 +131,8 @@ void Editor::start_play() {
     // until the Avatar Settings panel lets the user choose.
     for (const auto& players : copy->children()) {
         if (!players->is_a("Players") || players->children().empty()) continue;
-        characters::spawn_character(*copy, *players->children().back());
+        if (std::get<bool>(players->get("CharacterAutoLoads", Access::Engine)))
+            characters::spawn_character(*copy, *players->children().back());
     }
     following_ = false;
 
@@ -220,6 +226,9 @@ void Editor::step_play(double dt) {
     for (const auto& child : server_game_->children())
         if (child->is_a("Workspace")) characters::step_humanoids(*child, dt);
     physics_->step(dt);
+    for (const auto& child : server_game_->children())
+        if (child->is_a("Players"))
+            respawner_.step(*child, dt, [this](Instance& p) { characters::spawn_character(*server_game_, p); });
     server_scripts_->step(dt);
     replicator_->flush();
     remote_bus_->deliver_to_client(*replicator_, [this](const replication::RemoteMessage& m) {

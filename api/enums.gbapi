@@ -266,6 +266,21 @@ enum CollisionFidelity
   PreciseConvexDecomposition = 3
   Tunable = 4
 
+# SpecialMesh shapes. 7 to 10 are deprecated ramps, kept so old files load.
+enum MeshType
+  Head = 0
+  Torso = 1
+  Wedge = 2
+  Sphere = 3
+  Cylinder = 4
+  FileMesh = 5
+  Brick = 6
+  Prism = 7
+  Pyramid = 8
+  ParallelRamp = 9
+  RightAngleRamp = 10
+  CornerWedge = 11
+
 enum RenderFidelity
   Automatic = 0
   Precise = 1

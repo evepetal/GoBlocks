@@ -6,12 +6,14 @@
 #include <SDL3/SDL.h>
 #include <imgui.h>
 
+#include <algorithm>
 #include <exception>
 
 #include <mutex>
 
 #include "engine/formats/files.hpp"
 #include "engine/formats/format_error.hpp"
+#include "engine/geometry/mesh_file.hpp"
 
 namespace goblocks::editor {
 namespace {
@@ -20,16 +22,21 @@ namespace {
 // the next frame picks them up on the main thread.
 struct DialogAnswer {
     bool save;
+    bool import;       // the Import button's dialog
     std::string path;  // empty when the dialog was cancelled or failed
 };
 std::mutex g_answers_mutex;
 std::vector<DialogAnswer> g_answers;
 
-void on_dialog(void* save, const char* const* files, int /*filter*/) {
+// Which dialog is answering: SDL hands back the pointer it was given, so
+// the address of one of these tags says which; null is Open.
+int g_save_tag, g_import_tag;
+
+void on_dialog(void* tag, const char* const* files, int /*filter*/) {
     // A cancel is an answer too: a Save started from the unsaved-changes
     // prompt must stop waiting for it.
     std::lock_guard lock(g_answers_mutex);
-    g_answers.push_back({save != nullptr, files && files[0] ? files[0] : ""});
+    g_answers.push_back({tag == &g_save_tag, tag == &g_import_tag, files && files[0] ? files[0] : ""});
 }
 
 const SDL_DialogFileFilter kOpenFilters[] = {
@@ -40,6 +47,7 @@ const SDL_DialogFileFilter kOpenFilters[] = {
 };
 // Binary first: it is the default. XML is there for version control.
 const SDL_DialogFileFilter kSaveFilters[] = {{"GoBlocks place", "gbp"}, {"GoBlocks place (XML)", "gbpx"}};
+const SDL_DialogFileFilter kImportFilters[] = {{"3D models", "obj;gltf;glb"}};
 
 }  // namespace
 
@@ -152,9 +160,8 @@ void Editor::open_dialog() {
 }
 
 void Editor::save_dialog() {
-    static int save_tag;  // any non-null pointer marks a save answer
     const std::string start = place_path_.empty() ? std::string() : place_path_.string();
-    SDL_ShowSaveFileDialog(on_dialog, &save_tag, window_, kSaveFilters, SDL_arraysize(kSaveFilters),
+    SDL_ShowSaveFileDialog(on_dialog, &g_save_tag, window_, kSaveFilters, SDL_arraysize(kSaveFilters),
                            start.empty() ? nullptr : start.c_str());
 }
 
@@ -169,7 +176,52 @@ void Editor::poll_dialogs() {
         std::lock_guard lock(g_answers_mutex);
         answers.swap(g_answers);
     }
-    for (const DialogAnswer& a : answers) handle_dialog_answer(a.save, a.path);
+    for (const DialogAnswer& a : answers) {
+        if (a.import) {
+            if (!a.path.empty()) import_mesh(a.path);
+        } else {
+            handle_dialog_answer(a.save, a.path);
+        }
+    }
+}
+
+void Editor::import_dialog() {
+    SDL_ShowOpenFileDialog(on_dialog, &g_import_tag, window_, kImportFilters, SDL_arraysize(kImportFilters),
+                           place_path_.empty() ? nullptr : place_path_.parent_path().string().c_str(), false);
+}
+
+bool Editor::import_mesh(const std::filesystem::path& path) {
+    std::string error;
+    // The absolute path, so the mesh still loads when GoBlocks is started
+    // from another folder (docs/design/0015-mesh-import.md).
+    const std::string file = std::filesystem::absolute(path).string();
+    const auto mesh = geometry::load_mesh_file(file, &error);
+    Instance* ws = service("Workspace");
+    if (!mesh || !ws) {
+        log(LogLine::Error, mesh ? "Could not import " + path.filename().string() + ": this place has no Workspace." : error);
+        return false;
+    }
+    Instance* part = add_instance("MeshPart", ws, true);
+    if (!part) return false;
+    // A mesh with no depth on some axis (a flat plane) still gets a part
+    // thick enough to click.
+    auto at_least = [](float v) { return std::max(v, 0.05f); };
+    const Vector3 size{at_least(mesh->size.x), at_least(mesh->size.y), at_least(mesh->size.z)};
+    part->set("Name", path.stem().string());
+    part->set("MeshId", file, Access::Engine);
+    part->set("MeshSize", mesh->size, Access::Engine);
+    part->set("Size", size);
+    // Studio's importer leaves CollisionFidelity at Default (a hull here),
+    // not the Box a part made from scratch gets.
+    part->set("CollisionFidelity", EnumValue{"CollisionFidelity", 0});
+    rest_in_view(part);
+    checkpoint("Import " + path.filename().string());
+    if (mesh->mesh.triangle_count() > geometry::kMeshTriangleLimit)
+        log(LogLine::Warning, path.filename().string() + " has " + std::to_string(mesh->mesh.triangle_count()) +
+                                  " triangles, more than the " + std::to_string(geometry::kMeshTriangleLimit) +
+                                  " a mesh should have; it may be slow to draw.");
+    log(LogLine::Info, "Imported " + path.filename().string() + " as a MeshPart.");
+    return true;
 }
 
 void Editor::handle_dialog_answer(bool save, const std::string& path) {
