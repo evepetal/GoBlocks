@@ -94,5 +94,5 @@ scripts see them.
   again (ScreenGui.ResetOnSpawn); we keep the first copy.
 - Characters get CustomPhysicalProperties with no elasticity at spawn, so
   they do not bounce on landing (our fix; a custom rig's own values stay).
-- Studio probe 10 (studio-probes/10-humanoid-states.luau) checks the
+- Studio probe 10 (a Studio probe script) checks the
   guesses above.

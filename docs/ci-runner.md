@@ -17,7 +17,7 @@ and `v*` tags only.
 - A second runner, `runner-2`, lives in `~/actions-runner-2` with its own
   unit `github-actions-runner-2.service`, so two PRs build side by side. Each
   build is limited to 6 parallel jobs (`CMAKE_BUILD_PARALLEL_LEVEL`) so the
-  two share the PC's 12 threads.
+  two share the machine's threads.
 - Builds run at low CPU and I/O priority so the desktop stays responsive.
 
 ## Caches
@@ -70,7 +70,7 @@ systemctl --user restart github-actions-runner
 
 ## Packages the jobs expect
 
-Jobs cannot use sudo, so the build tools are installed on the PC (Arch Linux):
+Jobs cannot use sudo, so the build tools are installed on the machine (Arch Linux):
 
 ```bash
 sudo pacman -S --needed cmake ninja gcc python glslang vulkan-swrast \

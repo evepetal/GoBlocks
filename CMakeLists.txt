@@ -339,7 +339,7 @@ install(FILES assets/icons/icons.map DESTINATION ${CMAKE_INSTALL_DATADIR}/gobloc
 install(FILES assets/luau/members.d.luau DESTINATION ${CMAKE_INSTALL_DATADIR}/goblocks/luau)
 
 # Flatpak picks up licences from share/licenses/<app id>/.
-install(FILES LICENSE THIRD_PARTY_NOTICES.md
+install(FILES LICENSE NOTICE THIRD_PARTY_NOTICES.md
         DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/${GOBLOCKS_APP_ID})
 
 if(GOBLOCKS_BUILD_TESTS)

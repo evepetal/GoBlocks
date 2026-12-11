@@ -12,7 +12,7 @@ in the place as a `MeshPart`. Places also use `SpecialMesh`, a child that
 changes how its parent part is drawn (a file mesh, or a stretched brick,
 ball, cylinder or wedge). Behaviour follows the Creator Hub pages for
 MeshPart, SpecialMesh, FileMesh and the 3D importer
-(`research/gaps/mesh-and-image-import.md`).
+(the project research notes).
 
 ## How it fits
 

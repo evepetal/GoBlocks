@@ -12,7 +12,7 @@ namespace goblocks::script {
 
 enum class PackRules {
     // RemoteEvent and RemoteFunction arguments, as observed in Studio
-    // (research/datastores-remotes.md, probe 07):
+    // (the project research notes, probe 07):
     //   - numbers and strings arrive exactly (NaN, inf, -0, \0 bytes)
     //   - datatypes and instances are kept
     //   - functions, threads, the Enum type objects and other userdata

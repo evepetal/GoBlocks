@@ -12,7 +12,7 @@ what they rest on should wake them again, as the Creator Hub's
 page describes. Before this change a part resting on another part that
 was deleted kept floating in mid-air, because nothing woke it. The page
 also describes an "Awake parts" view for debugging. Research notes:
-`research/optimization.md`, section 5.
+the project research notes, section 5.
 
 ## How it fits
 

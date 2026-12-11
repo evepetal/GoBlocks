@@ -6,7 +6,7 @@
 #
 # Linux jobs run on the self-hosted runner on a maintainer's machine (labels
 # self-hosted, Linux, X64), because the repo's GitHub-hosted minutes ran out.
-# Its build tools are installed on the PC itself (Arch Linux), so jobs do not
+# Its build tools are installed on the machine itself (Arch Linux), so jobs do not
 # install packages; see docs/ci-runner.md for setup and the package list.
 name: Build
 
@@ -84,7 +84,7 @@ jobs:
             command -v "$tool" >/dev/null || { echo "::error::$tool is missing on the runner (see docs/ci-runner.md)"; exit 1; }
           done
       # Keep the build tree between runs, one per runner (two runners share
-      # this PC), so Ninja only rebuilds what changed and the pinned libraries
+      # this machine), so Ninja only rebuilds what changed and the pinned libraries
       # are not downloaded again. ccache, when installed, covers the rest.
       - name: Reuse build tree and compiler cache
         run: |

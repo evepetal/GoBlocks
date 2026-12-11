@@ -11,7 +11,7 @@ plays them during Play: `Play`, `Pause`, `Resume`, `Stop`, `Looped`,
 `PlaybackSpeed`, `Volume`, `SoundGroup`, the `Ended`, `DidLoop`, `Loaded`,
 `Played`, `Paused`, `Resumed` and `Stopped` events, and 3D falloff by
 `RollOffMode`. Behaviour follows the Creator Hub Sound, SoundGroup and
-RollOffMode pages (research/gaps/sound.md); defaults come from the studio
+RollOffMode pages (the project research notes); defaults come from the studio
 probes (Volume 0.5, PlaybackSpeed 1, RollOff 10 to 10000, Inverse).
 
 ## How it fits

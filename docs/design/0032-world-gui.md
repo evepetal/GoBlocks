@@ -14,7 +14,7 @@ GoBlocks draws only `ScreenGui`s today (note 0025). Plan task:
 
 Behaviour follows the Creator Hub class pages for `BillboardGui`,
 `SurfaceGui` and `UIGradient`; defaults come from the Studio probe
-(`studio-probes/results/class-defaults.md`). Guesses are marked in the
+(the Studio probe results). Guesses are marked in the
 code and listed below.
 
 ## How it fits

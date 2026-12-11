@@ -1,5 +1,5 @@
 // Reads the attribute blob Roblox files store in the AttributesSerialize
-// property. Layout from the community notes (research/roblox-xml-properties.md,
+// property. Layout from the community notes (the project research notes,
 // section 3): a count, then for each attribute a name, a one-byte type and
 // the value, all little-endian.
 #pragma once

@@ -17,8 +17,8 @@ changing before you open a pull request.
 - **New dependencies** must allow commercial use. Add the licence text to
   `THIRD_PARTY_NOTICES.md` in the same change.
 - **Icons** come from [Lucide](https://lucide.dev/icons/); see the README.
-- By contributing you agree your work is released under the project's licence
-  (see `LICENSE`).
+- By contributing you agree your work is licensed under the Apache License 2.0
+  (see `LICENSE`), as described in section 5 of that licence.
 
 ## Making a change
 

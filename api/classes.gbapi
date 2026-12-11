@@ -299,7 +299,7 @@ class Sky : Instance
   SkyboxOrientation Vector3 = 0,0,0
 
 # Air between the camera and the sky. Defaults as measured in Studio
-# (research/studio-observations.md §3); ranges are applied where drawn.
+# (the project research notes); ranges are applied where drawn.
 class Atmosphere : Instance
   @Appearance
   Density float = 0.395
@@ -401,7 +401,7 @@ class Attachment : Instance
 # Sprites that stream out of a part's volume or surface, or from an
 # attachment's point, and change size, colour and transparency over their
 # life. engine/render simulates and draws them; they never collide.
-# Defaults from the Studio probe (studio-probes/results/class-defaults.md),
+# Defaults from the Studio probe (the Studio probe results),
 # except Texture: Studio's default is one of its own images, which GoBlocks
 # cannot ship, so empty draws GoBlocks' own soft round sprite.
 class ParticleEmitter : Instance
@@ -688,7 +688,7 @@ class Humanoid : Instance
 # Finds instances by tag (engine/script/collection_service.cpp).
 class CollectionService : Instance service nocreate
 # ---------------------------------------------------------------- animation (engine/animation)
-# Defaults follow the Studio probe (studio-probes/results/class-defaults.md).
+# Defaults follow the Studio probe (the Studio probe results).
 
 # Points at a clip. AnimationId is a local file path (or file:// URL) of a
 # model file holding a KeyframeSequence; asset ids need Roblox's servers and
