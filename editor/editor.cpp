@@ -234,7 +234,7 @@ void Editor::frame() {
     }
     if (ImGui::BeginPopupModal("About GoBlocks", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
         ImGui::Text("GoBlocks %s", GOBLOCKS_VERSION);
-        ImGui::TextColored(kTextDim, "Copyright (c) 2026 evepetal. All rights reserved.");
+        ImGui::TextColored(kTextDim, "Copyright 2026 The GoBlocks Authors. Apache License 2.0.");
         ImGui::Separator();
         ImGui::TextUnformatted("Built with SDL3, Dear ImGui, Luau, NanoSVG and Lucide icons.");
         ImGui::TextUnformatted("Their licences are installed with GoBlocks in THIRD_PARTY_NOTICES.md.");

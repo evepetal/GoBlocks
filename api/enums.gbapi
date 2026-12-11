@@ -15,6 +15,13 @@ enum CharacterRig
   Jointed = 1
   Custom = 2
 
+# HingeConstraint's drive: none, a motor that holds a speed, or a servo
+# that turns to an angle. Values from the Studio probe (02-enums).
+enum ActuatorType
+  None = 0
+  Motor = 1
+  Servo = 2
+
 enum PartType
   Ball = 0
   Block = 1
@@ -120,7 +127,7 @@ enum HumanoidRigType
   R6 = 0
   R15 = 1
 
-# Values from the probe (studio-probes/results/02-enums.json); 9 and 17 are unused.
+# Values from the probe (the Studio probe results); 9 and 17 are unused.
 enum HumanoidStateType
   FallingDown = 0
   Ragdoll = 1
@@ -294,7 +301,7 @@ enum FinishRecordingOperation
   Append = 2
 
 # ---------------------------------------------------------------- input
-# Values from the Studio enum dump (studio-probes/results/02-enums.json,
+# Values from the Studio enum dump (the Studio probe results,
 # Studio 0.749, 2026-12-09), which reads them from the running engine.
 
 enum KeyCode
@@ -646,7 +653,7 @@ enum MouseBehavior
   Default = 0
   LockCenter = 1
   LockCurrentPosition = 2
-# Animation. Values from the Studio probe (studio-probes/results/02-enums.json).
+# Animation. Values from the Studio probe (the Studio probe results).
 enum AnimationPriority
   Idle = 0
   Movement = 1
@@ -671,7 +678,7 @@ enum PoseEasingDirection
 
 
 # ParticleEmitter settings. Values from the Studio enum probe
-# (studio-probes/results/02-enums.json, 2026-12-09).
+# (the Studio probe results, 2026-12-09).
 enum ParticleEmitterShape
   Box = 0
   Sphere = 1
@@ -708,7 +715,7 @@ enum ParticleFlipbookMode
 
 # Materials: how image maps are used and how a MaterialVariant tiles
 # (design note 0035). Not yet checked against the Creator Hub pages, which
-# the cloud containers cannot open; values from research/graphics.md.
+# the cloud containers cannot open; values from the project research notes.
 enum AlphaMode verify
   Overlay = 0
   Transparency = 1

@@ -21,7 +21,7 @@ blocks. Blocky stays rigid blocks, which is its look.
 
 Sources: Creator Hub "Humanoid", "Character body specifications",
 "Convert games from R6 Only to R15 Only"; the Studio probe
-(`research/studio-observations.md` section 6) for names only.
+(the project research notes) for names only.
 
 ## How it fits
 

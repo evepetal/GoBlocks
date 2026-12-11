@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -140,15 +141,52 @@ struct GuiInstance {
     float color[4];  // sRGB, a = opacity
     float clip[4];   // x0, y0, x1, y1 in GUI pixels
     float uv[4];     // texture u0, v0, u1, v1 for letters and images
-    float kind[4];   // x: 0 filled, 1 letter, 2 image; y: corner radius; z: ring width
+    float kind[4];   // x: 0 filled, 1 letter, 2 image; y: corner radius; z: ring width;
+                     // w: 1 + the slot of its gradient (GuiGradientSlots), 0 for none
 };
 
-GuiInstance make_gui_instance(const gui::GuiQuad& q) {
+// One UIGradient, as gui.frag reads it (its layout is described there). The
+// gradients ride in the quad buffer, after every quad, so there is still
+// one buffer to grow and upload; each takes the room of 7 quads.
+constexpr size_t kGradientKeys = 20;  // the most keypoints a sequence can have
+struct GuiGradientSlots {
+    Vec4 v[35];  // 33 used, 2 to fill the 7 quads
+};
+static_assert(sizeof(GuiGradientSlots) == 7 * sizeof(GuiInstance), "a gradient fills whole quad slots");
+constexpr size_t kSlotsPerGradient = 7;
+
+GuiGradientSlots make_gui_gradient(const gui::GuiGradient& g) {
+    GuiGradientSlots s{};
+    Vec4* v = s.v;
+    const float turn = g.rotation * 3.14159265f / 180;
+    const size_t colors = std::min(g.color.keys.size(), kGradientKeys);
+    const size_t numbers = std::min(g.transparency.keys.size(), kGradientKeys);
+    v[0] = {g.box.x, g.box.y, g.box.w, g.box.h};
+    v[1] = {std::cos(turn), std::sin(turn), g.offset.x, g.offset.y};
+    // An empty sequence reads as plain white, fully opaque.
+    v[2] = {float(std::max<size_t>(colors, 1)), float(std::max<size_t>(numbers, 1)), 0, 0};
+    v[3] = {0, 1, 1, 1};
+    for (size_t k = 0; k < colors; ++k) {
+        const auto& c = g.color.keys[k];
+        v[3 + k] = {c.time, c.value.r, c.value.g, c.value.b};
+    }
+    for (size_t k = 0; k < numbers; ++k) {
+        const auto& t = g.transparency.keys[k];
+        Vec4& pair = v[23 + k / 2];
+        (k % 2 ? pair.z : pair.x) = t.time;
+        (k % 2 ? pair.w : pair.y) = t.value;
+    }
+    return s;
+}
+
+// first_gradient: the slot where this quad's list's gradients start.
+GuiInstance make_gui_instance(const gui::GuiQuad& q, size_t first_gradient) {
     return {{q.rect.x, q.rect.y, q.rect.w, q.rect.h},
             {q.r, q.g, q.b, q.a},
             {q.clip.x, q.clip.y, q.clip.right(), q.clip.bottom()},
             {q.u0, q.v0, q.u1, q.v1},
-            {q.image ? 2.0f : q.textured ? 1.0f : 0.0f, q.radius, q.ring, 0}};
+            {q.image ? 2.0f : q.textured ? 1.0f : 0.0f, q.radius, q.ring,
+             q.gradient ? float(first_gradient + (q.gradient - 1) * kSlotsPerGradient + 1) : 0.0f}};
 }
 
 // Uniform blocks, laid out as std140 in the shaders (vec4s and a mat4 only,
@@ -305,7 +343,7 @@ bool Renderer::init(SDL_GPUDevice* device, std::string* error) {
     SDL_GPUShader* skin_shadow_vs =
         shader(bytes(kSkinned_shadowVert), sizeof kSkinned_shadowVert, SDL_GPU_SHADERSTAGE_VERTEX, 1, 0, error, 1);
     SDL_GPUShader* gui_vs = shader(bytes(kGuiVert), sizeof kGuiVert, SDL_GPU_SHADERSTAGE_VERTEX, 1, 0, error);
-    SDL_GPUShader* gui_fs = shader(bytes(kGuiFrag), sizeof kGuiFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 1, error);
+    SDL_GPUShader* gui_fs = shader(bytes(kGuiFrag), sizeof kGuiFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 1, error, 1);
     SDL_GPUShader* particle_vs =
         shader(bytes(kParticleVert), sizeof kParticleVert, SDL_GPU_SHADERSTAGE_VERTEX, 1, 0, error);
     SDL_GPUShader* particle_fs =
@@ -884,7 +922,8 @@ bool Renderer::ensure_gui_capacity(size_t count) {
     if (gui_instances_) SDL_ReleaseGPUBuffer(device_, gui_instances_);
     if (gui_upload_) SDL_ReleaseGPUTransferBuffer(device_, gui_upload_);
     const Uint32 bytes = Uint32(cap * sizeof(GuiInstance));
-    SDL_GPUBufferCreateInfo b{SDL_GPU_BUFFERUSAGE_VERTEX, bytes, 0};
+    // Vertex input for the quads, storage for gui.frag's gradients.
+    SDL_GPUBufferCreateInfo b{SDL_GPU_BUFFERUSAGE_VERTEX | SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ, bytes, 0};
     SDL_GPUTransferBufferCreateInfo t{SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, bytes, 0};
     gui_instances_ = SDL_CreateGPUBuffer(device_, &b);
     gui_upload_ = SDL_CreateGPUTransferBuffer(device_, &t);
@@ -1060,21 +1099,27 @@ SDL_GPUTexture* Renderer::render(SDL_GPUCommandBuffer* cmd, int width, int heigh
     if (frame.world_gui)
         for (const gui::WorldGui& w : *frame.world_gui) gui_lists.push_back(&w.list);
     if (frame.gui) gui_lists.push_back(frame.gui);
-    size_t gui_count = 0;
-    for (const gui::GuiDrawList* l : gui_lists) gui_count += l->quads.size();
+    size_t gui_count = 0, gradient_count = 0;
+    for (const gui::GuiDrawList* l : gui_lists) gui_count += l->quads.size(), gradient_count += l->gradients.size();
+    const size_t gui_slots = gui_count + gradient_count * kSlotsPerGradient;
     if (gui_count > 0) {
-        auto* gdst = ensure_gui_capacity(gui_count)
+        auto* gdst = ensure_gui_capacity(gui_slots)
                          ? static_cast<GuiInstance*>(SDL_MapGPUTransferBuffer(device_, gui_upload_, true))
                          : nullptr;
         if (!gdst) {
             gui_count = 0;
         } else {
-            for (const gui::GuiDrawList* l : gui_lists)
-                for (const gui::GuiQuad& q : l->quads) *gdst++ = make_gui_instance(q);
+            auto* gradients = reinterpret_cast<GuiGradientSlots*>(gdst + gui_count);
+            size_t first_gradient = gui_count;
+            for (const gui::GuiDrawList* l : gui_lists) {
+                for (const gui::GuiQuad& q : l->quads) *gdst++ = make_gui_instance(q, first_gradient);
+                for (const gui::GuiGradient& g : l->gradients) *gradients++ = make_gui_gradient(g);
+                first_gradient += l->gradients.size() * kSlotsPerGradient;
+            }
             SDL_UnmapGPUTransferBuffer(device_, gui_upload_);
             SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
             SDL_GPUTransferBufferLocation src{gui_upload_, 0};
-            SDL_GPUBufferRegion region{gui_instances_, 0, Uint32(gui_count * sizeof(GuiInstance))};
+            SDL_GPUBufferRegion region{gui_instances_, 0, Uint32(gui_slots * sizeof(GuiInstance))};
             SDL_UploadToGPUBuffer(copy, &src, &region, true);
             // The glyph atlas, when letters were added since the last upload.
             const gui::GlyphAtlas* atlas = frame.gui_atlas;
@@ -1328,6 +1373,7 @@ SDL_GPUTexture* Renderer::render(SDL_GPUCommandBuffer* cmd, int width, int heigh
         const Vec4 output{linear ? 1.0f : 0.0f, 0, 0, 0};
         SDL_PushGPUFragmentUniformData(cmd, 0, &output, sizeof output);
         SDL_BindGPUVertexBuffers(into, 0, &gb, 1);
+        SDL_BindGPUFragmentStorageBuffers(into, 0, &gui_instances_, 1);
         auto texture_of = [&](size_t i) {
             const uint32_t id = list.quads[i].image;
             if (!id) return glyph_atlas_;

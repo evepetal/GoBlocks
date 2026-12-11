@@ -1,8 +1,8 @@
 // Import of Roblox XML files (.rbxlx places, .rbxmx models). Import only:
 // GoBlocks never writes Roblox formats.
 //
-// Follows the community format notes (research/place-file-format.md and
-// research/roblox-xml-properties.md in the project files). Properties that
+// Follows the community format notes (the project research notes and
+// the project research notes). Properties that
 // GoBlocks cannot use yet are kept as raw values tagged "roblox-xml", so a
 // native save carries them, and a later GoBlocks that supports them
 // converts them on open through apply_roblox_property below.

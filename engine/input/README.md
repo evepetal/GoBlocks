@@ -43,7 +43,7 @@ Design: `docs/design/0029-player-input.md` and
 - An action belongs to the script run that bound it: once that script
   stops, the action is skipped.
 - Enum numbers come from the Studio enum dump
-  (`studio-probes/results/02-enums.json`).
+  (the Studio probe results).
 - Input Action System state (action states, binding values) lives in
   `ActionSystem`, never in properties, so files never store it.
 - Tests: `tests/test_input.cpp`, `tests/test_input_actions.cpp`.
