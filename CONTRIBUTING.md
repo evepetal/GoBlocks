@@ -41,11 +41,11 @@ People must be able to read, edit and audit this code without AI help.
 - Behaviour that mirrors Roblox Studio should follow its public documentation;
   mark anything you could not verify with `UNVERIFIED`.
 
-## Pull requests from forks
+## Continuous integration
 
-CI on the self-hosted runners only runs for branches in this repository.
-Fork pull requests get light checks automatically; a maintainer builds the
-rest by hand, so expect that to take a little longer.
+CI runs on GitHub-hosted runners (see `docs/ci.md`). A pull request from a
+fork runs the same build and tests; the first run from a new contributor needs
+a maintainer's approval.
 
 ## Conduct and security
 

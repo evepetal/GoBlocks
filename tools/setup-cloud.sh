@@ -9,7 +9,7 @@
 #
 # It only runs apt-get, so you can also copy the package list below and
 # install it by hand. Running it again is harmless: apt skips packages that
-# are already installed. On Arch Linux, docs/ci-runner.md lists the pacman
+# are already installed. On Arch Linux, docs/ci.md lists the pacman
 # packages instead.
 set -euo pipefail
 
