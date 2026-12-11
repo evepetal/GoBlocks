@@ -474,6 +474,45 @@ void test_corner_and_stroke() {
     CHECK(letters(bordered) == 2);
 }
 
+// A UIGradient tints its parent's background and text but not the
+// border; one under a UIStroke tints only the stroke, over the stroke's box.
+void test_gradient() {
+    Place p;
+    Instance* f = frame(p.gui, px(10, 20), px(100, 40), 0.1f, "TextLabel");
+    f->set("BorderSizePixel", int64_t(2), Access::Engine);
+    f->set("BorderColor3", Color3{0.2f, 0, 0}, Access::Engine);
+    f->set("Text", std::string("Hi"), Access::Engine);
+    auto g = Instance::create("UIGradient", Access::Engine);
+    g->set("Color", ColorSequence{{{0, Color3{1, 0, 0}}, {1, Color3{0, 0, 1}}}}, Access::Engine);
+    g->set("Rotation", 90.0, Access::Engine);
+    g->set_parent(f);
+    TextEngine text;
+    GuiDrawList list = build_gui(*p.starter, kScreen, &text);
+    CHECK(list.gradients.size() == 1);
+    CHECK(list.gradients.size() == 1 && same(list.gradients[0].box, {10, 20, 100, 40}) &&
+          list.gradients[0].rotation == 90 && list.gradients[0].color.keys.size() == 2 &&
+          list.gradients[0].transparency.keys.size() == 2);  // the default: 0 all along
+    CHECK(quad_of(list, 0.1f) && quad_of(list, 0.1f)->gradient == 1);
+    CHECK(quad_of(list, 0.2f) && quad_of(list, 0.2f)->gradient == 0);  // border
+    for (const GuiQuad& q : list.quads)
+        if (q.textured) CHECK(q.gradient == 1);
+    g->set("Enabled", false, Access::Engine);
+    list = build_gui(*p.starter, kScreen, &text);
+    CHECK(list.gradients.empty() && quad_of(list, 0.1f)->gradient == 0);
+    // Moved under a Border stroke: the band is tinted, over its own box.
+    g->set("Enabled", true, Access::Engine);
+    auto stroke = Instance::create("UIStroke", Access::Engine);
+    stroke->set("Thickness", 3.0, Access::Engine);
+    stroke->set("Color", Color3{0.6f, 0, 0}, Access::Engine);
+    stroke->set("ApplyStrokeMode", EnumValue{"ApplyStrokeMode", 1}, Access::Engine);
+    stroke->set_parent(f);
+    g->set_parent(stroke.get());
+    list = build_gui(*p.starter, kScreen, &text);
+    CHECK(list.gradients.size() == 1 && same(list.gradients[0].box, {7, 17, 106, 46}));
+    CHECK(quad_of(list, 0.6f) && quad_of(list, 0.6f)->gradient == 1);
+    CHECK(quad_of(list, 0.1f)->gradient == 0);
+}
+
 // A UI component (layout or constraint) under parent.
 Instance* component(Instance* parent, const char* cls) {
     auto c = Instance::create(cls, Access::Engine);
@@ -800,6 +839,7 @@ int main() {
     test_write_absolute();
     test_scroll_at();
     test_corner_and_stroke();
+    test_gradient();
     test_list_layout();
     test_grid_layout();
     test_size_constraints();

@@ -10,8 +10,7 @@ Scripts need `BasePart.Touched` and `BasePart.TouchEnded` for kill bricks,
 pickups and doors, and places need collision groups so that chosen sets
 of parts pass through each other. This follows the Creator Hub pages on
 BasePart and on collisions (summarised in
-`research/gaps/constraints-and-joints.md`, since the cloud proxy blocks
-the site).
+the project research notes).
 
 ## How it fits
 

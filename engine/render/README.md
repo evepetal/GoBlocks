@@ -7,7 +7,7 @@ their joints, the sky, the stud grid on the baseplate, and the on-screen
 interface laid out by `engine/gui` (drawn last, over everything), and
 its BillboardGuis and SurfaceGuis (drawn after the scene, behind parts
 unless AlwaysOnTop; the gui shader takes a matrix from GUI pixels to clip
-space, `screen_to_clip` and `world_gui_to_clip`). Also holds the editor's viewport camera. The editor's Viewport
+space, `screen_to_clip` and `world_gui_to_clip`; UIGradients ride in the quad buffer after the quads and the fragment shader reads them as a storage buffer). Also holds the editor's viewport camera. The editor's Viewport
 panel (`editor/viewport.cpp`) feeds it input and shows what it draws.
 
 | File | What it holds |

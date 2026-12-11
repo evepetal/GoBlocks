@@ -12,7 +12,7 @@ cut into a union. The
 [CollisionFidelity enum](https://create.roblox.com/docs/reference/engine/enums/CollisionFidelity)
 gives four documented levels: Default (a coarse convex decomposition),
 Hull, Box and PreciseConvexDecomposition. Research notes:
-`research/optimization.md`, section 4.
+the project research notes, section 4.
 
 ## How it fits
 

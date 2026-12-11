@@ -1061,6 +1061,45 @@ static void test_files() {
     fs::remove_all(dir);
 }
 
+// Joints that move (design note 0013) keep their attachments, an infinite
+// MaxForce and their enum in both native formats.
+static void test_constraints_saved() {
+    auto model = Instance::create("Model");
+    auto part = Instance::create("Part");
+    part->set_parent(model.get());
+    auto a0 = Instance::create("Attachment");
+    a0->set_parent(part.get());
+    auto a1 = Instance::create("Attachment");
+    a1->set_parent(part.get());
+    auto hinge = Instance::create("HingeConstraint");
+    hinge->set("Attachment0", InstanceRef{a0.get()});
+    hinge->set("Attachment1", InstanceRef{a1.get()});
+    hinge->set("ActuatorType", EnumValue{"ActuatorType", 2});
+    hinge->set("LowerAngle", 20.0);
+    hinge->set_parent(model.get());
+    auto spring = Instance::create("SpringConstraint");
+    spring->set_parent(model.get());
+    Instance* roots[] = {model.get()};
+    for (int binary = 0; binary < 2; ++binary) {
+        LoadResult loaded = binary ? read_native_binary(write_native_binary(roots, FileKind::Model))
+                                   : read_native_xml(write_native_xml(roots, FileKind::Model));
+        CHECK(loaded.roots.size() == 1);
+        if (loaded.roots.size() != 1) continue;
+        Instance* m = loaded.roots[0].get();
+        Instance* h = find(m, "HingeConstraint");
+        Instance* s = find(m, "SpringConstraint");
+        CHECK(h && s && !h->preserved());
+        if (!h || !s) continue;
+        Instance* att = std::get<InstanceRef>(h->get("Attachment0")).get();
+        CHECK(att && att->class_name() == "Attachment" && att->parent() == find(m, "Part"));
+        CHECK(std::get<InstanceRef>(h->get("Attachment1")).get() != att);
+        CHECK(std::get<EnumValue>(h->get("ActuatorType")).value == 2);
+        CHECK(std::get<double>(h->get("LowerAngle")) == 20);
+        CHECK(std::isinf(std::get<double>(s->get("MaxForce"))));
+        CHECK(std::get<double>(s->get("FreeLength")) == 1);
+    }
+}
+
 int main() {
     try {
         test_xml();
@@ -1078,6 +1117,7 @@ int main() {
         test_operations_saved();
         test_damaged_operations();
         test_files();
+        test_constraints_saved();
     } catch (const FormatError& e) {
         std::fprintf(stderr, "FAIL: unexpected FormatError: %s\n", e.message.c_str());
         ++failures;

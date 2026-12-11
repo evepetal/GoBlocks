@@ -4,7 +4,7 @@
   <name>GoBlocks</name>
   <summary>Build and play 3D block worlds</summary>
   <metadata_license>CC0-1.0</metadata_license>
-  <project_license>LicenseRef-proprietary</project_license>
+  <project_license>Apache-2.0</project_license>
   <developer id="io.github.evepetal">
     <name>evepetal</name>
   </developer>

@@ -13,7 +13,7 @@ Character controls, tools and every game menu need this. Behaviour follows
 the Creator Hub pages for UserInputService, ContextActionService,
 InputObject and the KeyCode, UserInputType, UserInputState and
 ContextActionResult enums. Enum numbers come from the maintainer's Studio enum dump
-(`studio-probes/results/02-enums.json`), which is factual data.
+(the Studio probe results), which is factual data.
 
 ## How it fits
 

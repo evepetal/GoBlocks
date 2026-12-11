@@ -240,7 +240,7 @@ void Instance::set(std::string_view prop, Value value, Access access) {
 
 void Instance::normalize(const api::PropInfo& p, Value& value) const {
     // Values the engine stores differently from what was written, as
-    // measured in Studio (research/studio-observations.md).
+    // measured in Studio (the project research notes).
     std::string_view name = p.name;
     if (auto* bc = std::get_if<BrickColor>(&value)) {
         // An unknown number becomes the default, as BrickColor.new does.

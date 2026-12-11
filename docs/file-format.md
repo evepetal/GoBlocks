@@ -324,7 +324,7 @@ anything that is not an operation is dropped with a warning.
 ## Importing Roblox XML (`.rbxlx`, `.rbxmx`)
 
 Follows the community format notes (see
-`research/place-file-format.md` and `research/roblox-xml-properties.md` in
+the project research notes and the project research notes in
 the project files); nothing is copied from Roblox.
 
 - The root must be `<roblox>`; a `version` other than `4` is noted in the

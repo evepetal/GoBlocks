@@ -483,14 +483,26 @@ int main() {
         auto round = Instance::create("UICorner", Access::Engine);
         round->set("CornerRadius", UDim{0.5f, 0}, Access::Engine);
         round->set_parent(image.get());
+        // A white frame under a UIGradient: red to blue, fading out over
+        // its right half.
+        auto fade = Instance::create("Frame", Access::Engine);
+        fade->set("Position", UDim2{{0, 100}, {0, 140}}, Access::Engine);
+        fade->set("Size", UDim2{{0, 100}, {0, 40}}, Access::Engine);
+        fade->set("BackgroundColor3", Color3{1, 1, 1}, Access::Engine);
+        fade->set("BorderSizePixel", int64_t(0), Access::Engine);
+        fade->set_parent(sg.get());
+        auto tint = Instance::create("UIGradient", Access::Engine);
+        tint->set("Color", ColorSequence{{{0, Color3{1, 0, 0}}, {1, Color3{0, 0, 1}}}}, Access::Engine);
+        tint->set("Transparency", NumberSequence{{{0, 0, 0}, {0.5f, 1, 0}, {1, 1, 0}}}, Access::Engine);
+        tint->set_parent(fade.get());
         // Half-size GUI pixels: every GUI pixel covers two output pixels.
         gui::TextEngine text;
         text.set_raster_scale(2);
         gui::ImageCache images;
         const gui::GuiDrawList list =
             gui::build_gui(*starter, {kWidth / 2.0f, kHeight / 2.0f}, &text, &images);
-        // frame and border, child, label and border, 8 letters, the image
-        CHECK(list.quads.size() == 6 + 5 + 8 + 1);
+        // frame and border, child, label and border, 8 letters, the image, the gradient frame
+        CHECK(list.quads.size() == 6 + 5 + 8 + 1 + 1);
         gui_override = &list;
         gui_atlas_override = &text.atlas();
         gui_images_override = &images;
@@ -523,6 +535,15 @@ int main() {
         const Pixel corner = pixel(2 * 42, 2 * 142);
         std::fprintf(stderr, "gui rounded corner %d %d %d\n", corner.r, corner.g, corner.b);
         CHECK(!(corner.r > 240 && corner.g > 100 && corner.g < 160 && corner.b < 30));
+        const Pixel reddish = pixel(2 * 102, 2 * 160);  // left edge: red, opaque
+        std::fprintf(stderr, "gui gradient left %d %d %d\n", reddish.r, reddish.g, reddish.b);
+        CHECK(reddish.r > 220 && reddish.g < 40 && reddish.b < 40);
+        const Pixel quarter = pixel(2 * 125, 2 * 160);  // a quarter along: 3/4 red, 1/4 blue, half see-through
+        std::fprintf(stderr, "gui gradient quarter %d %d %d\n", quarter.r, quarter.g, quarter.b);
+        CHECK(quarter.r > quarter.b && quarter.r < 220);
+        const Pixel faded = pixel(2 * 190, 2 * 160);  // right: fully see-through, so not the gradient's blue
+        std::fprintf(stderr, "gui gradient right %d %d %d\n", faded.r, faded.g, faded.b);
+        CHECK(!(faded.b > 200 && faded.r < 40 && faded.g < 40));
         if (const char* out = std::getenv("GOBLOCKS_GUI_OUT")) {
             if (FILE* f = std::fopen(out, "wb")) {
                 std::fprintf(f, "P6\n%d %d\n255\n", kWidth, kHeight);

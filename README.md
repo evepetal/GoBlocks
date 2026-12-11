@@ -198,9 +198,9 @@ is missing from `assets/icons/lucide/`.
 
 ## Licence
 
-Copyright (c) 2026 evepetal. All rights reserved. GoBlocks is not open
-source, and you may not use, copy, modify or distribute it without written
-permission. See `LICENSE`.
+GoBlocks is open source under the [Apache License 2.0](LICENSE). See
+`NOTICE` for the copyright notice. Contributions are accepted under the same
+licence (see `CONTRIBUTING.md`).
 
 Third-party components keep their own licences. They are listed in
 `THIRD_PARTY_NOTICES.md` and installed with every build.
