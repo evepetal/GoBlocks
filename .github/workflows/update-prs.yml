@@ -1,6 +1,6 @@
 # After every push to main, merge main into open pull requests that fell behind
 # it (see tools/update_prs.py for exactly which and how). Light job: a few API
-# calls, no build, so it runs on the self-hosted runner and costs no minutes.
+# calls, no build, so it runs on a small GitHub-hosted runner.
 name: Update pull requests
 
 on:
@@ -16,7 +16,7 @@ concurrency:
 jobs:
   update:
     name: Merge main into behind PRs
-    runs-on: [self-hosted, Linux, X64]
+    runs-on: ubuntu-24.04
     permissions:
       contents: write       # update-branch pushes a merge commit
       pull-requests: write
