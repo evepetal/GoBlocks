@@ -579,6 +579,45 @@ class SpringConstraint : Constraint
   Radius float = 0.4
   Thickness float = 0.1
 
+# A joint that slides along Attachment0's X direction. The base of
+# PrismaticConstraint (and CylindricalConstraint, not built yet).
+class SlidingBallConstraint : Constraint abstract
+  @Behavior
+  ActuatorType Enum.ActuatorType = None
+  @Limits
+  LimitsEnabled bool = false
+  LowerLimit float = 0
+  UpperLimit float = 5
+  Restitution float = 0
+  @Motor
+  Velocity float = 0
+  MotorMaxForce float = 0
+  MotorMaxAcceleration float = inf
+  @Servo
+  TargetPosition float = 0
+  Speed float = 0
+  ServoMaxForce float = 0
+  LinearResponsiveness float = 45
+  SoftlockServoUponReachingTarget bool = false
+  @Data
+  CurrentPosition float = 0 !ro !nosave
+  @Appearance
+  Size float = 0.15
+
+class PrismaticConstraint : SlidingBallConstraint
+
+# Holds its two attachments together, position and turn.
+class RigidConstraint : Constraint
+  Color = 194
+
+# Stops two parts colliding with each other, and nothing else.
+class NoCollisionConstraint : Instance
+  @Behavior
+  Enabled bool = true
+  @Parts
+  Part0 Ref<BasePart> = nil
+  Part1 Ref<BasePart> = nil
+
 class ClickDetector : Instance
   @Behavior
   MaxActivationDistance float = 32
