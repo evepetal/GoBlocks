@@ -114,6 +114,11 @@ inline const Surface* surface_of(const JPH::Body& body, const JPH::SubShapeID& i
     return reinterpret_cast<const Surface*>(body.GetShape()->GetSubShapeUserData(id));
 }
 
+// Two parts that touch, the lower address first, so (a, b) and (b, a) are
+// one key.
+using PartPair = std::pair<Instance*, Instance*>;
+inline PartPair part_pair(Instance* a, Instance* b) { return a < b ? PartPair{a, b} : PartPair{b, a}; }
+
 // The place-wide part of the contact rules: which collision groups
 // collide, and Workspace.TouchesUseCollisionGroups. Changed only between
 // updates (the world rebuilds bodies after a change), so Jolt's worker
@@ -121,6 +126,9 @@ inline const Surface* surface_of(const JPH::Body& body, const JPH::SubShapeID& i
 struct ContactRules {
     std::array<uint32_t, CollisionGroups::kMax> masks;
     bool touches_use_groups = false;
+    // Pairs of parts that a NoCollisionConstraint keeps from colliding.
+    // shortcut: they still report touches; unverified against the reference.
+    std::set<PartPair> apart;
 
     ContactRules() { masks.fill(~0u); }
     void set(const CollisionGroups& groups, bool use_groups) {
@@ -134,7 +142,8 @@ struct ContactRules {
     // have CanTouch and, if TouchesUseCollisionGroups is on, their groups
     // collide. Needing CanTouch on both is our reading of the docs.
     bool collide(const Surface& a, const Surface& b) const {
-        return a.can_collide && b.can_collide && groups_collide(a, b);
+        return a.can_collide && b.can_collide && groups_collide(a, b) &&
+               (apart.empty() || !apart.count(part_pair(a.part, b.part)));
     }
     bool touch(const Surface& a, const Surface& b) const {
         return a.can_touch && b.can_touch && (!touches_use_groups || groups_collide(a, b));
@@ -161,11 +170,6 @@ public:
 private:
     const ContactRules& rules_;
 };
-
-// Two parts that touch, the lower address first, so (a, b) and (b, a) are
-// one key.
-using PartPair = std::pair<Instance*, Instance*>;
-inline PartPair part_pair(Instance* a, Instance* b) { return a < b ? PartPair{a, b} : PartPair{b, a}; }
 
 // Turns contacts that only touch into sensor contacts (reported, nothing
 // pushed apart) and counts the touching contacts of each pair of parts.

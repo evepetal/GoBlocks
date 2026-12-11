@@ -100,6 +100,10 @@ void test_follows_the_tree() {
     c->set("Transparency", 0.5);
     scene.update();
     CHECK(scene.parts().transparent.size() == 1);
+    CHECK(scene.parts().transparent[0].cast_shadow);  // below the shadow cutoff
+    c->set("Transparency", 0.9);
+    scene.update();
+    CHECK(!scene.parts().transparent[0].cast_shadow);
     c->set("Transparency", 1.0);  // fully transparent draws nothing
     scene.update();
     CHECK(count(scene.parts()) == 2);

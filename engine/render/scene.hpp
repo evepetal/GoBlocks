@@ -50,6 +50,11 @@ struct SurfaceMaps {
     float studs_per_tile = 10;                        // one copy of the maps covers this many studs
 };
 
+// Parts at or above this Transparency cast no shadow; below it they cast a
+// full one. Studio's cutoff lies between 0.6 and 0.9; 0.75 is the middle
+// until a finer check narrows it.
+inline constexpr float kShadowCutoff = 0.75f;
+
 // A flat picture drawn on a part's top face.
 enum class TopMark : int { None = 0, Spawn = 1 };
 
@@ -64,7 +69,7 @@ struct PartDraw {
     float reflectance = 0;   // 0..1
     int32_t material = 256;  // Enum.Material value
     TopMark mark = TopMark::None;
-    bool cast_shadow = true;  // CastShadow
+    bool cast_shadow = true;  // CastShadow, off at kShadowCutoff and above
     // Its MaterialVariant's maps; null for a part drawn with the procedural
     // pattern of its Material alone.
     std::shared_ptr<const SurfaceMaps> surface;
