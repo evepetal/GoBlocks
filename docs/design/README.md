@@ -71,3 +71,4 @@ write a new note and set the old one's status to `Replaced by NNNN`.
 | [0032: BillboardGui, SurfaceGui and UIGradient](0032-world-gui.md) | Accepted |
 | [0033: Humanoid states, death and respawn](0033-humanoid-states.md) | Done |
 | [0034: Lighting, sky, atmosphere and post effects](0034-lighting-sky-post-effects.md) | Done |
+| [0035: MaterialVariant, MaterialService and SurfaceAppearance](0035-material-variants-and-surface-appearance.md) | Accepted |

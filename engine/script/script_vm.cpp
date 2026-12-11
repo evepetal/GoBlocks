@@ -190,6 +190,7 @@ void ScriptVM::install_globals() {
     register_remote_api(L_);
     register_sound_api(L_);
     register_lighting_api(L_);
+    register_material_api(L_);
     register_humanoid_api(L_);
     register_run_service(L_);
     register_touch_events(L_);

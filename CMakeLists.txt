@@ -40,6 +40,7 @@ add_library(goblocks_core STATIC
     engine/core/brickcolor.cpp
     engine/core/collision_groups.cpp
     engine/core/lighting.cpp
+    engine/core/material_variants.cpp
     engine/core/clone.cpp)
 add_dependencies(goblocks_core goblocks_api)
 target_include_directories(goblocks_core PUBLIC ${CMAKE_SOURCE_DIR} ${API_OUT})
@@ -95,6 +96,7 @@ add_library(goblocks_script STATIC
     engine/script/pack.cpp
     engine/script/datastore_api.cpp
     engine/script/lighting_api.cpp
+    engine/script/material_api.cpp
     engine/script/remotes.cpp
     engine/script/sound_api.cpp
     engine/script/humanoid_api.cpp

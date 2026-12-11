@@ -42,6 +42,7 @@ void Editor::build_place() {
     add("StarterCharacterScripts", sp);
     add("Teams", game.get());
     add("SoundService", game.get());
+    add("MaterialService", game.get());
 
     set_place(std::move(game), {});
 }

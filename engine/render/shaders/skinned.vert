@@ -19,6 +19,8 @@ layout(location = 8) in vec4 in_extra;     // specular, emissive, reflectance, f
 layout(location = 9) in vec3 in_vertex_color;
 layout(location = 10) in uvec4 in_bones;   // indices into the skin's bones
 layout(location = 11) in vec4 in_weights;  // add up to 1
+layout(location = 12) in vec4 in_maps;     // as in part.vert
+layout(location = 13) in vec4 in_surface;
 
 layout(set = 1, binding = 0) uniform Camera {
     mat4 view_projection;
@@ -32,6 +34,8 @@ layout(location = 4) out vec4 color;
 layout(location = 5) flat out vec4 material;
 layout(location = 6) flat out vec4 extra;
 layout(location = 7) flat out vec4 size;
+layout(location = 8) flat out vec4 maps;
+layout(location = 9) flat out vec4 surface;
 
 void main() {
     skin_vertex(in_position, in_normal, in_bones, in_weights, uint(in_extra.w), local_pos, local_normal);
@@ -42,5 +46,7 @@ void main() {
     material = in_material;
     extra = in_extra;
     size = in_size;
+    maps = in_maps;
+    surface = in_surface;
     gl_Position = view_projection * vec4(world_pos, 1.0);
 }

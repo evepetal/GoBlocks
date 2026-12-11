@@ -12,6 +12,8 @@ layout(location = 4) in vec4 color;
 layout(location = 5) flat in vec4 material;
 layout(location = 6) flat in vec4 extra;
 layout(location = 7) flat in vec4 size;
+layout(location = 8) flat in vec4 maps;     // surface map layers: colour, normal, roughness, metalness; -1 none
+layout(location = 9) flat in vec4 surface;  // x: studs one copy of the maps covers
 
 layout(location = 0) out vec4 out_color;
 
@@ -31,6 +33,9 @@ layout(set = 3, binding = 0) uniform Light {
 // The sun's shadow map, compared in hardware: a lookup returns how much of
 // the filtered area is lit (1) rather than a depth.
 layout(set = 2, binding = 0) uniform sampler2DShadow shadow_map;
+// MaterialVariant maps (design note 0035): one layer per image, shared by
+// every part (textures.hpp).
+layout(set = 2, binding = 1) uniform sampler2DArray surface_maps;
 
 // How much sunlight reaches p: 1 in the open, 0 in full shadow. n faces the
 // viewer.
@@ -65,6 +70,21 @@ vec2 face_uv(vec3 p, vec3 n) {
     if (a.x >= a.y && a.x >= a.z) return p.zy;
     if (a.y >= a.z) return p.xz;
     return p.xy;
+}
+
+// Bends normal n by tangent-space normal t (from a normal map) laid on the
+// surface by uv. The tangent frame comes from how p and uv change across
+// the pixel, so meshes need no stored tangents.
+vec3 perturb_normal(vec3 n, vec3 p, vec2 uv, vec3 t) {
+    vec3 dp1 = dFdx(p), dp2 = dFdy(p);
+    vec2 duv1 = dFdx(uv), duv2 = dFdy(uv);
+    vec3 dp2perp = cross(dp2, n), dp1perp = cross(n, dp1);
+    vec3 tangent = dp2perp * duv1.x + dp1perp * duv2.x;
+    vec3 bitangent = dp2perp * duv1.y + dp1perp * duv2.y;
+    float len = max(dot(tangent, tangent), dot(bitangent, bitangent));
+    if (len < 1e-20) return n;  // uv does not change here: nothing to bend by
+    float s = inversesqrt(len);
+    return normalize(mat3(tangent * s, bitangent * s, n) * t);
 }
 
 // Returns a brightness multiplier around 1, plus an emissive amount in .y.
@@ -187,11 +207,27 @@ void main() {
     vec2 pat = pattern(kind, uv, local_pos / scale, contrast);
 
     vec3 base = to_linear(color.rgb) * max(pat.x, 0.0);
+    // A MaterialVariant's maps, tiled in studs on the face the normal points
+    // at most. Image rows run top down, so v is flipped to keep the image
+    // upright on side faces. A colour map, tinted by Color, replaces the
+    // pattern.
+    vec2 tile_uv = face_uv(local_pos, local_normal) * vec2(1.0, -1.0) / max(surface.x, 0.01);
+    if (maps.x >= 0.0) {
+        base = to_linear(color.rgb) * to_linear(texture(surface_maps, vec3(tile_uv, maps.x)).rgb);
+        pat = vec2(1.0, 0.0);
+    }
+    if (maps.z >= 0.0) roughness = texture(surface_maps, vec3(tile_uv, maps.z)).r;
+    float metal = maps.w >= 0.0 ? texture(surface_maps, vec3(tile_uv, maps.w)).r : 0.0;
     if (size.w > 0.5) base = mix(base, base * 0.35, spawn_mark(local_pos, local_normal));
     emissive = max(emissive, pat.y);
 
     vec3 n = normalize(world_normal);
     if (!gl_FrontFacing) n = -n;
+    if (maps.y >= 0.0) {
+        vec3 t = texture(surface_maps, vec3(tile_uv, maps.y)).xyz * 2.0 - 1.0;
+        t.y = -t.y;  // OpenGL-style maps: green points up the image, and v runs down it
+        n = perturb_normal(n, world_pos, tile_uv, t);
+    }
     vec3 l = normalize(sun_direction.xyz);
     vec3 v = normalize(camera_position.xyz - world_pos);
     float brightness = sun_direction.w;
@@ -212,15 +248,19 @@ void main() {
     float day = sky.misc.x;
     vec3 amb = mix(to_linear(ambient.rgb) + 0.12, to_linear(outdoor_ambient.rgb) + 0.32 * mix(0.15, 1.0, day),
                    n.y * 0.5 + 0.5);
-    vec3 lit = base * (sun + amb);
+    // Metals take little diffuse light; their highlight and reflection take
+    // the surface colour instead (tuned by eye).
+    vec3 lit = base * (sun + amb) * mix(1.0, 0.25, metal);
 
     vec3 h = normalize(l + v);
     float shininess = exp2(10.0 * (1.0 - roughness) + 1.0);
-    lit += light_color.rgb * (specular * pow(max(dot(n, h), 0.0), shininess) * diffuse * visible);
+    vec3 highlight = mix(vec3(specular), base, metal);
+    lit += light_color.rgb * highlight * (pow(max(dot(n, h), 0.0), shininess) * diffuse * visible);
 
     // Reflectance mirrors the sky, more at glancing angles.
     float fresnel = pow(1.0 - max(dot(n, v), 0.0), 5.0);
     lit = mix(lit, sky_dome(reflect(-v, n), sky), clamp(reflectance + reflectance * fresnel, 0.0, 1.0));
+    lit += sky_dome(reflect(-v, n), sky) * base * (metal * 0.5 * (1.0 - roughness));
 
     // Neon and other glowing looks ignore lighting and bloom a little past white.
     lit = mix(lit, to_linear(color.rgb) * 1.4 * max(pat.x, 0.5), emissive);

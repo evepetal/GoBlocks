@@ -9,6 +9,7 @@
 #include "engine/characters/body_skin.hpp"
 #include "engine/core/instance.hpp"
 #include "engine/core/lighting.hpp"
+#include "engine/core/material_variants.hpp"
 #include "engine/geometry/mesh_file.hpp"
 #include "engine/modeling/operation_data.hpp"
 #include "engine/modeling/solid_modeling.hpp"
@@ -18,6 +19,16 @@ namespace goblocks::render {
 namespace {
 
 Vec3 to_vec(const goblocks::Vector3& v) { return {v.x, v.y, v.z}; }
+
+// The place's MaterialService, found from any instance in it; null outside
+// a place or before a script asks for the service.
+const Instance* material_service_of(const Instance& inst) {
+    const Instance* root = &inst;
+    while (root->parent()) root = root->parent();
+    for (const auto& c : root->children())
+        if (c->is_a("MaterialService")) return c.get();
+    return nullptr;
+}
 
 template <typename T>
 T get_or(const Instance& inst, const char* prop, T fallback) {
@@ -197,6 +208,16 @@ bool read_part(const Instance& c, MeshCache* meshes, PartDraw* out, Detail detai
     d.reflectance = std::clamp(number(c, "Reflectance", 0), 0.0f, 1.0f);
     d.material = get_or<EnumValue>(c, "Material", EnumValue{"Material", 256}).value;
     d.cast_shadow = get_or<bool>(c, "CastShadow", true);
+    if (const Instance* service = material_service_of(c))
+        if (const Instance* v = part_material_variant(*service, c)) {
+            auto maps = std::make_shared<SurfaceMaps>();
+            maps->color = get_or<std::string>(*v, "ColorMap", "");
+            maps->normal = get_or<std::string>(*v, "NormalMap", "");
+            maps->roughness = get_or<std::string>(*v, "RoughnessMap", "");
+            maps->metalness = get_or<std::string>(*v, "MetalnessMap", "");
+            maps->studs_per_tile = std::max(number(*v, "StudsPerTile", 10), 10.0f);  // the probe's minimum
+            d.surface = std::move(maps);
+        }
     if (c.is_a("SpawnLocation")) d.mark = TopMark::Spawn;
     if (meshes && (c.is_a("PartOperation") || c.is_a("MeshPart") || mesh_child(c))) {
         d.mesh = meshes->get(c, detail);

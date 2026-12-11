@@ -712,3 +712,20 @@ enum ParticleFlipbookMode
   OneShot = 1
   PingPong = 2
   Random = 3
+
+# Materials: how image maps are used and how a MaterialVariant tiles
+# (design note 0035). Not yet checked against the Creator Hub pages, which
+# the cloud containers cannot open; values from the project research notes.
+enum AlphaMode verify
+  Overlay = 0
+  Transparency = 1
+  TintMask = 2
+  Opaque = 3
+
+enum MaterialPattern verify
+  Regular = 0
+  Organic = 1
+
+enum ResamplerMode verify
+  Default = 0
+  Pixelated = 1
