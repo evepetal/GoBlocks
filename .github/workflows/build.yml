@@ -4,16 +4,18 @@
 #   - every push to main updates the rolling "nightly" pre-release
 #   - every tag like v0.1.0 creates a versioned release
 #
-# Linux jobs run on the self-hosted runner on a maintainer's machine (labels
-# self-hosted, Linux, X64), because the repo's GitHub-hosted minutes ran out.
-# Its build tools are installed on the machine itself (Arch Linux), so jobs do not
-# install packages; see docs/ci-runner.md for setup and the package list.
+# Every job runs on a GitHub-hosted runner (a fresh Ubuntu 24.04 virtual
+# machine per job), so pull requests from forks are safe to build: the
+# machine is thrown away afterwards, and for fork pull requests the token is
+# read-only and no secrets are passed. No self-hosted runner is used.
+# Build tools come from tools/setup-cloud.sh, the same script people use to
+# set up a fresh Ubuntu machine by hand.
 name: Build
 
 on:
   push:
-    # Branches are built through their pull request, so the single runner
-    # does not build every branch push twice.
+    # Branches are built through their pull request, so a branch push does
+    # not build twice.
     branches: [main]
     tags: ['v*']
     # Changes that only touch Markdown or docs/ need no build. (Tags always
@@ -24,6 +26,7 @@ on:
   workflow_dispatch:
 
 # Nothing here needs more than read access unless a job asks for more itself.
+# pull_request_target is never used, so fork code never gets a write token.
 permissions:
   contents: read
 
@@ -35,35 +38,13 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Pull requests from forks never run on the self-hosted runner: it is a
-  # personal machine, and a build runs whatever code the pull request holds
-  # (CMake files, scripts, tests). Forks get these checks on a GitHub-hosted
-  # runner instead, which is thrown away after the job and has no secrets
-  # and a read-only token. A maintainer builds a fork's change by hand, or
-  # pushes it to a branch in this repository, before merging.
-  fork-checks:
-    name: Checks for pull requests from forks
-    if: >-
-      github.event_name == 'pull_request' &&
-      github.event.pull_request.head.repo.full_name != github.repository
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 2
-      - name: Check for compiled or generated files
-        run: python3 tools/check_files.py
-      - name: Check module rules
-        run: python3 tools/modules.py check
-
   test:
     name: Build and test
-    # Not for forks (see fork-checks above). pull_request_target is never
-    # used in this repository, so fork code never gets a write token either.
-    if: >-
-      github.event_name != 'pull_request' ||
-      github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: [self-hosted, Linux, X64]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      CCACHE_DIR: /home/runner/.cache/ccache
+      CCACHE_MAXSIZE: 1G
     steps:
       - uses: actions/checkout@v4
         with:
@@ -76,33 +57,33 @@ jobs:
         run: python3 tools/check_files.py
       - name: Check module rules
         run: python3 tools/modules.py check
-      # The runner's packages are installed by hand (no sudo in CI), so fail
-      # early with a clear message if one is missing.
-      - name: Check build tools
-        run: |
-          for tool in cmake ninja g++ python3 glslangValidator; do
-            command -v "$tool" >/dev/null || { echo "::error::$tool is missing on the runner (see docs/ci-runner.md)"; exit 1; }
-          done
-      # Keep the build tree between runs, one per runner (two runners share
-      # this machine), so Ninja only rebuilds what changed and the pinned libraries
-      # are not downloaded again. ccache, when installed, covers the rest.
-      - name: Reuse build tree and compiler cache
-        run: |
-          tree="$HOME/.cache/goblocks-ci/$RUNNER_NAME/build-debug"
-          mkdir -p "$tree"
-          ln -sfn "$tree" build
-          if command -v ccache >/dev/null; then
-            # The launcher is read on first configure only, so start the
-            # cache over if this tree was configured before ccache existed.
-            if [ -f "$tree/CMakeCache.txt" ] && ! grep -q ccache "$tree/CMakeCache.txt"; then
-              rm -f "$tree/CMakeCache.txt"
-            fi
-            echo "CMAKE_C_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
-            echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
-          fi
+      # A hosted runner has about 14 GB free. The sanitizer build needs
+      # more than is comfortable, so remove big tools this job never uses.
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+      - name: Install build tools
+        run: bash tools/setup-cloud.sh
+      # ccache keeps compiled files between runs, so a pull request only
+      # recompiles what it changed. The key changes on every run so each run
+      # saves its own cache; the restore key picks the newest one.
+      - name: Compiler cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ccache
+          key: ccache-test-${{ github.run_id }}
+          restore-keys: ccache-test-
+      # The prebuilt dependency bundle (deps/README.md), cached too, so
+      # configure does not download it each time.
+      - name: Dependency bundle cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/goblocks/deps
+          key: deps-${{ hashFiles('deps/CMakeLists.txt', 'cmake/*.cmake') }}
       - name: Configure
         env:
           GH_TOKEN: ${{ github.token }}  # lets CMake download a prebuilt dependency bundle
+          CMAKE_C_COMPILER_LAUNCHER: ccache
+          CMAKE_CXX_COMPILER_LAUNCHER: ccache
         run: >-
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DGOBLOCKS_WERROR=ON
           -DGOBLOCKS_USE_MOLD=ON
@@ -113,96 +94,86 @@ jobs:
       # Pull requests skip the tests of modules the change cannot reach (see
       # the "affected" notes in tools/modules.py); main and tags run them all.
       - name: Test
-        # The headless editor test must run here, not skip: CI is where the
-        # reviewer's check of editor and graphics changes comes from.
+        # The headless editor test must run here, not skip: CI is where
+        # editor and graphics changes get checked. Mesa's software Vulkan
+        # driver (lavapipe) stands in for a GPU.
         env:
           GOBLOCKS_REQUIRE_GPU: '1'
-          VK_ICD_FILENAMES: /usr/share/vulkan/icd.d/lvp_icd.json
         run: |
           set -euo pipefail
+          export VK_ICD_FILENAMES="$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -n 1)"
           skip=""
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             skip="$(python3 tools/modules.py affected)"
           fi
           if [ -n "$skip" ]; then
             echo "Skipping tests this change cannot affect: $skip"
-            ctest --test-dir build --output-on-failure -j 6 -E "$skip"
+            ctest --test-dir build --output-on-failure -j 4 -E "$skip"
           else
-            ctest --test-dir build --output-on-failure -j 6
+            ctest --test-dir build --output-on-failure -j 4
           fi
 
-  # The Flatpak is slow to build, so it only runs where it is published:
-  # pushes to main (nightly) and v* tags. Pull requests are gated on the
-  # build-and-test job. flatpak-builder runs directly on the runner with a
-  # per-user Flatpak install; the SDK comes from Flathub if it is missing.
   deps:
-    # Builds the prebuilt dependency bundle for the CI build and adds it to
-    # the "deps" release, once per change to the pinned libraries (it does
-    # nothing when the release already has it). See deps/README.md.
+    # Builds the prebuilt dependency bundles and adds them to the "deps"
+    # release, once per change to the pinned libraries (it does nothing when
+    # the release already has them). See deps/README.md. Two bundles: the
+    # sanitizer build CI uses, and the plain build that cloud containers use.
     name: Publish prebuilt dependencies
     needs: test
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: [self-hosted, Linux, X64]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
-      - name: Build and upload the bundle if the release lacks it
+      - name: Install build tools
+        run: bash tools/setup-cloud.sh
+      - name: Build and upload the bundles if the release lacks them
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tree="$HOME/.cache/goblocks-ci/$RUNNER_NAME/build-debug"
-          if [ ! -f "$tree/CMakeCache.txt" ]; then
-            echo "This runner has no build tree yet; the next push will do it."
-            exit 0
-          fi
-          # The tree's cache remembers it was configured as <workspace>/build,
-          # and CMake refuses to configure it under another path, so go
-          # through the same link the Build job uses.
-          ln -sfn "$tree" build
-          python3 tools/deps.py build build --upload --if-missing
-      - name: Ubuntu bundles for cloud containers, when they are out of date
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          if ! command -v podman >/dev/null; then
-            echo "::warning::podman is not installed on the runner (docs/ci-runner.md), so no Ubuntu bundles were built."
-            exit 0
-          fi
-          # A marker file on the release records the dependency files and
-          # the Ubuntu image the current bundles were built from. When both
-          # are unchanged there is nothing to do.
-          image=docker.io/library/ubuntu:24.04
-          podman pull -q "$image" > /dev/null
-          digest=$(podman image inspect --format '{{.Digest}}' "$image" | sed 's/^sha256://' | cut -c1-12)
-          marker="ubuntu-bundles-$(python3 tools/deps.py recipe-hash)-$digest.txt"
-          if python3 tools/deps.py list | grep -qx "$marker"; then
-            echo "The Ubuntu bundles are current ($marker)."
-            exit 0
-          fi
-          bash deps/build-ubuntu-bundles.sh
-          echo "Ubuntu bundles built at $GITHUB_SHA" > "$RUNNER_TEMP/$marker"
-          python3 tools/deps.py upload "$RUNNER_TEMP/$marker"
+          set -euo pipefail
+          ci_flags="-fsanitize=address,undefined,float-cast-overflow"
+          cmake -S . -B build-ci -G Ninja -DGOBLOCKS_BUILD_TESTS=OFF -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_CXX_FLAGS="$ci_flags" -DCMAKE_EXE_LINKER_FLAGS="$ci_flags"
+          python3 tools/deps.py build build-ci --upload --if-missing
+          cmake -S . -B build-plain -G Ninja -DGOBLOCKS_BUILD_TESTS=OFF
+          python3 tools/deps.py build build-plain --upload --if-missing
 
+  # The Flatpak is slow to build, so it only runs where it is published:
+  # pushes to main (nightly) and v* tags. Pull requests are gated on the
+  # build-and-test job.
   flatpak:
     name: Flatpak
     needs: test
     if: >-
       github.event_name == 'push' &&
       (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
-    runs-on: [self-hosted, Linux, X64]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+      - name: Install Flatpak tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends flatpak flatpak-builder elfutils
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+      # flatpak-builder's state folder holds downloads and a compiler cache
+      # (--ccache), so the pinned libraries are compiled once, not every night.
+      - name: Flatpak builder cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/goblocks-flatpak
+          key: flatpak-${{ github.run_id }}
+          restore-keys: flatpak-
       - name: Build Flatpak
         run: |
           set -euo pipefail
-          # State outside the workspace, so downloads are reused between runs
-          # (checkout cleans the workspace). --ccache keeps a compiler cache
-          # in that state folder: the pinned libraries (SDL, Luau, Jolt,
-          # Manifold, Dear ImGui) are compiled once and then come from the
-          # cache, so a nightly only really compiles GoBlocks' own changes.
           flatpak-builder --user --install-deps-from=flathub --disable-rofiles-fuse \
-            --state-dir="$HOME/.cache/goblocks-ci/$RUNNER_NAME/flatpak-builder" --ccache \
+            --state-dir="$HOME/.cache/goblocks-flatpak" --ccache \
             --force-clean --repo="$RUNNER_TEMP/flatpak-repo" \
             "$RUNNER_TEMP/flatpak-build" packaging/flatpak/io.github.evepetal.GoBlocks.yml
           flatpak build-bundle "$RUNNER_TEMP/flatpak-repo" GoBlocks.flatpak io.github.evepetal.GoBlocks \
@@ -219,7 +190,7 @@ jobs:
     if: >-
       github.event_name == 'push' && github.repository == 'evepetal/GoBlocks' &&
       (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
-    runs-on: [self-hosted, Linux, X64]
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
