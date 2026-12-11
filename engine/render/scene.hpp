@@ -42,6 +42,11 @@ Vec3 part_render_size(PartShape shape, Vec3 size);
 // way the skinning shader (shaders/skin.glsl) reads it.
 using BoneMove = std::array<float, 12>;
 
+// Parts at or above this Transparency cast no shadow; below it they cast a
+// full one. Studio's cutoff lies between 0.6 and 0.9; 0.75 is the middle
+// until a finer check narrows it.
+inline constexpr float kShadowCutoff = 0.75f;
+
 // A flat picture drawn on a part's top face.
 enum class TopMark : int { None = 0, Spawn = 1 };
 
@@ -56,7 +61,7 @@ struct PartDraw {
     float reflectance = 0;   // 0..1
     int32_t material = 256;  // Enum.Material value
     TopMark mark = TopMark::None;
-    bool cast_shadow = true;  // CastShadow
+    bool cast_shadow = true;  // CastShadow, off at kShadowCutoff and above
     // Unions, intersections and negations have a mesh of their own, in the
     // part's frame in studs with per-vertex colours. Null for the five
     // plain shapes, which share one mesh each. size stays the part's box

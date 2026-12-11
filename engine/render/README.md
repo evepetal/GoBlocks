@@ -150,9 +150,10 @@ All four steps are done.
    turns, and snapped to whole texels, so edges do not crawl as it moves.
    The casters are the render scene culled to the sun's view, which reaches
    500 studs further toward the sun, so parts outside the camera's view
-   still cast into it. Opaque parts with CastShadow on cast; transparent
-   parts and parts with CastShadow off do not, but every part receives
-   shadows. Lighting.GlobalShadows off turns them all off. The shader
+   still cast into it. Parts with CastShadow on cast a full shadow while
+   their Transparency is below 0.75 (`kShadowCutoff`) and none above it,
+   as Studio does (a cutoff between 0.6 and 0.9, never a faded shadow);
+   negate parts never cast. Every part receives shadows. Lighting.GlobalShadows off turns them all off. The shader
    filters nine hardware-compared taps for soft edges and fades shadows
    out over the last fifth of the distance.
 

@@ -240,6 +240,19 @@ int main() {
     // (Compared with the same spot: the sun's highlight on the baseplate
     // makes open ground brighter toward +X and +Z.)
     CHECK(unshaded.r > shade.r + 30);
+    // Transparency: a full shadow below the cutoff, none at or above it.
+    pillar->set("CastShadow", true);
+    pillar->set("Transparency", 0.6);
+    rgba = draw(*ws);
+    const Pixel see_through = at(shade_spot);
+    std::fprintf(stderr, "shadow at Transparency 0.6 %d %d %d\n", see_through.r, see_through.g, see_through.b);
+    CHECK(std::abs(see_through.r - shade.r) < 10);
+    pillar->set("Transparency", 0.9);
+    rgba = draw(*ws);
+    const Pixel faint = at(shade_spot);
+    std::fprintf(stderr, "shadow at Transparency 0.9 %d %d %d\n", faint.r, faint.g, faint.b);
+    CHECK(faint.r > shade.r + 30);
+    pillar->set("Transparency", 0.0);
 
     // Lighting's fog: with FogEnd short of the baseplate spot, it takes
     // FogColor; an Atmosphere replaces the fog, so adding one clears it.
