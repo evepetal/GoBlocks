@@ -109,12 +109,12 @@ what a class has, read its `.gbapi` entry, or run
 | `modules.txt` | The module rules (above). | the comment at its top |
 | `tools/` | Scripts. `gen_api.py` checks the database and writes the C++ tables; `fetch_icons.py` vendors and checks icons; `modules.py` checks `modules.txt` and picks the tests a pull request needs; `deps.py` finds, builds and shares prebuilt dependency bundles; `setup-cloud.sh` installs the build packages on Ubuntu or Debian. | each script's opening comment |
 | `tests/` | Tests run by CTest, one `test_<name>.cpp` per test. `tests/luau/*.luau` are script tests, one fresh VM each. `tests/contracts/` holds contract tests: what one module promises the modules that use it, checked through public headers only. | `contracts/README.md` |
-| `docs/` | `file-format.md` (every format GoBlocks reads or writes), `design/` (design notes and the template), `ci-runner.md` (the CI machine). | `design/README.md` |
+| `docs/` | `file-format.md` (every format GoBlocks reads or writes), `design/` (design notes and the template), `ci.md` (how CI is set up). | `design/README.md` |
 | `assets/` | Data shipped with the app: `icons/icons.map` (editor action → Lucide icon) and the vendored Lucide SVGs. | |
 | `cmake/` | The pinned libraries, one file each: `SDL.cmake`, `Luau.cmake`, `Jolt.cmake`, `Manifold.cmake`, `FormatDependencies.cmake` (LZ4 and Zstandard), `Dependencies.cmake` (Dear ImGui and NanoSVG for the editor), and `GuiDependencies.cmake` (stb_truetype, stb_image and the Source Sans 3 font for interface text and images, downloaded and checked by hash; not in the bundle). `PrebuiltDeps.cmake`: uses those libraries already compiled when a matching bundle exists (`deps/README.md`). `Shaders.cmake`: GLSL to SPIR-V at build time. `BuildSpeed.cmake`: optional unity builds, precompiled headers and the mold linker, all off by default. | |
 | `deps/` | The small CMake project that compiles the pinned libraries into a prebuilt bundle, and the script CI uses to build Ubuntu bundles. | `deps/README.md` |
 | `packaging/` | Desktop file, app icon, metainfo and the Flatpak manifest. | |
-| `.github/workflows/` | CI: the module check, build and test with sanitizers, the Flatpak, releases. Linux jobs run on a self-hosted runner (`docs/ci-runner.md`). | `build.yml` |
+| `.github/workflows/` | CI: the module check, build and test with sanitizers, the Flatpak, releases. Every job runs on a GitHub-hosted runner (`docs/ci.md`). | `build.yml` |
 
 ## The object model (`engine/core`)
 

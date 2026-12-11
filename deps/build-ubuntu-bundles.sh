@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Builds the Ubuntu 24.04 bundles that cloud containers use, inside an
-# Ubuntu container, and adds them to the "deps" release. CI runs this on
-# the maintainer's machine (Arch Linux) when a pinned library changes; anyone with podman and
+# Ubuntu container, and adds them to the "deps" release. CI builds the same
+# bundles directly on its Ubuntu 24.04 runner; this script is for building them
+# by hand. Anyone with podman and
 # write access can run it by hand from the repository root:
 #
 #     GH_TOKEN=$(gh auth token) bash deps/build-ubuntu-bundles.sh
