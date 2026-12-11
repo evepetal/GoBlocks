@@ -127,7 +127,7 @@ enum HumanoidRigType
   R6 = 0
   R15 = 1
 
-# Values from the probe (studio-probes/results/02-enums.json); 9 and 17 are unused.
+# Values from the probe (the Studio probe results); 9 and 17 are unused.
 enum HumanoidStateType
   FallingDown = 0
   Ragdoll = 1
@@ -301,7 +301,7 @@ enum FinishRecordingOperation
   Append = 2
 
 # ---------------------------------------------------------------- input
-# Values from the Studio enum dump (studio-probes/results/02-enums.json,
+# Values from the Studio enum dump (the Studio probe results,
 # Studio 0.749, 2026-12-09), which reads them from the running engine.
 
 enum KeyCode
@@ -653,7 +653,7 @@ enum MouseBehavior
   Default = 0
   LockCenter = 1
   LockCurrentPosition = 2
-# Animation. Values from the Studio probe (studio-probes/results/02-enums.json).
+# Animation. Values from the Studio probe (the Studio probe results).
 enum AnimationPriority
   Idle = 0
   Movement = 1
@@ -678,7 +678,7 @@ enum PoseEasingDirection
 
 
 # ParticleEmitter settings. Values from the Studio enum probe
-# (studio-probes/results/02-enums.json, 2026-12-09).
+# (the Studio probe results, 2026-12-09).
 enum ParticleEmitterShape
   Box = 0
   Sphere = 1

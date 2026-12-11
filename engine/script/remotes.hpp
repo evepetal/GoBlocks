@@ -52,7 +52,7 @@ void deliver_remote(ScriptVM& vm, const RemoteCall& message);
 
 // How long InvokeClient waits for the client before the call fails, so a
 // client that never answers cannot hang the server. Our number: the
-// reference engine gives none (research/datastores-remotes.md).
+// reference engine gives none (the project research notes).
 inline constexpr double kInvokeClientTimeout = 30.0;
 // Fails every InvokeClient call older than kInvokeClientTimeout. Call once
 // per step on the server VM.

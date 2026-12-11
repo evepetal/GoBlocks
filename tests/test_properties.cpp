@@ -131,7 +131,7 @@ static void test_collision_groups() {
 }
 
 // Lighting's ClockTime and TimeOfDay follow each other, and odd values are
-// stored the way Studio stores them (research/studio-observations.md §2).
+// stored the way Studio stores them (the project research notes).
 static void test_lighting_clock() {
     auto l = Instance::create("Lighting", Access::Engine);
     auto clock = [&] { return std::get<double>(l->get("ClockTime")); };
@@ -445,7 +445,7 @@ int main() {
         // Palette lookups.
         CHECK(brick_colors().size() == 208 && find_brick_color(1) && !find_brick_color(4));
         CHECK(nearest_brick_color(Color3{1, 0, 0}).number == 1004);
-        // Studio probe cases (research/studio-observations.md): Manhattan
+        // Studio probe cases (the project research notes): Manhattan
         // distance over all 208 colours, so off-palette colours can win.
         auto rgb = [](int r, int g, int b) { return Color3{r / 255.f, g / 255.f, b / 255.f}; };
         CHECK(nearest_brick_color(rgb(0, 0, 51)).number == 149);

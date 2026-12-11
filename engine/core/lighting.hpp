@@ -1,5 +1,5 @@
 // Lighting's clock and where the sun and moon are, as Studio works them
-// out (measured: research/studio-observations.md §2). Used by Instance (to
+// out (measured: the project research notes). Used by Instance (to
 // keep ClockTime and TimeOfDay in step), the renderer and scripts.
 #pragma once
 

@@ -601,7 +601,7 @@ static void test_spinning_bars_do_not_tunnel() {
 }
 
 // Sleep: an assembly at rest stops simulating, and anything that changes
-// what it rests on, or pushes it, wakes it again (research/optimization.md,
+// what it rests on, or pushes it, wakes it again (the project research notes,
 // "Physics sleep and throttling").
 static void test_sleep_and_wake() {
     auto ws = make("Workspace");

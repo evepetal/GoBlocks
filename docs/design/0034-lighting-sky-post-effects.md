@@ -12,8 +12,8 @@ effects (`BloomEffect`, `ColorCorrectionEffect`, `BlurEffect`,
 `DepthOfFieldEffect`, `SunRaysEffect`) change the finished picture.
 Before this, the renderer read only Ambient, OutdoorAmbient, Brightness,
 GlobalShadows and a made-up sun path. Defaults and limits come from the
-Studio probes (`research/studio-observations.md` §2 and §3); the effect
-order from the screenshot checks (`research/studio-screenshots.md`).
+Studio probes (the project research notes and §3); the effect
+order from the screenshot checks (the project research notes).
 
 Two steps, one pull request each:
 

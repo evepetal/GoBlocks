@@ -16,7 +16,7 @@ corners and strokes" (M6); padding, corners and strokes are already done.
 
 Behaviour follows the Creator Hub class pages for `UIListLayout`,
 `UIGridLayout`, `UISizeConstraint` and `UIAspectRatioConstraint`; defaults
-come from the Studio probe (`studio-probes/results/class-defaults.md`).
+come from the Studio probe (the Studio probe results).
 Where the docs say nothing, the choice is marked "guess" in the code.
 
 ## How it fits

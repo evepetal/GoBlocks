@@ -132,7 +132,7 @@ classes survive both file formats.
 ## Steps
 
 1. The six classes and `Enum.ActuatorType` in `api/`, with the defaults
-   from the Studio probe (`studio-probes/results/class-defaults.md`).
+   from the Studio probe (the Studio probe results).
 2. The five joints in `engine/physics/constraints.cpp`, as above, with
    Active and the Current values. Steps 1 and 2 went in together.
 3. The hinge's motor and servo (ActuatorType), PrismaticConstraint (Jolt's

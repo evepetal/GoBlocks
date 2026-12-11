@@ -11,7 +11,7 @@ or attachment it sits in: smoke, sparks, fire, magic. Places and models
 use them everywhere, and scripts call `Emit(count)` for bursts. The
 Creator Hub's ParticleEmitter class page is the behaviour reference;
 the defaults come from the Studio probe
-(`studio-probes/results/class-defaults.md`).
+(the Studio probe results).
 
 ## How it fits
 

@@ -171,7 +171,7 @@ struct PhysicsWorld::Impl {
         system.SetCombineRestitution(combine_elasticity);
 
         // Sleep at the speed Roblox's sleep system uses (0.33 studs/s,
-        // see research/optimization.md) rather than Jolt's metre default.
+        // see the project research notes) rather than Jolt's metre default.
         JPH::PhysicsSettings settings = system.GetPhysicsSettings();
         settings.mPointVelocitySleepThreshold = 0.33f;
         system.SetPhysicsSettings(settings);

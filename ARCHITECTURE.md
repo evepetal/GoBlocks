@@ -113,7 +113,6 @@ what a class has, read its `.gbapi` entry, or run
 | `assets/` | Data shipped with the app: `icons/icons.map` (editor action → Lucide icon) and the vendored Lucide SVGs. | |
 | `cmake/` | The pinned libraries, one file each: `SDL.cmake`, `Luau.cmake`, `Jolt.cmake`, `Manifold.cmake`, `FormatDependencies.cmake` (LZ4 and Zstandard), `Dependencies.cmake` (Dear ImGui and NanoSVG for the editor), and `GuiDependencies.cmake` (stb_truetype, stb_image and the Source Sans 3 font for interface text and images, downloaded and checked by hash; not in the bundle). `PrebuiltDeps.cmake`: uses those libraries already compiled when a matching bundle exists (`deps/README.md`). `Shaders.cmake`: GLSL to SPIR-V at build time. `BuildSpeed.cmake`: optional unity builds, precompiled headers and the mold linker, all off by default. | |
 | `deps/` | The small CMake project that compiles the pinned libraries into a prebuilt bundle, and the script CI uses to build Ubuntu bundles. | `deps/README.md` |
-| `.claude/` | `settings.json`: the commands Claude Code may run here without asking. Today only merging and viewing pull requests, so the merge-queue thread can merge approved PRs. | |
 | `packaging/` | Desktop file, app icon, metainfo and the Flatpak manifest. | |
 | `.github/workflows/` | CI: the module check, build and test with sanitizers, the Flatpak, releases. Linux jobs run on a self-hosted runner (`docs/ci-runner.md`). | `build.yml` |
 

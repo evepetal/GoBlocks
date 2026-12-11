@@ -9,7 +9,7 @@
 Scripts save player data with DataStoreService. GoBlocks has no online
 services, so it keeps data stores in files on this computer, beside the
 place (plan, "Local data stores and remotes"). Saves made while playing go
-to a throwaway copy, so testing never changes the saved data (the maintainer,
+to a throwaway copy, so testing never changes the saved data (maintainer,
 2026-12-09). Behaviour follows the Creator Hub pages for DataStoreService,
 GlobalDataStore and "Error codes and limits".
 
