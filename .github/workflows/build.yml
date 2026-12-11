@@ -207,14 +207,17 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
+          sha256sum GoBlocks.flatpak > GoBlocks.flatpak.sha256
           ls -la
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             tag="${GITHUB_REF#refs/tags/}"
-            gh release create "$tag" GoBlocks.flatpak --title "GoBlocks $tag" --generate-notes
+            gh release create "$tag" GoBlocks.flatpak GoBlocks.flatpak.sha256 \
+              --title "GoBlocks $tag" --generate-notes
           else
-            gh release view nightly >/dev/null 2>&1 || \
-              gh release create nightly --prerelease --title "GoBlocks nightly" \
-                --notes "Latest build from main." --target "$GITHUB_SHA"
-            gh release upload nightly GoBlocks.flatpak --clobber
-            gh release edit nightly --notes "Latest build from main at $GITHUB_SHA."
+            # Replace the previous nightly entirely, so its tag, date and
+            # files all describe the newest build of main.
+            gh release delete nightly --cleanup-tag --yes 2>/dev/null || true
+            gh release create nightly GoBlocks.flatpak GoBlocks.flatpak.sha256 \
+              --prerelease --title "GoBlocks nightly" --target "$GITHUB_SHA" \
+              --notes "Latest build from main at $GITHUB_SHA. Install: flatpak install --user GoBlocks.flatpak"
           fi
