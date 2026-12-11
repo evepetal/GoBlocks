@@ -98,3 +98,17 @@ cd ~/actions-runner
   --labels goblocks-linux --replace \
   --token "$(gh api -X POST repos/evepetal/GoBlocks/actions/runners/registration-token --jq .token)"
 ```
+
+## Public repository safety
+
+Pull requests from forks never run on these runners (see `fork-checks` and the
+`if:` on `test` in `.github/workflows/build.yml`); they get light checks on a
+GitHub-hosted runner. Also set these in the repository's Settings, which a
+workflow file cannot do:
+
+- Actions > General > Fork pull request workflows: require approval for all
+  outside collaborators.
+- Actions > General > Workflow permissions: read repository contents only.
+- Never add a `pull_request_target` workflow that checks out the pull
+  request's code.
+- Keep the self-hosted runners for this repository only, not an organisation.
