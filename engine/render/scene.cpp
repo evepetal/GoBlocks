@@ -223,7 +223,7 @@ bool read_part(const Instance& c, MeshCache* meshes, PartDraw* out, Detail detai
         d.cast_shadow = false;  // a cutter, not a solid
     }
     // Studio casts a full shadow up to a cutoff and none past it, never a
-    // faded one (research/studio-screenshots.md, TransparencyShadows).
+    // faded one (the project research notes, TransparencyShadows).
     if (d.transparency >= kShadowCutoff) d.cast_shadow = false;
     // Fully transparent parts draw nothing (their children still can).
     return d.transparency < 1;
