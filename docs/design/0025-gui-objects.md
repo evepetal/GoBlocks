@@ -17,7 +17,7 @@ text, images, scrolling" (M6).
 
 Behaviour follows the Creator Hub pages "Position and size", "On-screen
 containers", `GuiObject`, `ScreenGui`, `ScrollingFrame`, `TextLabel` and
-`ImageLabel` (research/gaps/gui-system.md). Defaults marked UNCERTAIN there
+`ImageLabel` (the project research notes). Defaults marked UNCERTAIN there
 keep the values already in `api/classes.gbapi`.
 
 ## How it fits

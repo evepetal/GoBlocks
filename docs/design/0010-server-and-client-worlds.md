@@ -10,7 +10,7 @@ Play runs one copy of the place today, and Scripts and LocalScripts share
 one VM. Remotes need two sides that cannot read each other's memory
 (plan, "Server and client worlds"). Play will start one server world and
 one client world, like Studio's Start Server and Player with one player
-(the maintainer, 2026-12-09). The behaviour follows the Creator Hub's
+(maintainer, 2026-12-09). The behaviour follows the Creator Hub's
 "Client-server runtime" and "Replication" pages.
 
 ## How it fits

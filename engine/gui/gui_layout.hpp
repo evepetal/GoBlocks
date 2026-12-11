@@ -52,6 +52,21 @@ struct GuiQuad {
     // (UICorner), and when ring is above 0 only a band this wide inside the
     // edge is drawn (UIStroke).
     float radius = 0, ring = 0;
+    // 1 + the index into GuiDrawList::gradients of the UIGradient that
+    // tints this quad; 0 for none.
+    uint32_t gradient = 0;
+};
+
+// A UIGradient as it applies to one object: its colour and transparency
+// change across `box` (the object's, in the same pixels as the quads),
+// along a line turned `rotation` degrees clockwise from left-to-right and
+// moved by `offset` (a share of the box's size). Design note 0032.
+struct GuiGradient {
+    Box box;
+    ColorSequence color;
+    NumberSequence transparency;
+    Vector2 offset;
+    float rotation = 0;
 };
 
 // Where layout put one ScreenGui or GuiObject, for write_absolute and
@@ -81,6 +96,7 @@ struct GuiDrawList {
     std::vector<GuiQuad> quads;
     std::vector<GuiObjectLayout> objects;
     std::vector<GuiLayoutResult> layouts;
+    std::vector<GuiGradient> gradients;
 };
 
 // Scale * parent + Offset on one axis.

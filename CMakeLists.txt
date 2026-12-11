@@ -259,6 +259,7 @@ add_library(goblocks_physics STATIC
     engine/physics/assemblies.cpp
     engine/physics/part_shapes.cpp
     engine/physics/body_builder.cpp
+    engine/physics/constraints.cpp
     engine/physics/physics_world.cpp)
 target_link_libraries(goblocks_physics PUBLIC goblocks_core PRIVATE goblocks_modeling Jolt)
 if(MSVC)
@@ -338,7 +339,7 @@ install(FILES assets/icons/icons.map DESTINATION ${CMAKE_INSTALL_DATADIR}/gobloc
 install(FILES assets/luau/members.d.luau DESTINATION ${CMAKE_INSTALL_DATADIR}/goblocks/luau)
 
 # Flatpak picks up licences from share/licenses/<app id>/.
-install(FILES LICENSE THIRD_PARTY_NOTICES.md
+install(FILES LICENSE NOTICE THIRD_PARTY_NOTICES.md
         DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/${GOBLOCKS_APP_ID})
 
 if(GOBLOCKS_BUILD_TESTS)

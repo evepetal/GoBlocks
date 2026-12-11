@@ -35,6 +35,9 @@ How it works and why it is built this way:
 - Clipping is a rectangle carried on each quad; the renderer discards
   pixels outside it. `UICorner` and `UIStroke` set a corner radius and a
   band width on a quad, which the shader cuts with a rounded-box distance.
+- A `UIGradient` is listed in `GuiDrawList::gradients` with the box it
+  spans, and the quads it tints carry its number; the shader works out
+  the colour and opacity at each pixel (design note 0032).
 - While playing, the editor calls `write_absolute` (Absolute*,
   `TextBounds`, `TextFits`, layout content sizes, only when changed) and gives the mouse wheel
   to `scroll_at` before the camera.

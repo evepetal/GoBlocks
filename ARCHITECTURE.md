@@ -113,7 +113,6 @@ what a class has, read its `.gbapi` entry, or run
 | `assets/` | Data shipped with the app: `icons/icons.map` (editor action → Lucide icon) and the vendored Lucide SVGs. | |
 | `cmake/` | The pinned libraries, one file each: `SDL.cmake`, `Luau.cmake`, `Jolt.cmake`, `Manifold.cmake`, `FormatDependencies.cmake` (LZ4 and Zstandard), `Dependencies.cmake` (Dear ImGui and NanoSVG for the editor), and `GuiDependencies.cmake` (stb_truetype, stb_image and the Source Sans 3 font for interface text and images, downloaded and checked by hash; not in the bundle). `PrebuiltDeps.cmake`: uses those libraries already compiled when a matching bundle exists (`deps/README.md`). `Shaders.cmake`: GLSL to SPIR-V at build time. `BuildSpeed.cmake`: optional unity builds, precompiled headers and the mold linker, all off by default. | |
 | `deps/` | The small CMake project that compiles the pinned libraries into a prebuilt bundle, and the script CI uses to build Ubuntu bundles. | `deps/README.md` |
-| `.claude/` | `settings.json`: the commands Claude Code may run here without asking. Today only merging and viewing pull requests, so the merge-queue thread can merge approved PRs. | |
 | `packaging/` | Desktop file, app icon, metainfo and the Flatpak manifest. | |
 | `.github/workflows/` | CI: the module check, build and test with sanitizers, the Flatpak, releases. Linux jobs run on a self-hosted runner (`docs/ci-runner.md`). | `build.yml` |
 
@@ -522,6 +521,7 @@ Jolt is linked privately; no header outside this folder includes it.
 | `assemblies.hpp/.cpp` | Which parts are welded together, which is the root, where each sits relative to it. No Jolt. |
 | `part_shapes.hpp/.cpp` | One part's Jolt collision shape from its class, Shape and Size. |
 | `materials.hpp/.cpp` | Default density, friction and elasticity per Material; CustomPhysicalProperties; combining two surfaces. |
+| `constraints.hpp/.cpp` | Joints that move (hinge, ball socket, rod, rope, spring): one instance to Jolt constraints, and the spring's force. |
 
 - **One assembly, one body.** Parts joined by an enabled Weld or
   WeldConstraint form an assembly (union-find over the joints). The root
@@ -531,6 +531,13 @@ Jolt is linked privately; no header outside this folder includes it.
   Part0 * C0 * C1⁻¹ (and snaps it there in run mode). A WeldConstraint keeps
   the offset its parts had: in edit mode that is wherever they are now, in
   run mode the offset when it became active.
+- **Joints that move** (Constraint subclasses, design note 0013) never
+  merge bodies. Each ties two bodies with Jolt constraints, built from its
+  attachments' world places after regrouping (`process_moving_joints`).
+  A body keeps the set of joints on it, and `destroy_body` drops them
+  first, since Jolt holds bodies by pointer; they are remade on the new
+  bodies. A spring is a force added by a Jolt step listener, or a soft
+  Jolt constraint when it is too stiff for that.
 - **Mass is ours, not Jolt's.** Each part's mass is density × volume;
   Massless parts add nothing unless every part is massless. The world sums
   mass, centre of mass and inertia itself and hands them to Jolt, since

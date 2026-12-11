@@ -6,7 +6,7 @@
 namespace goblocks {
 namespace {
 
-// Same limits as Studio (research/studio-observations.md): 1-100
+// Same limits as Studio (the project research notes): 1-100
 // characters; letters, digits, '_', '-' and '.'; may start with a digit; the
 // RBX prefix (case-sensitive) is reserved for the engine.
 void check_attribute_name(std::string_view name) {

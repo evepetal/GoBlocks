@@ -14,7 +14,7 @@ stores and remotes.
 
 The rules come from three sources:
 - Remote rules were observed in Studio with probe 07, recorded in
-  `research/datastores-remotes.md`, "Argument rules".
+  the project research notes, "Argument rules".
 - Data store rules come from the Creator Hub's
   [error codes and limits](https://create.roblox.com/docs/cloud-services/data-stores/error-codes-and-limits)
   page. It says a value is stored as JSON from HttpService:JSONEncode,

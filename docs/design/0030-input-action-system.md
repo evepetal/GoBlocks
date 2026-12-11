@@ -13,7 +13,7 @@ on and off) holds `InputAction`s ("Jump", "Move"), and each action holds
 with `GetState` or listen to `Pressed`, `Released` and `StateChanged`.
 Behaviour follows the Creator Hub pages for those three classes and the
 `InputActionType` and `InputBindingType` enums. Defaults come from the maintainer's
-Studio class dump (`studio-probes/results/class-defaults.md`), enum numbers
+Studio class dump (the Studio probe results), enum numbers
 from the enum dump, and the member list from the public API dump.
 
 ## How it fits

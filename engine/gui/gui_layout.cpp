@@ -485,11 +485,36 @@ private:
 
     // An object's own drawing, without its children: background and
     // border, image, text, stroke on top.
+    // A UIGradient under the object tints its background, image and text;
+    // one under its UIStroke tints the stroke.
     void draw_one(const Placed& p) {
-        draw_object(p);
+        const uint32_t g = gradient_of(*p.object, p.rect);
+        draw_object(p, g);
+        const size_t image_from = out_.quads.size();
         draw_image(p);
-        draw_text(p);
+        tint(image_from, g);
+        draw_text(p, g);
         draw_border_stroke(p);
+    }
+
+    // Records the holder's enabled UIGradient child as applying over box,
+    // and returns the number quads carry for it (0 when there is none).
+    uint32_t gradient_of(const Instance& holder, const Box& box) {
+        const Instance* u = child_of_class(holder, "UIGradient");
+        if (!u || !get_or<bool>(*u, "Enabled", true)) return 0;
+        GuiGradient g;
+        g.box = box;
+        g.color = get_or<ColorSequence>(*u, "Color", ColorSequence{});
+        g.transparency = get_or<NumberSequence>(*u, "Transparency", NumberSequence{});
+        g.offset = get_or<Vector2>(*u, "Offset", {});
+        g.rotation = number(*u, "Rotation", 0);
+        out_.gradients.push_back(std::move(g));
+        return uint32_t(out_.gradients.size());
+    }
+
+    // Marks the quads added since `from` with gradient g.
+    void tint(size_t from, uint32_t g) {
+        for (size_t i = from; g && i < out_.quads.size(); ++i) out_.quads[i].gradient = g;
     }
 
     // Adds a filled quad and returns it, or nullptr when nothing of it shows.
@@ -503,23 +528,27 @@ private:
 
     // A rounded fill (radius) or, when ring is above 0, only its outer band
     // that wide.
-    void add_round(const Box& rect, Color3 color, float opacity, const Box& clip, float radius, float ring) {
-        if (GuiQuad* q = add(rect, color, opacity, clip)) {
+    GuiQuad* add_round(const Box& rect, Color3 color, float opacity, const Box& clip, float radius, float ring) {
+        GuiQuad* q = add(rect, color, opacity, clip);
+        if (q) {
             q->radius = radius;
             q->ring = ring;
         }
+        return q;
     }
 
     // The background, then the border over it. The border fades with the
     // background (BackgroundTransparency applies to both). A UICorner
     // rounds the background and hides the border (flagged: from memory of
-    // how Studio shows it, the docs do not say).
-    void draw_object(const Placed& p) {
+    // how Studio shows it, the docs do not say). Gradient g tints the
+    // background only (a guess: the border keeps its plain colour).
+    void draw_object(const Placed& p, uint32_t g) {
         const Instance& o = *p.object;
         const float opacity = 1 - std::clamp(number(o, "BackgroundTransparency", 0), 0.0f, 1.0f);
         const float radius = corner_radius(o, p.rect, p.scale);
-        add_round(p.rect, get_or<Color3>(o, "BackgroundColor3", Color3{0.64f, 0.64f, 0.65f}), opacity, p.clip,
-                  radius, 0);
+        if (GuiQuad* q = add_round(p.rect, get_or<Color3>(o, "BackgroundColor3", Color3{0.64f, 0.64f, 0.65f}),
+                                   opacity, p.clip, radius, 0))
+            q->gradient = g;
         const float size = number(o, "BorderSizePixel", 1) * p.scale;
         if (size <= 0 || child_of_class(o, "UICorner")) return;
         const int32_t mode = enum_value(o, "BorderMode", kBorderOutline);
@@ -548,7 +577,10 @@ private:
         const float r = corner_radius(o, p.rect, p.scale);
         const float outer_r = r > 0 || enum_value(*s, "LineJoinMode", kJoinRound) == kJoinRound ? r + t : 0;
         const float opacity = 1 - std::clamp(number(*s, "Transparency", 0), 0.0f, 1.0f);
-        add_round(grow(p.rect, t), get_or<Color3>(*s, "Color", Color3{0, 0, 0}), opacity, p.clip, outer_r, t);
+        const Box band = grow(p.rect, t);
+        const uint32_t g = gradient_of(*s, band);
+        if (GuiQuad* q = add_round(band, get_or<Color3>(*s, "Color", Color3{0, 0, 0}), opacity, p.clip, outer_r, t))
+            q->gradient = g;
     }
 
     // One quad showing the image between u0,v0 and u1,v1 (0..1 of the
@@ -644,7 +676,7 @@ private:
     // TextLabels, TextButtons and TextBoxes draw their Text inside their
     // content box (UIPadding applies). An empty TextBox shows its
     // PlaceholderText in PlaceholderColor3.
-    void draw_text(const Placed& p) {
+    void draw_text(const Placed& p, uint32_t g) {
         const Instance& o = *p.object;
         if (!text_ || !is_text_object(o)) return;
         TextStyle st;
@@ -683,13 +715,18 @@ private:
             outline.color = get_or<Color3>(*s, "Color", Color3{0, 0, 0});
             outline.transparency = 1 - (1 - std::clamp(st.transparency, 0.0f, 1.0f)) *
                                            (1 - std::clamp(number(*s, "Transparency", 0), 0.0f, 1.0f));
+            const uint32_t outline_g = gradient_of(*s, p.rect);
+            const size_t outline_from = out_.quads.size();
             for (int dy = -1; t > 0 && dy <= 1; ++dy)
                 for (int dx = -1; dx <= 1; ++dx)
                     if (dx || dy)
                         text_->draw(outline, {box.x + float(dx) * t, box.y + float(dy) * t, box.w, box.h}, p.clip,
                                     out_);
+            tint(outline_from, outline_g);
         }
+        const size_t text_from = out_.quads.size();
         const TextFit fit = text_->draw(st, box, p.clip, out_);
+        tint(text_from, g);
         out_.objects[p.layout].text_bounds = fit.bounds;
         out_.objects[p.layout].text_fits = fit.fits;
     }

@@ -3,7 +3,7 @@
 #include "common.glsl"
 // Post effects, last pass: the scene with depth of field or blur, plus
 // bloom and sun rays, turned to sRGB, then ColorCorrection, which runs
-// after bloom (research/studio-screenshots.md, check 1). Writes the 8-bit
+// after bloom (the project research notes, check 1). Writes the 8-bit
 // image the editor shows.
 
 layout(location = 0) in vec2 ndc;

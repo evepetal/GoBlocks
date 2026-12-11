@@ -1,4 +1,4 @@
--- Lighting's clock and sun, as measured in Studio (research/studio-observations.md §2).
+-- Lighting's clock and sun, as measured in Studio (the project research notes).
 local lighting = game:GetService("Lighting")
 
 lighting.ClockTime = 6.5

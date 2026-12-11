@@ -5,7 +5,7 @@
 // The importer turns those columns into the same in-memory document the
 // Roblox XML importer reads (roblox_xml.hpp), so both Roblox forms follow
 // one set of rules for names, conversions, kept values and the report.
-// Layout notes: research/place-file-format.md in the project files.
+// Layout notes: the project research notes.
 #pragma once
 
 #include <string_view>

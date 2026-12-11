@@ -17,7 +17,7 @@ enum class RollOff { Inverse = 0, Linear = 1, LinearSquare = 2, InverseTapered =
 //   InverseTapered   the quieter of Inverse and LinearSquare, so it follows
 //                    Inverse near the sound and reaches 0 at max
 // The exact curves are our reading of the mode names and the enum page,
-// which gives no formulas (research/gaps/sound.md, open question 2).
+// which gives no formulas (the project research notes, open question 2).
 float rolloff_gain(RollOff mode, float distance, float min_distance, float max_distance);
 
 }  // namespace goblocks::sound

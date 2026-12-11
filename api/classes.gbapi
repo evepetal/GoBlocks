@@ -299,7 +299,7 @@ class Sky : Instance
   SkyboxOrientation Vector3 = 0,0,0
 
 # Air between the camera and the sky. Defaults as measured in Studio
-# (research/studio-observations.md §3); ranges are applied where drawn.
+# (the project research notes); ranges are applied where drawn.
 class Atmosphere : Instance
   @Appearance
   Density float = 0.395
@@ -401,7 +401,7 @@ class Attachment : Instance
 # Sprites that stream out of a part's volume or surface, or from an
 # attachment's point, and change size, colour and transparency over their
 # life. engine/render simulates and draws them; they never collide.
-# Defaults from the Studio probe (studio-probes/results/class-defaults.md),
+# Defaults from the Studio probe (the Studio probe results),
 # except Texture: Studio's default is one of its own images, which GoBlocks
 # cannot ship, so empty draws GoBlocks' own soft round sprite.
 class ParticleEmitter : Instance
@@ -481,6 +481,103 @@ class WeldConstraint : Instance
   @Parts
   Part0 Ref<BasePart> = nil
   Part1 Ref<BasePart> = nil
+
+# Joints that move: two Attachments tied by one physics constraint, so
+# the parts stay separate bodies (docs/design/0013-joints-that-move.md).
+# Defaults and ranges are from the Studio probe (01-class-defaults).
+# Active is true while the joint holds something; engine/physics sets it.
+class Constraint : Instance abstract
+  @Behavior
+  Enabled bool = true
+  Active bool !ro !nosave
+  @Attachments
+  Attachment0 Ref<Attachment> = nil
+  Attachment1 Ref<Attachment> = nil
+  @Appearance
+  Visible bool = false
+  Color BrickColor = 1009
+
+class BallSocketConstraint : Constraint
+  @Limits
+  LimitsEnabled bool = false
+  UpperAngle float = 45
+  TwistLimitsEnabled bool = false
+  TwistLowerAngle float = -45
+  TwistUpperAngle float = 45
+  Restitution float = 0
+  MaxFrictionTorque float = 0
+  @Appearance
+  Radius float = 0.15
+
+class HingeConstraint : Constraint
+  @Behavior
+  ActuatorType Enum.ActuatorType = None
+  @Limits
+  LimitsEnabled bool = false
+  LowerAngle float = -45
+  UpperAngle float = 45
+  Restitution float = 0
+  @Motor
+  AngularVelocity float = 0
+  MotorMaxTorque float = 0
+  MotorMaxAcceleration float = 500000
+  @Servo
+  TargetAngle float = 0
+  AngularSpeed float = 0
+  ServoMaxTorque float = 0
+  AngularResponsiveness float = 45
+  SoftlockServoUponReachingTarget bool = false
+  @Data
+  CurrentAngle float = 0 !ro !nosave
+  @Appearance
+  Radius float = 0.15
+
+class RodConstraint : Constraint
+  Color = 26
+  @Behavior
+  Length float = 5
+  @Limits
+  LimitsEnabled bool = false
+  LimitAngle0 float = 90
+  LimitAngle1 float = 90
+  @Data
+  CurrentDistance float = 0 !ro !nosave
+  @Appearance
+  Thickness float = 0.1
+
+class RopeConstraint : Constraint
+  Color = 25
+  @Behavior
+  Length float = 5
+  Restitution float = 0
+  @Winch
+  WinchEnabled bool = false
+  WinchForce float = 10000
+  WinchResponsiveness float = 45
+  WinchSpeed float = 2
+  WinchTarget float = 5
+  @Data
+  CurrentDistance float = 0 !ro !nosave
+  @Appearance
+  Thickness float = 0.1
+
+class SpringConstraint : Constraint
+  Color = 200
+  @Behavior
+  FreeLength float = 1
+  Stiffness float = 0
+  Damping float = 0
+  MaxForce float = inf
+  @Limits
+  LimitsEnabled bool = false
+  MinLength float = 0
+  MaxLength float = 5
+  @Data
+  CurrentLength float = 0 !ro !nosave
+  @Appearance
+  Coils float = 3
+  Radius float = 0.4
+  Thickness float = 0.1
 
 class ClickDetector : Instance
   @Behavior
@@ -591,7 +688,7 @@ class Humanoid : Instance
 # Finds instances by tag (engine/script/collection_service.cpp).
 class CollectionService : Instance service nocreate
 # ---------------------------------------------------------------- animation (engine/animation)
-# Defaults follow the Studio probe (studio-probes/results/class-defaults.md).
+# Defaults follow the Studio probe (the Studio probe results).
 
 # Points at a clip. AnimationId is a local file path (or file:// URL) of a
 # model file holding a KeyframeSequence; asset ids need Roblox's servers and
@@ -1118,3 +1215,11 @@ class UITextSizeConstraint : UIConstraint
 class UIScale : UIComponent
   @Behavior
   Scale float = 1
+
+class UIGradient : UIComponent
+  @Appearance
+  Color ColorSequence = 255,255,255
+  Transparency NumberSequence = 0
+  Offset Vector2 = 0,0
+  Rotation float = 0
+  Enabled bool = true

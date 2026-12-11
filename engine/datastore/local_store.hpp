@@ -6,7 +6,7 @@
 //
 // While playing, writes go to a throwaway overlay in memory instead of the
 // files: reads see the overlay first, then the files, and the overlay is
-// dropped with the store when Play stops (the maintainer's decision, 2026-12-09).
+// dropped with the store when Play stops (maintainer's decision, 2026-12-09).
 //
 // One thread only, like the script VM that uses it.
 #pragma once

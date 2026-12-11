@@ -1,6 +1,6 @@
 # 0013: Joints that move: hinges, ball sockets, rods, ropes and springs
 
-- **Status:** Proposed
+- **Status:** Accepted; steps 1 and 2 built in the pull request that marks it Accepted
 - **Module:** `engine/physics`, with new classes in `api/classes.gbapi`
 - **Pull request:** the one that adds this note (the note only, no code)
 
@@ -129,7 +129,42 @@ joint on and off, a joint change rebuilds no bodies (`last_regroup_size`),
 and edit mode moves nothing. `tests/test_formats.cpp` checks that the new
 classes survive both file formats.
 
+## Steps
+
+1. The six classes and `Enum.ActuatorType` in `api/`, with the defaults
+   from the Studio probe (the Studio probe results).
+2. The five joints in `engine/physics/constraints.cpp`, as above, with
+   Active and the Current values. Steps 1 and 2 went in together.
+3. The hinge's motor and servo (ActuatorType), then the other classes in
+   the order under Choices made.
+
 ## Open questions
+
+Answers chosen when building started (9 Dec 2026). Each one marked
+unverified wants a look in Studio.
+
+1. **Do two parts joined by a hinge collide?** Yes, as Jolt does by
+   default and as the existence of NoCollisionConstraint suggests.
+   Unverified.
+2. **Defaults** come from the Studio probe, and physics clamps to the
+   ranges it found (for example Length at least 0.2 on a rod). The spring's law stays the
+   one above. Unverified: the law and its units.
+3. **Restitution at a limit** is stored and ignored in step 2. So are
+   the rod's LimitAngle0/1 and the rope's winch, until step 3.
+4. **The read-only values** (CurrentAngle, CurrentDistance, CurrentLength)
+   are written after each step for joints with an awake body only. Writing
+   a value that has not changed fires no event, and resting joints are not
+   visited, so a still place costs nothing. Attachment's WorldCFrame and
+   WorldPosition stay uncomputed for now: they need the change to
+   `engine/core` that the original question describes.
+5. **MotorMaxAcceleration** is step 3's question.
+6. **A joint between two anchored parts, or inside one assembly** is
+   inactive. Unverified.
+7. **Sleep thresholds for powered joints** are step 3's question.
+8. **Attachments under Bones** stay out.
+
+<details><summary>The questions as first asked</summary>
+
 
 1. **Do two parts joined by a hinge collide with each other?** The Creator
    Hub pages I read do not say. I believe they do, since
@@ -155,3 +190,5 @@ classes survive both file formats.
    as inactive here. Unverified against the reference.
 7. **Sleep thresholds for powered joints**, carried over from note 0003.
 8. **Attachments under Bones** are left out of step one.
+
+</details>
