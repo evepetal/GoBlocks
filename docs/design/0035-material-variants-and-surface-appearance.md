@@ -13,7 +13,7 @@ place-wide replacement for one base material. A **SurfaceAppearance** is a
 child of a MeshPart whose maps follow that mesh's own UV layout. Both carry
 up to four images: colour, normal, roughness and metalness. Behaviour
 follows the Creator Hub pages for the three classes, the Materials guide and
-the PBR textures guide, as summarised in `research/graphics.md` sections 5
+the PBR textures guide, as summarised in the project research notes
 and 6 (the pages themselves are blocked from the cloud containers).
 
 ## How it fits

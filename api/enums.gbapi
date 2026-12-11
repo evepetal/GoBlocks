@@ -715,7 +715,7 @@ enum ParticleFlipbookMode
 
 # Materials: how image maps are used and how a MaterialVariant tiles
 # (design note 0035). Not yet checked against the Creator Hub pages, which
-# the cloud containers cannot open; values from research/graphics.md.
+# the cloud containers cannot open; values from the project research notes.
 enum AlphaMode verify
   Overlay = 0
   Transparency = 1
