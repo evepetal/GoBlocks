@@ -21,6 +21,8 @@ layout(location = 10) in uvec4 in_bones;   // indices into the skin's bones
 layout(location = 11) in vec4 in_weights;  // add up to 1
 layout(location = 12) in vec4 in_maps;     // as in part.vert
 layout(location = 13) in vec4 in_surface;
+layout(location = 14) in vec2 in_uv;       // the mesh's texture coordinates
+layout(location = 15) in vec4 in_tint;     // SurfaceAppearance.Color
 
 layout(set = 1, binding = 0) uniform Camera {
     mat4 view_projection;
@@ -36,6 +38,8 @@ layout(location = 6) flat out vec4 extra;
 layout(location = 7) flat out vec4 size;
 layout(location = 8) flat out vec4 maps;
 layout(location = 9) flat out vec4 surface;
+layout(location = 10) out vec2 mesh_uv;
+layout(location = 11) flat out vec4 tint;
 
 void main() {
     skin_vertex(in_position, in_normal, in_bones, in_weights, uint(in_extra.w), local_pos, local_normal);
@@ -48,5 +52,7 @@ void main() {
     size = in_size;
     maps = in_maps;
     surface = in_surface;
+    mesh_uv = in_uv;
+    tint = in_tint;
     gl_Position = view_projection * vec4(world_pos, 1.0);
 }

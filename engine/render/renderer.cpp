@@ -38,6 +38,7 @@ struct MeshVertex {
     Vec3 position;  // unit box -0.5..0.5 for shapes, studs for own meshes
     Vec3 normal;
     Vec3 color;     // multiplies the part colour: white for shapes, the face colour for unions
+    float uv[2];    // the mesh's texture coordinates; 0, 0 for meshes without them
 };
 
 std::vector<MeshVertex> to_vertices(const geometry::Mesh& m) {
@@ -46,7 +47,8 @@ std::vector<MeshVertex> to_vertices(const geometry::Mesh& m) {
     for (size_t v = 0; v < m.positions.size(); ++v) {
         const goblocks::Vector3 p = m.positions[v], n = m.normals[v];
         const Color3 c = v < m.colors.size() ? m.colors[v] : Color3{1, 1, 1};
-        out.push_back({{p.x, p.y, p.z}, {n.x, n.y, n.z}, {c.r, c.g, c.b}});
+        const goblocks::Vector2 t = v < m.uvs.size() ? m.uvs[v] : goblocks::Vector2{};
+        out.push_back({{p.x, p.y, p.z}, {n.x, n.y, n.z}, {c.r, c.g, c.b}, {t.x, t.y}});
     }
     return out;
 }
@@ -84,9 +86,10 @@ struct PartInstance {
     float material[4];                // pattern, scale, contrast, roughness
     float extra[4];                   // specular, emissive, reflectance, first bone (skinned parts)
     float maps[4];                    // SurfaceTextures layers: colour, normal, roughness, metalness; -1 none
-    float surface[4];                 // studs per tile of the maps, unused x3
+    float surface[4];                 // studs per tile (0: mesh UVs), Enum.AlphaMode, pixelated (1/0), unused
+    float tint[4];                    // SurfaceAppearance.Color, sRGB; unused w
 };
-static_assert(sizeof(PartInstance) == 9 * 16, "part.vert expects nine vec4 attributes");
+static_assert(sizeof(PartInstance) == 10 * 16, "part.vert expects ten vec4 attributes");
 static_assert(sizeof(ParticleQuad) == 4 * 16, "particle.vert expects four vec4 attributes");
 
 // first_bone: where a skinned part's bone moves start in this frame's bone
@@ -115,7 +118,16 @@ PartInstance make_instance(const PartDraw& d, const std::array<float, 4>& layers
     const float extra[4] = {m.specular, m.emissive, d.reflectance, float(first_bone)};
     std::memcpy(p.extra, extra, sizeof extra);
     std::memcpy(p.maps, layers.data(), sizeof p.maps);
-    p.surface[0] = d.surface ? d.surface->studs_per_tile : 1;
+    if (d.surface) {
+        const SurfaceMaps& m = *d.surface;
+        const float surface[4] = {m.studs_per_tile, float(m.alpha_mode), m.pixelated ? 1.0f : 0.0f, 0};
+        const float tint[4] = {m.tint.x, m.tint.y, m.tint.z, 0};
+        std::memcpy(p.surface, surface, sizeof surface);
+        std::memcpy(p.tint, tint, sizeof tint);
+    } else {
+        p.surface[0] = 1;
+        p.surface[1] = 3;  // Opaque
+    }
     return p;
 }
 
@@ -321,7 +333,7 @@ bool Renderer::init(SDL_GPUDevice* device, std::string* error) {
     SDL_GPUShader* sky_vs = shader(bytes(kSkyVert), sizeof kSkyVert, SDL_GPU_SHADERSTAGE_VERTEX, 0, 0, error);
     SDL_GPUShader* sky_fs = shader(bytes(kSkyFrag), sizeof kSkyFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 0, error);
     SDL_GPUShader* part_vs = shader(bytes(kPartVert), sizeof kPartVert, SDL_GPU_SHADERSTAGE_VERTEX, 1, 0, error);
-    SDL_GPUShader* part_fs = shader(bytes(kPartFrag), sizeof kPartFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 2, error);
+    SDL_GPUShader* part_fs = shader(bytes(kPartFrag), sizeof kPartFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 3, error);
     SDL_GPUShader* grid_vs = shader(bytes(kGridVert), sizeof kGridVert, SDL_GPU_SHADERSTAGE_VERTEX, 1, 0, error);
     SDL_GPUShader* grid_fs = shader(bytes(kGridFrag), sizeof kGridFrag, SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 0, error);
     SDL_GPUShader* shadow_vs = shader(bytes(kShadowVert), sizeof kShadowVert, SDL_GPU_SHADERSTAGE_VERTEX, 1, 0, error);
@@ -395,7 +407,7 @@ bool Renderer::init(SDL_GPUDevice* device, std::string* error) {
         buffers[1].slot = 1;
         buffers[1].pitch = sizeof(PartInstance);
         buffers[1].input_rate = SDL_GPU_VERTEXINPUTRATE_INSTANCE;
-        SDL_GPUVertexAttribute attrs[12]{};
+        SDL_GPUVertexAttribute attrs[14]{};
         attrs[0] = {0, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, 0};
         attrs[1] = {1, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, sizeof(Vec3)};
         for (Uint32 i = 0; i < 7; ++i) attrs[2 + i] = {2 + i, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, i * 16};
@@ -404,11 +416,13 @@ bool Renderer::init(SDL_GPUDevice* device, std::string* error) {
         // locations (10, 11), which the skinned pipelines use.
         attrs[10] = {12, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, Uint32(offsetof(PartInstance, maps))};
         attrs[11] = {13, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, Uint32(offsetof(PartInstance, surface))};
+        attrs[12] = {14, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, Uint32(offsetof(MeshVertex, uv))};
+        attrs[13] = {15, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, Uint32(offsetof(PartInstance, tint))};
         SDL_GPUGraphicsPipelineCreateInfo part = base_info(part_vs, part_fs, &opaque_target);
         part.vertex_input_state.vertex_buffer_descriptions = buffers;
         part.vertex_input_state.num_vertex_buffers = 2;
         part.vertex_input_state.vertex_attributes = attrs;
-        part.vertex_input_state.num_vertex_attributes = 12;
+        part.vertex_input_state.num_vertex_attributes = 14;
         part.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_BACK;
         // The camera's depth is reversed (near is 1, far is 0; see
         // perspective() in render_math.hpp), so the nearer surface is the
@@ -464,17 +478,16 @@ bool Renderer::init(SDL_GPUDevice* device, std::string* error) {
         // three pipelines as above, with the skinning vertex shaders.
         SDL_GPUVertexBufferDescription skin_buffers[2] = {buffers[0], buffers[1]};
         skin_buffers[0].pitch = sizeof(SkinVertex);
-        SDL_GPUVertexAttribute skin_attrs[14]{};
+        SDL_GPUVertexAttribute skin_attrs[16]{};
         for (int i = 0; i < 10; ++i) skin_attrs[i] = attrs[i];
-        skin_attrs[12] = attrs[10];
-        skin_attrs[13] = attrs[11];
+        for (int i = 10; i < 14; ++i) skin_attrs[i + 2] = attrs[i];
         skin_attrs[10] = {10, 0, SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4, Uint32(offsetof(SkinVertex, bones))};
         skin_attrs[11] = {11, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, Uint32(offsetof(SkinVertex, weights))};
         SDL_GPUGraphicsPipelineCreateInfo skin = part;
         skin.vertex_shader = skin_vs;
         skin.vertex_input_state.vertex_buffer_descriptions = skin_buffers;
         skin.vertex_input_state.vertex_attributes = skin_attrs;
-        skin.vertex_input_state.num_vertex_attributes = 14;
+        skin.vertex_input_state.num_vertex_attributes = 16;
         skin_pipeline_ = SDL_CreateGPUGraphicsPipeline(device, &skin);
         SDL_GPUGraphicsPipelineCreateInfo skin_blend = skin;
         skin_blend.target_info.color_target_descriptions = &blend_target;
@@ -1047,8 +1060,10 @@ SDL_GPUTexture* Renderer::render(SDL_GPUCommandBuffer* cmd, int width, int heigh
             std::array<float, 4> layers{-1, -1, -1, -1};
             if (d->surface) {
                 const SurfaceMaps& m = *d->surface;
-                layers = {float(surface_textures_.layer(m.color)), float(surface_textures_.layer(m.normal)),
-                          float(surface_textures_.layer(m.roughness)), float(surface_textures_.layer(m.metalness))};
+                layers = {float(surface_textures_.layer(m.color, m.pixelated)),
+                          float(surface_textures_.layer(m.normal, m.pixelated)),
+                          float(surface_textures_.layer(m.roughness, m.pixelated)),
+                          float(surface_textures_.layer(m.metalness, m.pixelated))};
             }
             if (!d->skin) return make_instance(*d, layers);
             const PartInstance p = make_instance(*d, layers, uint32_t(bone));
@@ -1263,21 +1278,24 @@ SDL_GPUTexture* Renderer::render(SDL_GPUCommandBuffer* cmd, int width, int heigh
                            frame.shadow.view_projection,
                            {shadows ? 1.0f : 0.0f, frame.shadow.texel, 1 / frame.shadow.depth_range, kShadowDistance},
                            sky_look};
-    // part.frag's samplers: the shadow map, then the surface maps' array.
-    const SDL_GPUTextureSamplerBinding part_samplers[2] = {{shadow_map_, shadow_sampler_},
-                                                           {surface_textures_.array(), surface_textures_.sampler()}};
+    // part.frag's samplers: the shadow map, then the surface maps' array,
+    // smoothed and pixelated.
+    const SDL_GPUTextureSamplerBinding part_samplers[3] = {
+        {shadow_map_, shadow_sampler_},
+        {surface_textures_.array(), surface_textures_.sampler()},
+        {surface_textures_.array(), surface_textures_.nearest_sampler()}};
     SDL_PushGPUVertexUniformData(cmd, 0, &view_projection, sizeof view_projection);
     SDL_PushGPUFragmentUniformData(cmd, 0, &lu, sizeof lu);
     if (!opaque.empty()) {
         SDL_BindGPUGraphicsPipeline(pass, part_pipeline_);
-        SDL_BindGPUFragmentSamplers(pass, 0, part_samplers, 2);
+        SDL_BindGPUFragmentSamplers(pass, 0, part_samplers, 3);
         SDL_BindGPUVertexBuffers(pass, 0, vbufs, 2);
         SDL_BindGPUIndexBuffer(pass, &ibuf, SDL_GPU_INDEXELEMENTSIZE_32BIT);
         draw_batched(pass, opaque, 0);
     }
     if (!skinned.empty()) {
         SDL_BindGPUGraphicsPipeline(pass, skin_pipeline_);
-        SDL_BindGPUFragmentSamplers(pass, 0, part_samplers, 2);
+        SDL_BindGPUFragmentSamplers(pass, 0, part_samplers, 3);
         SDL_BindGPUVertexStorageBuffers(pass, 0, &bones_, 1);
         draw_skinned(pass, skinned, skinned_first);
     }
@@ -1308,7 +1326,7 @@ SDL_GPUTexture* Renderer::render(SDL_GPUCommandBuffer* cmd, int width, int heigh
             const int kind = d.skin ? 1 : 0;
             if (kind != bound) {
                 SDL_BindGPUGraphicsPipeline(pass, kind ? skin_blend_pipeline_ : part_blend_pipeline_);
-                SDL_BindGPUFragmentSamplers(pass, 0, part_samplers, 2);
+                SDL_BindGPUFragmentSamplers(pass, 0, part_samplers, 3);
                 if (kind) SDL_BindGPUVertexStorageBuffers(pass, 0, &bones_, 1);
                 bound = kind;
             }

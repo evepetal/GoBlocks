@@ -20,6 +20,15 @@ namespace {
 
 Vec3 to_vec(const goblocks::Vector3& v) { return {v.x, v.y, v.z}; }
 
+// The SurfaceAppearance a MeshPart is drawn with: its first child of that
+// class. Studio draws them on MeshParts only.
+const Instance* surface_appearance(const Instance& part) {
+    if (!part.is_a("MeshPart")) return nullptr;
+    for (const auto& c : part.children())
+        if (c->is_a("SurfaceAppearance")) return c.get();
+    return nullptr;
+}
+
 // The place's MaterialService, found from any instance in it; null outside
 // a place or before a script asks for the service.
 const Instance* material_service_of(const Instance& inst) {
@@ -208,7 +217,20 @@ bool read_part(const Instance& c, MeshCache* meshes, PartDraw* out, Detail detai
     d.reflectance = std::clamp(number(c, "Reflectance", 0), 0.0f, 1.0f);
     d.material = get_or<EnumValue>(c, "Material", EnumValue{"Material", 256}).value;
     d.cast_shadow = get_or<bool>(c, "CastShadow", true);
-    if (const Instance* service = material_service_of(c))
+    if (const Instance* look = surface_appearance(c)) {
+        // A MeshPart's own maps, on its UVs; they win over any variant.
+        auto maps = std::make_shared<SurfaceMaps>();
+        maps->color = get_or<std::string>(*look, "ColorMap", "");
+        maps->normal = get_or<std::string>(*look, "NormalMap", "");
+        maps->roughness = get_or<std::string>(*look, "RoughnessMap", "");
+        maps->metalness = get_or<std::string>(*look, "MetalnessMap", "");
+        maps->studs_per_tile = 0;
+        maps->alpha_mode = get_or<EnumValue>(*look, "AlphaMode", EnumValue{"AlphaMode", 0}).value;
+        const Color3 tint = get_or<Color3>(*look, "Color", Color3{1, 1, 1});
+        maps->tint = {tint.r, tint.g, tint.b};
+        maps->pixelated = get_or<EnumValue>(*look, "ResampleMode", EnumValue{"ResamplerMode", 0}).value == 1;
+        d.surface = std::move(maps);
+    } else if (const Instance* service = material_service_of(c))
         if (const Instance* v = part_material_variant(*service, c)) {
             auto maps = std::make_shared<SurfaceMaps>();
             maps->color = get_or<std::string>(*v, "ColorMap", "");

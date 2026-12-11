@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Module:** `engine/render`, with small changes in `api/`, `engine/script`, `engine/geometry` and `editor`
-- **Pull request:** opened with this note (MaterialVariant and MaterialService); SurfaceAppearance follows in a second pull request
+- **Pull request:** 133 (this note, MaterialVariant and MaterialService); SurfaceAppearance in the pull request after it
 
 ## What and why
 
@@ -69,7 +69,9 @@ other looks (Neon's glow, Glass's see-through limit). SurfaceAppearance's
 `AlphaMode`: Overlay shows the part's `Color` where the map is clear;
 Transparency multiplies the part's opacity by the map's alpha; TintMask
 tints by `Color` where the alpha is solid; Opaque ignores the alpha.
-`ResampleMode` Pixelated samples the nearest texel.
+`ResampleMode` Pixelated samples the nearest texel. In Transparency mode
+a solid part (Transparency 0) cuts out texels with alpha below one half,
+and a see-through part fades by the alpha, as the PBR guide describes.
 
 **Keeping up to date.** `RenderScene` already re-reads a part when it or a
 child changes; a SurfaceAppearance child counts like a SpecialMesh. It also
@@ -106,6 +108,8 @@ GetMaterialVariant(material, name)`, `GetBaseMaterialOverride(material)` and
   Regular for now.
 - `CustomPhysicalProperties` on a variant is stored but physics does not
   read it yet.
+- Cut-out areas of a SurfaceAppearance in Transparency mode still cast
+  a full shadow (the shadow pass reads no textures).
 - Emissive maps (`EmissiveMaskContent`, `EmissiveStrength`,
   `EmissiveTint`) are stored, not drawn.
 - `Use2022Materials` is stored but changes nothing: GoBlocks has one set of

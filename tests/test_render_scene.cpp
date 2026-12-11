@@ -462,6 +462,38 @@ void test_material_variants() {
     CHECK(!draw_of(plain).surface);
 }
 
+// A SurfaceAppearance draws on a MeshPart (on its UVs), wins over a
+// variant, and re-reads the part when it changes or goes.
+void test_surface_appearance() {
+    auto game = Instance::create("DataModel", Access::Engine);
+    Instance* ws = add("Workspace", game.get());
+    Instance* mesh = add("MeshPart", ws, {0, 0, -20});
+    Instance* part = add("Part", ws, {10, 0, -20});
+    RenderScene scene;
+    scene.attach(ws);
+    auto draw_of = [&](const Instance* p) {
+        for (const auto& d : scene.parts().opaque)
+            if (d.source == p) return d;
+        return PartDraw{};
+    };
+    Instance* look = add("SurfaceAppearance", mesh);
+    look->set("ColorMap", std::string("skin.png"));
+    add("SurfaceAppearance", part);  // only MeshParts use one
+    scene.update();
+    const PartDraw d = draw_of(mesh);
+    CHECK(d.surface && d.surface->color == "skin.png" && d.surface->studs_per_tile == 0);
+    CHECK(d.surface && d.surface->alpha_mode == 0 && !d.surface->pixelated);  // Overlay, Default
+    CHECK(!draw_of(part).surface);
+
+    look->set("Color", Color3{1, 0, 0});
+    look->set("ResampleMode", EnumValue{"ResamplerMode", 1});
+    scene.update();
+    CHECK(draw_of(mesh).surface->tint.y == 0 && draw_of(mesh).surface->pixelated);
+    look->set_parent(nullptr);
+    scene.update();
+    CHECK(!draw_of(mesh).surface);
+}
+
 int main() {
     test_skinned_parts_follow_their_bones();
     test_detail_table();
@@ -471,6 +503,7 @@ int main() {
     test_grid();
     test_follows_the_tree();
     test_material_variants();
+    test_surface_appearance();
     test_cull_matches_brute_force();
     if (failures) std::fprintf(stderr, "%d failure(s)\n", failures);
     return failures ? 1 : 0;

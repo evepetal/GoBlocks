@@ -43,11 +43,17 @@ Vec3 part_render_size(PartShape shape, Vec3 size);
 // way the skinning shader (shaders/skin.glsl) reads it.
 using BoneMove = std::array<float, 12>;
 
-// Image maps a part is drawn with (design note 0035), from the
-// MaterialVariant it uses. Content ids only: the renderer loads the images.
+// Image maps a part is drawn with (design note 0035): its MaterialVariant's,
+// or a MeshPart's SurfaceAppearance's. Content ids only: the renderer loads
+// the images.
 struct SurfaceMaps {
     std::string color, normal, roughness, metalness;  // "" for a map not given
-    float studs_per_tile = 10;                        // one copy of the maps covers this many studs
+    // Above 0: tiled over the part, one copy per this many studs
+    // (MaterialVariant). 0: laid on the mesh's own UVs (SurfaceAppearance).
+    float studs_per_tile = 10;
+    int alpha_mode = 3;      // Enum.AlphaMode: how the colour map's alpha is used (Opaque: not at all)
+    Vec3 tint{1, 1, 1};      // SurfaceAppearance.Color
+    bool pixelated = false;  // ResampleMode Pixelated: the nearest texel, no smoothing
 };
 
 // Parts at or above this Transparency cast no shadow; below it they cast a
@@ -70,8 +76,8 @@ struct PartDraw {
     int32_t material = 256;  // Enum.Material value
     TopMark mark = TopMark::None;
     bool cast_shadow = true;  // CastShadow, off at kShadowCutoff and above
-    // Its MaterialVariant's maps; null for a part drawn with the procedural
-    // pattern of its Material alone.
+    // Its SurfaceAppearance's or MaterialVariant's maps; null for a part
+    // drawn with the procedural pattern of its Material alone.
     std::shared_ptr<const SurfaceMaps> surface;
     // Unions, intersections and negations have a mesh of their own, in the
     // part's frame in studs with per-vertex colours. Null for the five

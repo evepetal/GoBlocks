@@ -176,7 +176,8 @@ void RenderScene::hook_children(const Instance& parent, std::vector<Connection>&
     into.push_back(p.child_removed().connect([this, &parent](Instance* child) {
         if (!child) return;
         forget_subtree(*child);
-        if (child->is_a("DataModelMesh")) mark_dirty(&parent);  // the part loses its SpecialMesh
+        // The part loses its SpecialMesh or SurfaceAppearance.
+        if (child->is_a("DataModelMesh") || child->is_a("SurfaceAppearance")) mark_dirty(&parent);
     }));
 }
 
@@ -199,9 +200,9 @@ void RenderScene::watch_one(const Instance& node) {
     if (e.is_operation) operations_.insert(id);
     if (node.is_a("ParticleEmitter")) emitters_.insert(id);
     Instance& n = const_cast<Instance&>(node);
-    // A SpecialMesh changes how its parent part is drawn, so a change to
-    // one (or its arrival) re-reads the part too.
-    const bool is_mesh = node.is_a("DataModelMesh");
+    // A SpecialMesh or SurfaceAppearance changes how its parent part is
+    // drawn, so a change to one (or its arrival) re-reads the part too.
+    const bool is_mesh = node.is_a("DataModelMesh") || node.is_a("SurfaceAppearance");
     e.connections.push_back(n.changed().connect([this, id, is_mesh, &node](const std::string&) {
         dirty_.insert(id);
         if (is_mesh) mark_dirty(node.parent());

@@ -41,12 +41,13 @@ Vector3 unit(Vector3 v) {
     return {v.x / len, v.y / len, v.z / len};
 }
 
-// Appends one triangle. normals may be null (the file has none), and then
+// Appends one triangle. uvs may be null (the corners have none), and then
+// they get (0, 0). normals may be null (the file has none), and then
 // the face's own normal is used; so is it for a corner whose normal is
 // unusable. A triangle with no area, or with a non-finite corner, is
 // skipped: it draws nothing and would only upset collision hulls.
 void add_triangle(Mesh& m, const std::array<Vector3, 3>& p, const std::array<Vector3, 3>* normals,
-                  const std::array<Color3, 3>& c) {
+                  const std::array<Color3, 3>& c, const std::array<Vector2, 3>* uvs = nullptr) {
     if (!finite(p[0]) || !finite(p[1]) || !finite(p[2])) return;
     const Vector3 face = unit(cross(p[1] - p[0], p[2] - p[0]));
     if (dot(face, face) == 0) return;
@@ -57,6 +58,7 @@ void add_triangle(Mesh& m, const std::array<Vector3, 3>& p, const std::array<Vec
         m.positions.push_back(p[i]);
         m.normals.push_back(n);
         m.colors.push_back(c[i]);
+        m.uvs.push_back(uvs ? (*uvs)[i] : Vector2{});
     }
 }
 
@@ -93,9 +95,10 @@ std::string lower_extension(const std::string& path) {
 // The plain-text format: one record per line. Read here:
 //   v x y z [r g b]   a position, with an optional colour (a common extension)
 //   vn x y z          a normal
+//   vt u v            texture coordinates, v up the image (flipped when read)
 //   f a b c ...       a polygon; each corner is v, v/vt, v/vt/vn or v//vn,
 //                     counted from 1, or from the end when negative
-// Texture coordinates (vt), groups, materials and smoothing are ignored.
+// Groups, materials and smoothing are ignored.
 
 // One number of a face corner ("12", "-3", or "" when left out). Returns
 // the 0-based index into a list of `count` items, or -1 when absent, or
@@ -117,6 +120,7 @@ std::shared_ptr<const MeshFile> load_obj(const std::string& path, std::string* e
     }
     std::vector<Vector3> positions, normals;
     std::vector<Color3> colors;
+    std::vector<Vector2> uvs;
     Mesh mesh;
     std::string line;
     int line_number = 0;
@@ -138,41 +142,49 @@ std::shared_ptr<const MeshFile> load_obj(const std::string& path, std::string* e
             if (words >> r >> g >> b) c = {r, g, b};
             positions.push_back(p);
             colors.push_back(c);
+        } else if (kind == "vt") {
+            Vector2 t;
+            words >> t.x >> t.y;
+            uvs.push_back({t.x, 1 - t.y});  // OBJ counts v from the bottom
         } else if (kind == "vn") {
             Vector3 n;
             words >> n.x >> n.y >> n.z;
             normals.push_back(n);
         } else if (kind == "f") {
             struct Corner {
-                long v, vn;
+                long v, vt, vn;
             };
             std::vector<Corner> corners;
             std::string token;
             while (words >> token) {
-                // Split "v/vt/vn" at the slashes; vt is not used.
+                // Split "v/vt/vn" at the slashes.
                 const size_t s1 = token.find('/');
                 const size_t s2 = s1 == std::string::npos ? std::string::npos : token.find('/', s1 + 1);
                 const long v = obj_index(token.substr(0, s1), positions.size());
                 const long vn = s2 == std::string::npos ? -1 : obj_index(token.substr(s2 + 1), normals.size());
-                if (v < 0 || vn == -2) {
+                const long vt = s1 == std::string::npos ? -1 : obj_index(token.substr(s1 + 1, s2 - s1 - 1), uvs.size());
+                if (v < 0 || vn == -2 || vt == -2) {
                     *error = path + " line " + std::to_string(line_number) + ": a face uses a corner that does not exist.";
                     return nullptr;
                 }
-                corners.push_back({v, vn});
+                corners.push_back({v, vt, vn});
             }
             // A polygon becomes a fan of triangles around its first corner.
             for (size_t i = 2; i < corners.size(); ++i) {
                 const Corner tri[3] = {corners[0], corners[i - 1], corners[i]};
                 std::array<Vector3, 3> p, n;
                 std::array<Color3, 3> c;
-                bool has_normals = true;
+                std::array<Vector2, 3> t;
+                bool has_normals = true, has_uvs = true;
                 for (int k = 0; k < 3; ++k) {
                     p[k] = positions[size_t(tri[k].v)];
                     c[k] = colors[size_t(tri[k].v)];
                     if (tri[k].vn < 0) has_normals = false;
                     else n[k] = normals[size_t(tri[k].vn)];
+                    if (tri[k].vt < 0) has_uvs = false;
+                    else t[k] = uvs[size_t(tri[k].vt)];
                 }
-                add_triangle(mesh, p, has_normals ? &n : nullptr, c);
+                add_triangle(mesh, p, has_normals ? &n : nullptr, c, has_uvs ? &t : nullptr);
             }
             if (mesh.triangle_count() > kMaxTriangles) {
                 *error = path + " has more than " + std::to_string(kMaxTriangles) + " triangles.";
@@ -242,6 +254,8 @@ bool add_gltf_mesh(Mesh& out, const cgltf_node& node, const std::string& path, s
         if (!pos_a || pos_a->type != cgltf_type_vec3) continue;
         const cgltf_accessor* nrm_a = attribute(prim, cgltf_attribute_type_normal);
         const cgltf_accessor* col_a = attribute(prim, cgltf_attribute_type_color);
+        const cgltf_accessor* uv_a = attribute(prim, cgltf_attribute_type_texcoord);  // the first set
+        if (uv_a && (uv_a->type != cgltf_type_vec2 || uv_a->count != pos_a->count)) uv_a = nullptr;
         if (nrm_a && (nrm_a->type != cgltf_type_vec3 || nrm_a->count != pos_a->count)) nrm_a = nullptr;
         if (col_a && ((col_a->type != cgltf_type_vec3 && col_a->type != cgltf_type_vec4) || col_a->count != pos_a->count))
             col_a = nullptr;
@@ -249,6 +263,7 @@ bool add_gltf_mesh(Mesh& out, const cgltf_node& node, const std::string& path, s
         const std::vector<float> pos = unpack(pos_a);
         const std::vector<float> nrm = nrm_a ? unpack(nrm_a) : std::vector<float>{};
         const std::vector<float> col = col_a ? unpack(col_a) : std::vector<float>{};
+        const std::vector<float> uv = uv_a ? unpack(uv_a) : std::vector<float>{};  // glTF's v already runs down
         const size_t col_stride = col_a ? cgltf_num_components(col_a->type) : 0;
         Color3 tint{1, 1, 1};
         if (prim.material && prim.material->has_pbr_metallic_roughness) {
@@ -264,6 +279,7 @@ bool add_gltf_mesh(Mesh& out, const cgltf_node& node, const std::string& path, s
         for (size_t t = 0; t + 2 < corners; t += 3) {
             std::array<Vector3, 3> p, n;
             std::array<Color3, 3> c;
+            std::array<Vector2, 3> tc;
             bool ok = true;
             for (int k = 0; k < 3; ++k) {
                 const size_t corner = t + size_t(mirrored && k > 0 ? 3 - k : k);
@@ -275,10 +291,11 @@ bool add_gltf_mesh(Mesh& out, const cgltf_node& node, const std::string& path, s
                 p[k] = place({pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2]});
                 if (nrm_a) n[k] = turn({nrm[v * 3], nrm[v * 3 + 1], nrm[v * 3 + 2]});
                 c[k] = tint;
+                if (uv_a) tc[k] = {uv[v * 2], uv[v * 2 + 1]};
                 if (col_a) c[k] = {tint.r * col[v * col_stride], tint.g * col[v * col_stride + 1],
                                    tint.b * col[v * col_stride + 2]};
             }
-            if (ok) add_triangle(out, p, nrm_a ? &n : nullptr, c);
+            if (ok) add_triangle(out, p, nrm_a ? &n : nullptr, c, uv_a ? &tc : nullptr);
         }
     }
     return true;

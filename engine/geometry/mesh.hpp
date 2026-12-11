@@ -18,6 +18,10 @@ struct Mesh {
     std::vector<Vector3> positions;
     std::vector<Vector3> normals;   // unit length, one per position
     std::vector<Color3> colors;     // one per position
+    // Texture coordinates, one per position, with v running down the image
+    // (0 at its top row). Empty for meshes with none: the part shapes,
+    // unions, and files that give none. Read by SurfaceAppearance maps.
+    std::vector<Vector2> uvs;
     std::vector<uint32_t> indices;  // three per triangle
 
     size_t triangle_count() const { return indices.size() / 3; }
