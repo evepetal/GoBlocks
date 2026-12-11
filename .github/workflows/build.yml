@@ -147,9 +147,12 @@ jobs:
   flatpak:
     name: Flatpak
     needs: test
+    # workflow_dispatch also builds it, so Flatpak changes can be tried on a
+    # branch; only pushes to main and tags publish it.
     if: >-
-      github.event_name == 'push' &&
-      (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'push' &&
+       (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')))
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     steps:
@@ -159,7 +162,7 @@ jobs:
       - name: Install Flatpak tools
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q --no-install-recommends flatpak flatpak-builder elfutils
+          sudo apt-get install -y -q --no-install-recommends flatpak flatpak-builder elfutils appstream librsvg2-common
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
       # flatpak-builder's state folder holds downloads and a compiler cache
       # (--ccache), so the pinned libraries are compiled once, not every night.

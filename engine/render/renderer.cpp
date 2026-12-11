@@ -1002,12 +1002,14 @@ SDL_GPUTexture* Renderer::render(SDL_GPUCommandBuffer* cmd, int width, int heigh
     sort_for_batching(opaque);
     auto by_skin = [](const PartDraw* a, const PartDraw* b) { return std::less<>()(a->skin.get(), b->skin.get()); };
     std::stable_sort(skinned.begin(), skinned.end(), by_skin);
-    // Shadow casters: opaque parts with CastShadow on, batched the same way.
+    // Shadow casters: parts with cast_shadow on, opaque or see-through (the
+    // transparency cutoff is applied in scene.cpp), batched the same way.
     std::vector<const PartDraw*> casters, skinned_casters;
     const bool shadows = frame.casters != nullptr;
     if (shadows)
-        for (const PartDraw& d : frame.casters->opaque)
-            if (d.cast_shadow) (d.skin ? skinned_casters : casters).push_back(&d);
+        for (const auto* list : {&frame.casters->opaque, &frame.casters->transparent})
+            for (const PartDraw& d : *list)
+                if (d.cast_shadow) (d.skin ? skinned_casters : casters).push_back(&d);
     sort_for_batching(casters);
     std::stable_sort(skinned_casters.begin(), skinned_casters.end(), by_skin);
     for (const PartDraw& d : frame.parts->transparent) transparent.push_back(&d);

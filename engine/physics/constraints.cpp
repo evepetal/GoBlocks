@@ -6,8 +6,10 @@
 #include <cmath>
 
 #include <Jolt/Physics/Constraints/DistanceConstraint.h>
+#include <Jolt/Physics/Constraints/FixedConstraint.h>
 #include <Jolt/Physics/Constraints/HingeConstraint.h>
 #include <Jolt/Physics/Constraints/PointConstraint.h>
+#include <Jolt/Physics/Constraints/SliderConstraint.h>
 #include <Jolt/Physics/Constraints/SwingTwistConstraint.h>
 
 #include "engine/geometry/cframe_math.hpp"
@@ -37,6 +39,13 @@ bool flag(const Instance& inst, const char* prop) {
     return b && *b;
 }
 
+// Enum.ActuatorType: 0 None, 1 Motor, 2 Servo.
+int64_t actuator(const Instance& inst) {
+    Value v = inst.get("ActuatorType", Access::Engine);
+    auto* e = std::get_if<EnumValue>(&v);
+    return e ? e->value : 0;
+}
+
 // An angle in degrees, clamped to the range the reference allows.
 float angle(const Instance& inst, const char* prop, float lo = -180, float hi = 180) {
     return std::clamp(number(inst, prop), lo, hi);
@@ -62,8 +71,27 @@ JPH::Ref<JPH::Constraint> distance(const CFrame& at0, const CFrame& at1, float l
     return s.Create(b0, b1);
 }
 
+// A motor or servo's settings, shared by the hinge and the slider. The
+// motor holds a speed with at most `motor_limit` of force or torque; the
+// servo uses the same velocity motor, its speed set every step by
+// drive_servo. Returns the limit to give Jolt, or NaN if a value is not
+// usable. shortcut: MotorMaxAcceleration is stored and ignored (Jolt's
+// motor has no acceleration cap); ramp the speed by hand if a place needs it.
+float drive(const Instance& j, BuiltJoint& out, const char* motor_limit, const char* servo_limit,
+            const char* target, float target_scale, const char* speed, const char* gain) {
+    const int64_t mode = actuator(j);
+    if (mode == 1) return length(j, motor_limit);
+    if (mode != 2) return 0;
+    out.servo = true;
+    out.target = number(j, target) * target_scale - out.zero_offset;
+    out.speed = length(j, speed);
+    out.gain = std::clamp(number(j, gain), 5.0f, 200.0f);  // the probe's range for Responsiveness
+    if (!std::isfinite(out.target) || std::isnan(out.speed) || std::isnan(out.gain)) return NAN;
+    return length(j, servo_limit);
+}
+
 JPH::Ref<JPH::Constraint> hinge(const Instance& j, const CFrame& at0, const CFrame& at1, JPH::Body& b0,
-                                JPH::Body& b1, float& offset) {
+                                JPH::Body& b1, BuiltJoint& out) {
     JPH::HingeConstraintSettings s;
     s.mPoint1 = point(at0);
     s.mPoint2 = point(at1);
@@ -84,8 +112,67 @@ JPH::Ref<JPH::Constraint> hinge(const Instance& j, const CFrame& at0, const CFra
         s.mNormalAxis2 = (n * std::cos(-mid) + k.Cross(n) * std::sin(-mid)).Normalized();
         s.mLimitsMin = lo * kDegrees - mid;
         s.mLimitsMax = hi * kDegrees - mid;
-        offset = mid;
+        out.zero_offset = mid;
     }
+    const float torque =
+        drive(j, out, "MotorMaxTorque", "ServoMaxTorque", "TargetAngle", kDegrees, "AngularSpeed", "AngularResponsiveness");
+    if (std::isnan(torque)) return nullptr;
+    if (out.servo) out.target = std::clamp(out.target, s.mLimitsMin, s.mLimitsMax);
+    s.mMotorSettings.SetTorqueLimit(torque);
+    auto* h = static_cast<JPH::HingeConstraint*>(s.Create(b0, b1));
+    if (actuator(j) != 0) {
+        h->SetMotorState(JPH::EMotorState::Velocity);
+        const float speed = number(j, "AngularVelocity");  // radians per second
+        h->SetTargetAngularVelocity(std::isfinite(speed) && !out.servo ? speed : 0.0f);
+    }
+    return h;
+}
+
+// Slides along the attachments' X directions, with the same limits trick
+// as the hinge: Jolt wants its lower limit at or below 0 and its upper at
+// or above, so body 2's point is moved back by the middle of the range.
+JPH::Ref<JPH::Constraint> slider(const Instance& j, const CFrame& at0, const CFrame& at1, JPH::Body& b0,
+                                 JPH::Body& b1, BuiltJoint& out) {
+    JPH::SliderConstraintSettings s;
+    s.mSliderAxis1 = axis(at0, {1, 0, 0});
+    s.mSliderAxis2 = axis(at1, {1, 0, 0});
+    s.mNormalAxis1 = axis(at0, {0, 1, 0});
+    s.mNormalAxis2 = axis(at1, {0, 1, 0});
+    s.mPoint1 = point(at0);
+    s.mPoint2 = point(at1);
+    if (flag(j, "LimitsEnabled")) {
+        float lo = length(j, "LowerLimit", -kMaxCoordinate), hi = length(j, "UpperLimit", -kMaxCoordinate);
+        if (std::isnan(lo) || std::isnan(hi)) return nullptr;
+        hi = std::max(lo, hi);
+        const float mid = (lo + hi) / 2;
+        s.mPoint2 = point(at1) - JPH::RVec3(s.mSliderAxis1 * mid);
+        s.mLimitsMin = lo - mid;
+        s.mLimitsMax = hi - mid;
+        out.zero_offset = mid;
+    }
+    const float force =
+        drive(j, out, "MotorMaxForce", "ServoMaxForce", "TargetPosition", 1, "Speed", "LinearResponsiveness");
+    if (std::isnan(force)) return nullptr;
+    if (out.servo) out.target = std::clamp(out.target, s.mLimitsMin, s.mLimitsMax);
+    s.mMotorSettings.SetForceLimit(force);
+    auto* c = static_cast<JPH::SliderConstraint*>(s.Create(b0, b1));
+    if (actuator(j) != 0) {
+        c->SetMotorState(JPH::EMotorState::Velocity);
+        const float speed = number(j, "Velocity");
+        c->SetTargetVelocity(std::isfinite(speed) && !out.servo ? speed : 0.0f);
+    }
+    return c;
+}
+
+// Holds the two attachments together, place and turn.
+JPH::Ref<JPH::Constraint> rigid(const CFrame& at0, const CFrame& at1, JPH::Body& b0, JPH::Body& b1) {
+    JPH::FixedConstraintSettings s;
+    s.mPoint1 = point(at0);
+    s.mAxisX1 = axis(at0, {1, 0, 0});
+    s.mAxisY1 = axis(at0, {0, 1, 0});
+    s.mPoint2 = point(at1);
+    s.mAxisX2 = axis(at1, {1, 0, 0});
+    s.mAxisY2 = axis(at1, {0, 1, 0});
     return s.Create(b0, b1);
 }
 
@@ -134,6 +221,8 @@ JointKind joint_kind(const Instance& inst) {
     if (inst.is_a("RodConstraint")) return JointKind::Rod;
     if (inst.is_a("RopeConstraint")) return JointKind::Rope;
     if (inst.is_a("SpringConstraint")) return JointKind::Spring;
+    if (inst.is_a("PrismaticConstraint")) return JointKind::Prismatic;
+    if (inst.is_a("RigidConstraint")) return JointKind::Rigid;
     return JointKind::None;
 }
 
@@ -143,6 +232,7 @@ const char* current_property(JointKind kind) {
     case JointKind::Rod:
     case JointKind::Rope: return "CurrentDistance";
     case JointKind::Spring: return "CurrentLength";
+    case JointKind::Prismatic: return "CurrentPosition";
     default: return nullptr;
     }
 }
@@ -154,7 +244,9 @@ BuiltJoint build_joint(const Instance& j, JointKind kind, const CFrame& at0, con
     out.local1 = JPH::Vec3(b1.GetInverseCenterOfMassTransform() * point(at1));
     JPH::Ref<JPH::Constraint> c;
     switch (kind) {
-    case JointKind::Hinge: c = hinge(j, at0, at1, b0, b1, out.angle_offset); break;
+    case JointKind::Hinge: c = hinge(j, at0, at1, b0, b1, out); break;
+    case JointKind::Prismatic: c = slider(j, at0, at1, b0, b1, out); break;
+    case JointKind::Rigid: c = rigid(at0, at1, b0, b1); break;
     case JointKind::BallSocket: c = ball_socket(j, at0, at1, b0, b1); break;
     case JointKind::Rod: {
         // The probe found Length clamped to 0.2 or more on a rod.
@@ -232,12 +324,33 @@ void add_spring_force(const BuiltJoint& built, JPH::Body& b0, JPH::Body& b1) {
 double current_value(JointKind kind, const BuiltJoint& built, const JPH::Body& b0, const JPH::Body& b1) {
     if (kind == JointKind::Hinge && !built.constraints.empty()) {
         auto* h = static_cast<const JPH::HingeConstraint*>(built.constraints[0].GetPtr());
-        float a = (h->GetCurrentAngle() + built.angle_offset) / kDegrees;
+        float a = (h->GetCurrentAngle() + built.zero_offset) / kDegrees;
         if (a > 180) a -= 360;
         if (a < -180) a += 360;
         return a;
     }
+    if (kind == JointKind::Prismatic && !built.constraints.empty())
+        return static_cast<const JPH::SliderConstraint*>(built.constraints[0].GetPtr())->GetCurrentPosition() +
+               built.zero_offset;
     return JPH::Vec3(world_point(b1, built.local1) - world_point(b0, built.local0)).Length();
+}
+
+void drive_servo(JointKind kind, BuiltJoint& built) {
+    if (!built.servo || built.constraints.empty()) return;
+    auto toward = [&](float now, bool wraps) {
+        float left = built.target - now;
+        if (wraps) left = std::remainder(left, 2 * JPH::JPH_PI);  // the short way round
+        // shortcut: SoftlockServoUponReachingTarget is ignored; the servo
+        // keeps holding its target.
+        return std::clamp(built.gain * left, -built.speed, built.speed);
+    };
+    if (kind == JointKind::Hinge) {
+        auto* h = static_cast<JPH::HingeConstraint*>(built.constraints[0].GetPtr());
+        h->SetTargetAngularVelocity(toward(h->GetCurrentAngle(), h->GetLimitsMin() <= -JPH::JPH_PI));
+    } else if (kind == JointKind::Prismatic) {
+        auto* c = static_cast<JPH::SliderConstraint*>(built.constraints[0].GetPtr());
+        c->SetTargetVelocity(toward(c->GetCurrentPosition(), false));
+    }
 }
 
 }  // namespace goblocks::physics
